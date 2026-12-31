@@ -25,6 +25,16 @@
   let style = $state('');
   const open = $derived(focused && !shut && !shell.picker && !shell.away && list.length > 0);
 
+  // The phone's Back closes the list before it leaves the chat.
+  $effect(() => {
+    if (!open) return;
+    const close = () => (shut = true);
+    shell.skills = close;
+    return () => {
+      if (shell.skills === close) shell.skills = null;
+    };
+  });
+
   /** A skill was picked and the AI that will answer has not got it. */
   const missing = $derived.by(() => {
     const name = firstSkill(text);

@@ -20,7 +20,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 | Title | text top at 28 px, 28/36 px, weight 600; the page's tools at its right end |
 | Content starts | 88 px |
 | List column | 280 px, 220 to 440 by dragging, shared by Chat, Activity and Settings; then a 40 px gap |
-| Reading width | 70 characters; Settings rows 760 px |
+| Reading width | 80 characters, tables and code the full width; Settings rows 760 px |
 
 - Text shares one left edge on every page. Highlights grow outwards by 12 px, so text never moves.
 - Wide windows add a column, they do not stretch lines: Home the latest words, Chat "What it did", Activity every step beside the findings, Analysis the comparison beside the chart.

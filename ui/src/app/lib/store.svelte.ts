@@ -153,16 +153,28 @@ export class Store {
   }
 
   /** Reads what a profile can do in a folder. One that cannot say has none. */
-  async loadSkills(profile: string, folder?: string): Promise<Skill[]> {
+  /** Null while the tool is still being asked what it has. */
+  async loadSkills(profile: string, folder?: string): Promise<Skill[] | null> {
     const key = `${profile}\n${folder ?? ''}`;
     this.#asked = { profile, folder };
     try {
       const list = await this.client.query('skills', { profile, folder });
-      this.skills[key] = list;
+      if (list) this.skills[key] = list;
       return list;
     } catch {
-      return this.skills[key] ?? [];
+      return this.skills[key] ?? null;
     }
+  }
+
+  /** What an AI has, waited for where it is not known yet; null when that takes too long. */
+  async knownSkills(profile: string, folder?: string): Promise<Skill[] | null> {
+    const key = `${profile}\n${folder ?? ''}`;
+    for (let i = 0; i < 20; i++) {
+      const list = this.skills[key] ?? (await this.loadSkills(profile, folder));
+      if (list) return list;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return null;
   }
 
   closeSkills(): void {

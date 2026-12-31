@@ -96,6 +96,8 @@ export class Shell {
   toast = $state<Toast | null>(null);
   palette = $state(false);
   picker = $state<Picker | null>(null);
+  /** Closes the open skill list. */
+  skills = $state<(() => void) | null>(null);
   /** The run whose steps are shown in the column or a sheet. */
   did = $state<string | null>(null);
   didSheet = $state(false);
@@ -285,7 +287,7 @@ export class Shell {
       id,
       name: profileName(this.store.profiles, id, chat?.harness),
       // Nothing chosen is the tool's own default; a new chat takes what was last used.
-      model: choice?.model ?? (chat ? (chat.model ?? '') : lastModel(profile, this.store.rows)),
+      model: choice?.model ?? (chat ? (chat.chosen ?? '') : lastModel(profile, this.store.rows)),
     };
   }
 
@@ -339,9 +341,9 @@ export class Shell {
       let words: { text: string; skill?: string } = { text };
       if (text.startsWith('/') && who.id) {
         const at = chat ? this.store.row(chat)?.folder : folder;
-        const has =
-          this.store.skills[`${who.id}\n${at ?? ''}`] ?? (await this.store.loadSkills(who.id, at));
-        words = asSent(text, has, picked);
+        const has = await this.store.knownSkills(who.id, at);
+        // Not known in time: a picked one goes as picked, the rest as typed.
+        words = has ? asSent(text, has, picked) : { text, skill: picked };
       }
       sent = await this.store.send('send', {
         chat,
@@ -600,7 +602,15 @@ export class Shell {
   get canGoBack(): boolean {
     return (
       this.place !== 'home' ||
-      !!(this.menu || this.ask || this.picker || this.palette || this.didSheet || this.composing)
+      !!(
+        this.skills ||
+        this.menu ||
+        this.ask ||
+        this.picker ||
+        this.palette ||
+        this.didSheet ||
+        this.composing
+      )
     );
   }
 
@@ -612,6 +622,7 @@ export class Shell {
     if (this.ask) this.ask = null;
     else if (this.menu) this.menu = null;
     else if (this.picker) this.picker = null;
+    else if (this.skills) this.skills();
     else if (this.palette) this.palette = false;
     else if (this.didSheet) this.didSheet = false;
     else if (backInside()) return true;

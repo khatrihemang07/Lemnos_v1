@@ -370,7 +370,7 @@ export class FakeClient implements Client {
     if (!p) return;
     row.profile = p.id;
     row.harness = p.harness;
-    row.model = model;
+    row.model = row.chosen = model;
   }
 
   #send({ chat, text, profile, model, folder }: Acts['send']['input']): string {
@@ -410,6 +410,7 @@ export class FakeClient implements Client {
         profile: 'claude-work',
         harness: 'claude',
         model: 'Opus 5.6',
+        chosen: 'Opus 5.6',
         folder: '~/Lemnos',
         latest: '',
         at: this.#now(),
@@ -697,6 +698,7 @@ export class FakeClient implements Client {
       profile: 'codex',
       harness: 'codex',
       model: 'GPT 6 Luna',
+      chosen: 'GPT 6 Luna',
     });
     const disk = make({
       id: 'disk',
@@ -704,6 +706,7 @@ export class FakeClient implements Client {
       profile: 'command',
       harness: 'commandCode',
       model: 'DeepSeek V4.1 Flash',
+      chosen: 'DeepSeek V4.1 Flash',
       folder: '~/Lemnos',
     });
     const photos = make({
@@ -729,6 +732,7 @@ export class FakeClient implements Client {
       profile: 'codex',
       harness: 'codex',
       model: 'GPT 6 Luna',
+      chosen: 'GPT 6 Luna',
     });
     const resets = new Date().setHours(23, 0, 0, 0);
     const reason =

@@ -83,7 +83,11 @@ pub const QUERIES: [(&str, &str, &str); 11] = [
     ),
     ("folders", "Record<string, never>", "string[]"),
     ("profiles", "Record<string, never>", "Profile[]"),
-    ("skills", "{ profile: string; folder?: string }", "Skill[] | null"),
+    (
+        "skills",
+        "{ profile: string; folder?: string }",
+        "Skill[] | null",
+    ),
     ("terminalCommand", "{ chat: string }", "string"),
 ];
 

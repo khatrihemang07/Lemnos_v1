@@ -30,10 +30,10 @@ export const choices = (known: string[]): Model[] => [
   ...(known.length ? named(known) : []),
 ];
 
-/** The model a new chat starts with: what the account's newest chat used, else the default. */
+/** The model a new chat starts with: what was picked for the account's newest chat, else the default. */
 export function lastModel(profile: Ai | undefined, rows: Used[]): string {
   const newest = rows.filter((r) => r.profile === profile?.id).sort((a, b) => b.at - a.at)[0];
-  return profile?.models.includes(newest?.model ?? '') ? newest!.model! : '';
+  return profile?.models.includes(newest?.chosen ?? '') ? newest!.chosen! : '';
 }
 
 /** Spaces and hyphens are no matter: "v4 pro" finds "V4-Pro". */
@@ -45,7 +45,7 @@ export const matching = <T extends { id: string }>(list: T[], typed: string): T[
 };
 
 type Ai = Pick<Profile, 'id' | 'name' | 'harness' | 'models'>;
-type Used = Pick<ChatRow, 'profile' | 'model' | 'at'>;
+type Used = Pick<ChatRow, 'profile' | 'chosen' | 'at'>;
 /** One thing to choose: a model of one account. */
 export type Option = Model & { profile: string; account: string };
 /** A harness with every model of every account it has. */
@@ -88,7 +88,7 @@ export function jump(list: Group[], on: Group, typed: string): Group {
 export function lately(g: Group, rows: Used[], most = 3): Option[] {
   const seen = new Set<Option>();
   for (const c of [...rows].sort((a, b) => b.at - a.at)) {
-    const o = g.options.find((x) => x.profile === c.profile && !!c.model && x.id === c.model);
+    const o = g.options.find((x) => x.profile === c.profile && !!c.chosen && x.id === c.chosen);
     if (o) seen.add(o);
   }
   return [...seen].slice(0, most);

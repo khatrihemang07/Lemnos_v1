@@ -79,11 +79,11 @@ describe('choosing a harness, an account and a model', () => {
   });
   it('knows what was last used, where it is still there', () => {
     const rows = [
-      { profile: 'c', model: 'opus', at: 1 },
-      { profile: 'a', model: 'haiku', at: 3 },
-      { profile: 'c', model: 'gone', at: 4 },
-      { profile: 'x', model: 'gpt-6-luna', at: 5 },
-      { profile: 'a', model: 'haiku', at: 2 },
+      { profile: 'c', chosen: 'opus', at: 1 },
+      { profile: 'a', chosen: 'haiku', at: 3 },
+      { profile: 'c', chosen: 'gone', at: 4 },
+      { profile: 'x', chosen: 'gpt-6-luna', at: 5 },
+      { profile: 'a', chosen: 'haiku', at: 2 },
     ];
     expect(ids(lately(claude, rows))).toEqual(['a haiku', 'c opus']);
     expect(lately(command, rows)).toEqual([]);

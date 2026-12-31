@@ -48,7 +48,7 @@
 {:else}
   <div class="ai" data-turn={turn.key}>
     {#if run}<Work {run} steps={turn.steps} {chat} {live} />{/if}
-    {#if turn.message?.text}<Markdown text={turn.message.text} />{/if}
+    {#if turn.message?.text}<Markdown text={turn.message.text} writing={live} />{/if}
     {#if turn.message?.cut}{@render rest(turn.message.id)}{/if}
     {#if reason}
       <p class="why" class:bad>{reason}{#if tail && chat.state === 'waiting' && chat.resetsAt}{' '}It will try again at {clock(chat.resetsAt)}.{/if}</p>

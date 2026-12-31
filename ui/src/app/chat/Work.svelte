@@ -11,8 +11,8 @@
   const shell = useShell();
   let open = $state(false);
   const line = $derived(summary(run, steps));
-  // The harness's own word for what is between two steps, not the last step's again.
-  const now = $derived(chat.step === steps.at(-1)?.label ? undefined : (chat.step ?? undefined));
+  // The harness's own word for what is between two steps, not one of the steps shown above it again.
+  const now = $derived(steps.some((s) => s.label === chat.step) ? undefined : (chat.step ?? undefined));
 </script>
 
 {#if live}

@@ -255,13 +255,13 @@ impl Module for ChatModule {
             })?;
         }
         let (tick, stopped) = mpsc::channel();
-        let ticked = library.clone();
+        let watched = library.clone();
         let ticker = thread::Builder::new()
             .name("lemnos-chat-tick".into())
             .spawn(move || {
                 while stopped.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
                     let keep = ctx.core_settings().keep_activity;
-                    if keep != kept && ticked.set_retention(retention(keep)).is_ok() {
+                    if keep != kept && watched.set_retention(retention(keep)).is_ok() {
                         kept = keep;
                     }
                 }

@@ -4,6 +4,7 @@
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
+  import AwayNote from '../states/AwayNote.svelte';
   import { clock, groups, headline, plain, profileName } from '../lib/words';
   import { homeList } from './list';
   import { detail, rowWords } from './model';
@@ -12,7 +13,7 @@
   const who = $derived(shell.who('home'));
   const text = $derived(shell.find);
   const rows = $derived(homeList(groups(shell.store.rows), text, shell.away));
-  const head = $derived(headline(shell.store.rows, shell.away));
+  const head = $derived(headline(shell.store.rows, shell.away && !shell.store.device.checking));
   const selected = $derived(rows.find((x) => x.id === shell.sel));
   const working = $derived(selected?.chat && (selected.chat.state === 'working' || selected.chat.state === 'queued') ? selected.chat.id : null);
   $effect(() => {
@@ -67,9 +68,7 @@
 <div class="scroll">
   <div class="w">
     <h1 role="status">{#if shell.store.loaded && !shell.store.error}{head.lead}{#if head.need}{' '}<b>{head.need}</b>{:else if head.calm}{' '}{head.calm}{/if}{:else}&nbsp;{/if}</h1>
-    {#if shell.away}
-      <div class="banner">You can read what is here. Sending and stopping come back when your Mac does.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</div>
-    {/if}
+    <AwayNote />
     {#if shell.store.error}
       <div class="banner" role="alert">{shell.store.error} <button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
     {/if}
@@ -157,7 +156,7 @@
   input::placeholder { color: var(--l4); }
   .who { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-right: -12px; border-radius: 8px; white-space: nowrap; font-size: 14px; color: var(--l3); }
   .who small { font-size: 13px; color: var(--l4); }
-  .who:hover { background: var(--plane); }
+  @media (hover: hover) and (pointer: fine) { .who:hover { background: var(--plane); } }
   .list { margin-top: 16px; position: relative; }
   .c { position: absolute; left: -12px; top: 0; width: 3px; border-radius: 2px; background: var(--lamp); transition: transform var(--glide), height var(--glide), opacity 120ms; pointer-events: none; }
   .row { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 84px; gap: 0 24px; align-content: center; align-items: center; min-height: 48px; margin: 0 -12px; padding: 0 12px; border-radius: 12px; font-size: 16px; cursor: pointer; }

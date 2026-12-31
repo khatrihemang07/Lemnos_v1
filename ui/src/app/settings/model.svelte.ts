@@ -47,15 +47,16 @@ export class Model {
         (v) => (this.info = v),
       ),
       read(
-        () => this.engine.call('storage_info', null),
-        (v) => (this.storage = v),
-      ),
-      read(
         () => this.client.profiles(),
         (v) => (this.profiles = v),
       ),
     ]);
     this.failed = results.includes(false);
+    // What is stored is one section's detail: without it the rest still stands.
+    await read(
+      () => this.engine.call('storage_info', null),
+      (v) => (this.storage = v),
+    );
   }
 
   /** Runs a change and says why when the engine refuses. */

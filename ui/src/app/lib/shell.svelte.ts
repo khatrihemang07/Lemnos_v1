@@ -2,7 +2,8 @@
 // do the same things.
 import { getContext, setContext } from 'svelte';
 import { chatItems, taker } from './actions';
-import { Back } from './back';
+import type { CoreSettings } from '../settings/engine';
+import { haptic } from './host';
 import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
 import { Store } from './store.svelte';
 
@@ -26,6 +27,18 @@ export type Ask = {
   run(value: string): void;
 };
 export type Toast = { text: string; undo?: () => void };
+
+/** The choices the frame follows, and what only the session can do. */
+export type Prefs = {
+  readonly settings: Pick<CoreSettings, 'theme' | 'navigation' | 'askBeforeStop' | 'openFirst'>;
+  set(patch: Partial<CoreSettings>): Promise<void>;
+  /** Asks the Mac again. */
+  retry?(): Promise<void>;
+  /** A phone with its own samples is offered a Mac. */
+  connect?: () => void;
+  /** Something the session wants said, once. */
+  readonly notice?: { text: string; long: boolean } | null;
+};
 export type Picker = { where: 'home' | 'chat'; row: number; anchor: DOMRect };
 
 const get = (key: string) => {
@@ -45,7 +58,6 @@ const put = (key: string, value: string) => {
 
 export class Shell {
   store: Store;
-  back: Back;
   place = $state<Place>('home');
   /** The open chat; null is a new one. */
   openId = $state<string | null>(null);
@@ -60,7 +72,6 @@ export class Shell {
   /** Where the phone's open chat goes back to. */
   from: Place = 'chat';
   nodid = $state(get('lemnos-nodid') === '1');
-  nav = $state<'dock' | 'rail'>(get('lemnos-nav') === 'rail' ? 'rail' : 'dock');
   menu = $state<Menu | null>(null);
   ask = $state<Ask | null>(null);
   toast = $state<Toast | null>(null);
@@ -76,10 +87,13 @@ export class Shell {
   constructor(
     client: Client,
     readonly phone: boolean,
-    back?: Back,
+    readonly prefs: Prefs,
   ) {
     this.store = new Store(client);
-    this.back = back ?? new Back();
+  }
+
+  get nav(): 'dock' | 'rail' {
+    return this.prefs.settings.navigation;
   }
 
   get away(): boolean {
@@ -134,14 +148,14 @@ export class Shell {
     this.palette = this.didSheet = false;
   }
 
-  say(text: string, undo?: () => void): void {
+  say(text: string, undo?: () => void, long = false): void {
     this.toast = { text, undo };
     clearTimeout(this.#toast);
     this.#toast = setTimeout(
       () => {
         this.toast = null;
       },
-      undo ? 5000 : 2500,
+      long ? 35_000 : undo ? 5000 : 2500,
     );
   }
 
@@ -199,6 +213,7 @@ export class Shell {
       folder,
     });
     if (!id) return;
+    haptic('done');
     if (where === 'home') this.say(`Sent to ${who.name}`);
     else if (!chat) {
       delete this.chosen.new;
@@ -220,9 +235,25 @@ export class Shell {
     this.say(`${to.name} has it now.`);
   }
 
-  async stop(id: string): Promise<void> {
-    await this.run('stop', { chat: id });
-    this.say('Stopped. What was done is kept.');
+  stop(id: string): void {
+    this.#sure('Stop this chat?', 'What was done so far is kept.', 'Stop', async () => {
+      if ((await this.run('stop', { chat: id })) === undefined && this.store.row(id)?.state === 'working')
+        return;
+      haptic('done');
+      this.say('Stopped. What was done is kept.');
+    });
+  }
+
+  stopAll(): void {
+    this.#sure('Stop everything?', 'Every chat that is working or waiting stops.', 'Stop all', () =>
+      this.run('stopAll', {}),
+    );
+  }
+
+  /** Asks first, where the user wants to be asked before stopping. */
+  #sure(title: string, text: string, confirm: string, run: () => unknown): void {
+    if (!this.prefs.settings.askBeforeStop) void run();
+    else this.ask = { title, text, confirm, run: () => void run() };
   }
 
   wait(id: string): void {
@@ -251,6 +282,7 @@ export class Shell {
               this.open(id);
             },
         act: async (name, input) => {
+          if (name === 'stop') return this.stop((input as Acts['stop']['input']).chat);
           await this.run(name, input);
           if (name === 'archive') {
             const { chat, on } = input as Acts['archive']['input'];
@@ -260,8 +292,7 @@ export class Shell {
               on ? 'Archived' : 'Unarchived',
               () => void this.run('archive', { chat, on: !on }),
             );
-          } else if (name === 'stop') this.say('Stopped. What was done is kept.');
-          else if (name === 'giveTo') {
+          } else if (name === 'giveTo') {
             const { chat, profile } = input as Acts['giveTo']['input'];
             delete this.chosen[chat];
             const to = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
@@ -356,18 +387,56 @@ export class Shell {
     this.nodid = !this.nodid;
     put('lemnos-nodid', this.nodid ? '1' : '');
   }
-  setNav(nav: 'dock' | 'rail'): void {
-    this.nav = nav;
-    put('lemnos-nav', nav);
-  }
   theme(): 'dark' | 'light' {
     return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
   }
   toggleTheme(): void {
-    const next = this.theme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    put('lemnos-theme', next);
+    void this.prefs
+      .set({ theme: this.theme() === 'dark' ? 'light' : 'dark' })
+      .catch((e) => this.say(e instanceof Error ? e.message : String(e)));
   }
+
+  /* ---------- back ---------- */
+
+  get canGoBack(): boolean {
+    return (
+      this.place !== 'home' ||
+      !!(this.menu || this.ask || this.picker || this.palette || this.didSheet || this.composing)
+    );
+  }
+
+  /**
+   * The system's Back: closes what is on top, then goes Home. False means there is nothing left
+   * to close and the app may be left.
+   */
+  handleBack(): boolean {
+    if (this.ask) this.ask = null;
+    else if (this.menu) this.menu = null;
+    else if (this.picker) this.picker = null;
+    else if (this.palette) this.palette = false;
+    else if (this.didSheet) this.didSheet = false;
+    else if (backInside()) return true;
+    else if (this.composing || (this.phone && this.place === 'chat' && this.openId)) {
+      this.composing = false;
+      this.openId = null;
+      this.place = this.from;
+    } else if (this.place !== 'home') this.go('home');
+    else return false;
+    return true;
+  }
+}
+
+/** A screen's own layer: its sheet or menu takes Escape, an inner page has its Back button. */
+function backInside(): boolean {
+  const layer = document.querySelector<HTMLElement>('.module [role=dialog], .module [role=menu]');
+  if (layer) {
+    const at = layer.contains(document.activeElement) ? document.activeElement! : layer;
+    at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return true;
+  }
+  const back = document.querySelector<HTMLElement>('.module [data-k="back"]');
+  back?.click();
+  return !!back;
 }
 
 const KEY = Symbol('shell');

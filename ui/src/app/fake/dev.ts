@@ -1,18 +1,29 @@
-// The dev page: the screens on the pretend engine. ?mode=home|chat|quiet|away|empty|error|states
-// &theme=dark|light &nav=rail
+// The dev page (/dev.html), served by `vite` alone: the whole interface on the pretend engine.
+// ?mode=home|chat|quiet|away|empty|error|states &theme=dark|light &nav=rail &phone &pair=web|android
 import { mount } from 'svelte';
-import App from '../App.svelte';
-import { FakeClient, type Mode } from './fake';
+import { createClient } from '../../lib/client/client';
+import Root from '../Root.svelte';
+import { paintRemembered } from '../lib/look';
+import type { Mode } from './fake';
+import { fakeTransport } from './transport';
 
 const q = new URLSearchParams(location.search);
-const theme =
-  q.get('theme') ??
-  localStorage.getItem('lemnos-theme') ??
-  (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-document.documentElement.dataset.theme = theme;
-if (q.has('nav')) localStorage.setItem('lemnos-nav', q.get('nav')!);
-
-const phone = matchMedia('(max-width: 699px)').matches;
-const client = new FakeClient((q.get('mode') as Mode) ?? 'home', phone ? 'android' : 'browser');
-client.play();
-mount(App, { target: document.getElementById('root')!, props: { client, phone } });
+paintRemembered();
+const phone = q.has('phone') || matchMedia('(max-width: 699px)').matches;
+const pair = q.get('pair');
+const fake = fakeTransport({
+  mode: (q.get('mode') as Mode) ?? 'home',
+  device: pair
+    ? { platform: pair as 'web', role: 'none', canPair: true }
+    : phone
+      ? { platform: 'android', role: 'companion', engineName: 'Sam’s MacBook' }
+      : {},
+  settings: {
+    theme: (q.get('theme') as 'light') ?? 'dark',
+    navigation: (q.get('nav') as 'rail') ?? 'dock',
+  },
+});
+if (q.get('mode') === 'away') fake.state.silent = false;
+fake.chats.play();
+Object.assign(window, { fake });
+mount(Root, { target: document.getElementById('root')!, props: { client: createClient(fake.transport) } });

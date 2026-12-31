@@ -1,0 +1,131 @@
+// A pretend engine behind the real client: chats, Activity, Analysis and Settings on invented
+// data. For the dev page and the tests.
+import { CONTRACT } from '../../lib/client/bindings';
+import type { DeviceInfo, Saved, Transport } from '../../lib/client/transport';
+import { CONTRACT as CHAT } from '../../modules/chat/types';
+import { fakeClient as activityFake } from '../activity/fake';
+import { fakeEngine } from '../settings/fake';
+import type { CoreSettings } from '../settings/engine';
+import { FakeClient, type Mode } from './fake';
+
+export type Options = {
+  mode?: Mode;
+  device?: Partial<DeviceInfo>;
+  host?: boolean;
+  settings?: Partial<CoreSettings>;
+};
+
+/** Settings' invented connections under the names the invented chats use. */
+const IDS: Record<string, string> = { work: 'claude-work', home: 'claude-personal', cmd: 'command' };
+const theirs = (id: string) => Object.keys(IDS).find((k) => IDS[k] === id) ?? id;
+
+export function fakeTransport(options: Options = {}) {
+  const device: DeviceInfo = {
+    platform: 'macos',
+    name: 'This Mac',
+    role: 'engine',
+    engineName: null,
+    removed: false,
+    canPair: false,
+    ...options.device,
+  };
+  const chats = new FakeClient(options.mode ?? 'home');
+  const others = activityFake();
+  const { engine } = fakeEngine();
+  const calls: [string, unknown][] = [];
+  const listeners = new Set<(modules: string[] | null) => void>();
+  const copies = new Map<string, Saved>();
+  let settings: CoreSettings | null = null;
+  const state = {
+    /** The engine does not answer. */
+    silent: false,
+    contract: CONTRACT as string,
+    chatContract: CHAT as string,
+    engine: 'ready' as 'ready' | 'no_engine',
+  };
+  const tell = (modules: string[] | null = null) => {
+    for (const l of listeners) l(modules);
+  };
+  chats.onChange(() => tell(['chat']));
+  const unreachable = { code: 'unreachable', message: 'Could not reach your Mac.' };
+  const key = (method: string, params: unknown) => `${method} ${JSON.stringify(params)}`;
+
+  async function answer(method: string, params: unknown): Promise<unknown> {
+    const p = (params ?? {}) as Record<string, never>;
+    if (method === 'engine_info')
+      return {
+        version: '0.1.0',
+        deviceName: 'MacBook',
+        dataFolder: '~/Library/Application Support/Lemnos',
+        contract: state.contract,
+        sandbox: true,
+        status: { state: state.engine },
+        notice: null,
+        platform: 'macos',
+      };
+    if (method === 'modules_list')
+      return [{ id: 'chat', name: 'Chat', status: { state: 'on' }, contract: state.chatContract }];
+    if (method === 'settings_get' || method === 'settings_set') {
+      const held: CoreSettings = settings ?? { ...(await engine.call('settings_get', null)), ...options.settings };
+      settings = held;
+      if (method === 'settings_set') Object.assign(held, (p as unknown as { patch: object }).patch);
+      return { ...held };
+    }
+    if (method === 'module_query') {
+      const { name, input } = p as unknown as { name: string; input: never };
+      return ['activity', 'run', 'analysis'].includes(name)
+        ? others.client.query(name as 'activity', input)
+        : chats.query(name as 'list', input);
+    }
+    if (method === 'module_act') {
+      const { name, input } = p as unknown as { name: 'send'; input: never };
+      const said = (await chats.act(name, input)) as unknown;
+      return { message: typeof said === 'string' ? said : '', undo: null };
+    }
+    const id = (p as { id?: string }).id;
+    const out = await engine.call(method as 'ai_view', (id ? { ...p, id: theirs(id) } : params) as never);
+    const view = out as unknown as { connections?: { id: string }[] };
+    if (view?.connections)
+      for (const c of view.connections) c.id = IDS[c.id] ?? c.id;
+    return out;
+  }
+
+  const transport: Transport = {
+    host: options.host ?? false,
+    shown: () => calls.push(['shown', null]),
+    device: async () => ({ ...device }),
+    async send(method, params) {
+      calls.push([method, params]);
+      if (state.silent) throw unreachable;
+      const value = await answer(method, params);
+      if (device.role === 'companion')
+        copies.set(key(method, params), {
+          value: structuredClone(value),
+          at: Date.now(),
+          contract: method === 'module_query' ? state.chatContract : state.contract,
+        });
+      return value;
+    },
+    saved: async (method, params) => copies.get(key(method, params)) ?? null,
+    subscribe(onChange) {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+    pair: {
+      async scan() {
+        Object.assign(device, { role: 'companion', engineName: 'Sam’s MacBook', removed: false });
+        return { ...device };
+      },
+      async code(_address, code) {
+        if (code === '00000000') throw { code: 'validation', message: 'That code is not right.' };
+        Object.assign(device, { role: 'companion', engineName: 'Sam’s MacBook', removed: false });
+        return { ...device };
+      },
+      async leave() {
+        device.role = 'none';
+        return { ...device };
+      },
+    },
+  };
+  return { transport, chats, device, calls, state, tell };
+}

@@ -1,21 +1,9 @@
 <!-- The frame: the same places on a Mac, a browser and a phone, laid out for each. -->
-<script lang="ts" module>
-  import type { Component } from 'svelte';
-  import type { Client } from './lib/contract';
-
-  /** What a screen built elsewhere (Activity, Analysis, Settings) is given. */
-  export type ModuleProps = {
-    client: Client;
-    phone: boolean;
-    openChat(id: string): void;
-    toast(text: string, undo?: () => void): void;
-  };
-  export type Modules = Partial<Record<'activity' | 'analysis' | 'settings', Component<ModuleProps>>>;
-</script>
-
 <script lang="ts">
   import './tokens.css';
   import { onMount, untrack } from 'svelte';
+  import Activity from './activity/Activity.svelte';
+  import Analysis from './analysis/Analysis.svelte';
   import ChatScreen from './chat/ChatScreen.svelte';
   import Compose from './chat/Compose.svelte';
   import Did from './chat/Did.svelte';
@@ -35,24 +23,64 @@
   import Toast from './frame/Toast.svelte';
   import Home from './home/Home.svelte';
   import PhoneHome from './home/PhoneHome.svelte';
-  import { PLACES, type Place, provideShell, Shell } from './lib/shell.svelte';
+  import type { Client } from './lib/contract';
+  import { localPrefs } from './lib/prefs.svelte';
+  import { PLACES, type Place, type Prefs, provideShell, Shell } from './lib/shell.svelte';
+  import type { CoreSettings, Engine } from './settings/engine';
+  import Settings from './settings/Settings.svelte';
 
-  let { client, phone, modules = {} }: { client: Client; phone?: boolean; modules?: Modules } = $props();
+  let {
+    client,
+    phone,
+    engine,
+    prefs = localPrefs(),
+    onsettings,
+    onshell,
+  }: {
+    client: Client;
+    phone?: boolean;
+    /** What Settings asks of the engine, and Activity for app and device events. */
+    engine?: Engine;
+    prefs?: Prefs;
+    /** Settings showed a choice the engine has taken. */
+    onsettings?: (s: CoreSettings) => void;
+    /** Hands out the frame, for the system's Back. */
+    onshell?: (shell: Shell) => void;
+  } = $props();
   const isPhone = untrack(() => phone ?? (client.device().kind === 'android' || matchMedia('(max-width: 699px)').matches));
-  const shell = untrack(() => new Shell(client, isPhone));
+  const shell = untrack(() => new Shell(client, isPhone, prefs));
   provideShell(shell);
+  untrack(() => onshell?.(shell));
 
-  // A place not built yet is not shown; the others keep their Cmd numbers.
   const places = $derived(
     PLACES.map(([id, title], i) => [id, title, i + 1] as [Place, string, number]).filter(
-      ([id]) => id === 'home' || id === 'chat' || modules[id as keyof Modules],
+      ([id]) => id !== 'settings' || !!engine,
     ),
   );
-  const Module = $derived(modules[shell.place as keyof Modules]);
+  const module = $derived(['activity', 'analysis', 'settings'].includes(shell.place));
   const sheetView = $derived(shell.openId ? shell.store.views[shell.openId] : undefined);
   const sheetRun = $derived(sheetView?.runs.find((r) => r.id === shell.did));
   const toast = (text: string, undo?: () => void) => shell.say(text, undo);
+  const openChat = (id: string) => shell.open(id);
 
+  $effect(() => {
+    const notice = prefs.notice;
+    if (notice) untrack(() => shell.say(notice.text, undefined, notice.long));
+  });
+
+  // Settings may say to open on the last chat rather than Home.
+  let opened = false;
+  $effect(() => {
+    if (opened || !shell.store.loaded) return;
+    opened = true;
+    untrack(() => {
+      const last = shell.store.rows[0];
+      if (prefs.settings.openFirst === 'lastChat' && last && shell.place === 'home') shell.open(last.id);
+    });
+  });
+
+  // The Mac app draws its traffic lights over the page.
+  const native = untrack(() => !isPhone && client.device().kind === 'mac');
   let app = $state<HTMLDivElement>();
   function measure() {
     if (isPhone) return;
@@ -108,9 +136,7 @@
 
   onMount(() => {
     const work = shell.store.start();
-    // The phone's keyboard shrinks what is visible; the frame follows it.
-    const fit = () => app?.style.setProperty('--vh', `${window.visualViewport!.height}px`);
-    if (isPhone) window.visualViewport?.addEventListener('resize', fit);
+
     const off = isPhone ? undefined : keyboard(shell, () => places);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.
     const probe = document.body.appendChild(document.createElement('div'));
@@ -120,12 +146,21 @@
     return () => {
       work.stop();
       off?.();
-      window.visualViewport?.removeEventListener('resize', fit);
     };
   });
 </script>
 
 <svelte:window onresize={measure} onkeydown={menuKey} />
+
+{#snippet screen(phone: boolean)}
+  {#if shell.place === 'activity'}
+    <Activity {client} {engine} {phone} {toast} {openChat} />
+  {:else if shell.place === 'analysis'}
+    <Analysis {client} {phone} />
+  {:else if engine}
+    <Settings {client} {engine} {phone} {toast} {onsettings} onconnect={prefs.connect} />
+  {/if}
+{/snippet}
 
 <div
   bind:this={app}
@@ -134,11 +169,13 @@
   class:phone={isPhone}
   class:rail={!isPhone && shell.nav === 'rail'}
   class:wide={shell.wide}
+  class:native={native}
   class:nolist={shell.nolist}
   class:inchat={isPhone && shell.place === 'chat' && !!shell.openId}
   oncontextmenu={context}
   role="presentation"
 >
+  {#if native}<div class="drag" data-tauri-drag-region></div>{/if}
   {#if !isPhone}
     <Dock {places} />
     <div class="stage">
@@ -146,10 +183,10 @@
         <div class="screen"><Home /></div>
       {:else if shell.place === 'chat'}
         <div class="screen"><ChatScreen /></div>
-      {:else if Module}
-        <div class="screen"><Module {client} phone={false} openChat={(id) => shell.open(id)} {toast} /></div>
+      {:else}
+        <div class="screen module">{@render screen(false)}</div>
       {/if}
-      {#if shell.place === 'chat' || (Module && shell.place !== 'analysis')}<Sizer />{/if}
+      {#if shell.place === 'chat' || shell.place === 'activity' || shell.place === 'settings'}<Sizer />{/if}
     </div>
     <Picker />
     <Palette {places} />
@@ -159,8 +196,8 @@
       <PhoneHome />
     {:else if shell.place === 'chat'}
       <PhoneList />
-    {:else if Module}
-      <main class="mod"><Module {client} phone={true} openChat={(id) => shell.open(id)} {toast} /></main>
+    {:else if module}
+      <main class="mod module">{@render screen(true)}</main>
     {/if}
     <PhoneNav {places} />
     {#if shell.place === 'chat' && shell.openId}
@@ -185,6 +222,7 @@
   .mac.rail { grid-template: 'nav stage' minmax(0, 1fr) / 168px minmax(0, 1fr); }
   .stage { grid-area: stage; position: relative; }
   .screen { position: absolute; inset: 0; animation: lm-in 160ms ease-out; }
-  .phone { position: fixed; left: 0; right: 0; top: 0; height: var(--vh, 100dvh); overflow: hidden; }
-  .mod { position: absolute; inset: 0 0 calc(80px + env(safe-area-inset-bottom)); overflow: hidden; padding-top: env(safe-area-inset-top); }
+  .phone { position: fixed; left: 0; right: 0; top: 0; height: calc(100dvh - var(--keyboard)); overflow: hidden; }
+  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: hidden; }
+  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; }
 </style>

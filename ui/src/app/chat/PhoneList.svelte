@@ -3,7 +3,8 @@
   import PhoneScreen from '../home/PhoneScreen.svelte';
   import Row from '../home/Row.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, groups } from '../lib/words';
+  import AwayNote from '../states/AwayNote.svelte';
+  import { groups } from '../lib/words';
 
   const shell = useShell();
   const g = $derived(groups(shell.store.rows));
@@ -15,9 +16,7 @@
   {#snippet tools()}
     <button class="icon" aria-label="New chat" disabled={shell.away} onclick={() => shell.fresh()}><Icon name="plus" /></button>
   {/snippet}
-  {#if shell.away}
-    <div class="note">Can't reach your Mac. You can read, but not send.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</div>
-  {/if}
+  <AwayNote />
   {#if shell.store.error}
     <div class="note" role="alert">{shell.store.error} <button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
   {/if}

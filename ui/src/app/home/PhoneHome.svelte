@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useShell } from '../lib/shell.svelte';
-  import { clock, groups, headline } from '../lib/words';
+  import AwayNote from '../states/AwayNote.svelte';
+  import { groups, headline } from '../lib/words';
   import PhoneScreen from './PhoneScreen.svelte';
   import Row from './Row.svelte';
 
@@ -8,7 +9,7 @@
   const who = $derived(shell.who('home'));
   const g = $derived(groups(shell.store.rows));
   const lists = $derived([g.needs, g.working, g.rest].filter((l) => l.length));
-  const head = $derived(headline(shell.store.rows, shell.away, true));
+  const head = $derived(headline(shell.store.rows, shell.away && !shell.store.device.checking, true));
   const quiet = $derived(!shell.store.loaded || shell.store.error);
 </script>
 
@@ -19,9 +20,7 @@
   {#if shell.store.error}
     <div class="note" role="alert">{shell.store.error}<button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
   {/if}
-  {#if shell.away}
-    <div class="note">You can read what is here. Sending and stopping come back when your Mac does.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</div>
-  {/if}
+  <AwayNote />
   <div class="askline">
     <button class="line" disabled={shell.away} onclick={() => shell.fresh()}>Find or ask anything</button>
     <button class="who" data-who="home" onclick={(e) => shell.pickProfile('home', e.currentTarget)}><span>{who.name}</span><span>{who.model}</span></button>

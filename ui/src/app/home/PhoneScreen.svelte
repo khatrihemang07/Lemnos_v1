@@ -15,8 +15,8 @@
 </main>
 
 <style>
-  .screen { position: absolute; inset: 0 0 calc(80px + env(safe-area-inset-bottom)); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: env(safe-area-inset-top) 0 24px; animation: lm-in 180ms ease-out; }
-  .cbar { position: fixed; left: 0; right: 0; top: 0; z-index: 6; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 20px 0; display: flex; align-items: center; background: var(--ground); font-size: 20px; font-weight: 600; color: var(--l1); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 150ms, visibility 150ms; white-space: nowrap; overflow: hidden; }
+  .screen { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: var(--safe-top) 0 24px; animation: lm-in 180ms ease-out; }
+  .cbar { position: fixed; left: 0; right: 0; top: 0; z-index: 6; height: calc(64px + var(--safe-top)); padding: var(--safe-top) 20px 0; display: flex; align-items: center; background: var(--ground); font-size: 20px; font-weight: 600; color: var(--l1); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 150ms, visibility 150ms; white-space: nowrap; overflow: hidden; }
   .cbar.col { opacity: 1; visibility: visible; }
   .top { position: relative; }
   .top h1 { font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.01em; padding: 24px 20px 28px; }

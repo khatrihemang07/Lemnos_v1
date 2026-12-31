@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import Screen from '../activity/Screen.svelte';
   import type { Client } from '../lib/contract';
+  import { applyLook } from '../lib/look';
   import Ai from './Ai.svelte';
   import Choice from './Choice.svelte';
   import Data from './Data.svelte';
@@ -19,6 +20,7 @@
     phone = client.device().kind === 'android',
     toast = () => {},
     onsettings = () => {},
+    onconnect,
   }: {
     client: Client;
     engine: Engine;
@@ -26,6 +28,8 @@
     toast?: Toast;
     /** The frame applies theme, text size, motion and navigation. */
     onsettings?: (s: CoreSettings) => void;
+    /** A phone with its own samples is offered a Mac. */
+    onconnect?: () => void;
   } = $props();
 
   const model = untrack(() => new Model(engine, client, (t, u) => toast(t, u), (s) => onsettings(s)));
@@ -165,12 +169,7 @@
 
   // Theme, text size and motion are applied here too, so a change is seen at once.
   $effect(() => {
-    if (!s) return;
-    const el = document.documentElement;
-    const dark = s.theme === 'dark' || (s.theme === 'system' && (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true));
-    el.dataset.theme = dark ? 'dark' : 'light';
-    el.dataset.textSize = s.textSize;
-    el.dataset.motion = s.reduceMotion ? 'reduce' : '';
+    if (s) applyLook(s);
   });
 
   onMount(() => {
@@ -275,7 +274,7 @@
     <Ai {model} {phone} {lit} />
     {@render access(phone ? '' : 'se-narrow')}
   {:else if id === 'devices'}
-    <Devices {model} {phone} {lit} />
+    <Devices {model} {phone} {lit} {onconnect} />
   {:else if id === 'notify'}
     <section class="se-group">
       <h2>Tell me</h2>

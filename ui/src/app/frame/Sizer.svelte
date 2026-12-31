@@ -77,7 +77,7 @@
   .sizer { position: absolute; z-index: 3; top: var(--body); bottom: var(--bottom); width: 9px; left: calc((100% - var(--frame)) / 2 + var(--list) + var(--gap) / 2 - 4px); cursor: col-resize; touch-action: none; outline: 0; }
   .tucked { left: calc((100% - var(--frame)) / 2 - 24px); }
   .sizer::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--edge); opacity: 0; }
-  .sizer:hover::after, .sizer:focus-visible::after, .drag::after { opacity: 1; }
+  @media (hover: hover) and (pointer: fine) { .sizer:hover::after, .sizer:focus-visible::after, .drag::after { opacity: 1; } }
   .sizer:focus-visible::after, .drag::after { background: var(--lamp); }
   .drag { user-select: none; }
 </style>

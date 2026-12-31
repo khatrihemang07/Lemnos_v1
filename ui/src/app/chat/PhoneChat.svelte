@@ -1,6 +1,5 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -19,16 +18,6 @@
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
 
-  $effect(() => {
-    const close = () => {
-      if (shell.place === 'chat' && shell.openId) {
-        shell.openId = null;
-        shell.place = shell.from;
-      }
-    };
-    const drop = untrack(() => shell.back.push(close));
-    return () => untrack(drop);
-  });
   $effect(() => {
     void text;
     if (box) grow(box, '48px');
@@ -80,12 +69,12 @@
 <style>
   .page { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--ground); animation: push 260ms cubic-bezier(.2, .85, .25, 1); }
   @keyframes push { from { transform: translateX(102%); } }
-  .head { display: flex; align-items: center; gap: 8px; height: calc(64px + env(safe-area-inset-top)); flex: none; padding: env(safe-area-inset-top) 8px 0; }
+  .head { display: flex; align-items: center; gap: 8px; height: calc(64px + var(--safe-top)); flex: none; padding: var(--safe-top) 8px 0; }
   .txt { flex: 1; display: block; }
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .txt b { font-size: 20px; line-height: 26px; font-weight: 600; color: var(--l1); }
   .txt span { font-size: 13px; line-height: 18px; color: var(--l3); }
-  .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); }
+  .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom)); }
   :global(.lm.phone) .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -56px; background: var(--raised); z-index: 2; }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }
   .box { display: flex; align-items: flex-end; gap: 8px; }

@@ -23,14 +23,14 @@ const press = (key: string, more: KeyboardEventInit = {}) =>
   fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more });
 
 describe('Home', () => {
-  it('says what is going on and hides places that are not built', async () => {
+  it('says what is going on and shows every place but Settings without an engine', async () => {
     await open();
     expect(screen.getByRole('status', { name: '' })).toBeTruthy();
     expect(document.querySelector('h1')!.textContent).toBe('Three working. Two need you.');
     const places = within(screen.getByRole('navigation', { name: 'Places' })).getAllByRole(
       'button',
     );
-    expect(places.map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Chat']);
+    expect(places.map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Chat', 'Activity', 'Analysis']);
   });
   it('moves with the arrows, opens with Return and comes back to the same row with Escape', async () => {
     await open();

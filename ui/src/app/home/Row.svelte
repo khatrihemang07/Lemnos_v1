@@ -3,6 +3,7 @@
   import { busy } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
   import Icon from '../frame/Icon.svelte';
+  import { haptic } from '../lib/host';
   import { useShell } from '../lib/shell.svelte';
   import { plain } from '../lib/words';
   import { rowWords } from './model';
@@ -31,7 +32,7 @@
       swallow = true;
       pressed = false;
       start = null;
-      navigator.vibrate?.(12);
+      haptic('tick');
       actions();
     }, 420);
   }
@@ -53,6 +54,7 @@
     }
     const to = busy(chat) ? Math.max(0, x) : x;
     const a = Math.abs(to);
+    if (a >= FAR !== Math.abs(dx) >= FAR) haptic('tick');
     dx = Math.sign(to) * (a <= FAR ? a : FAR + (a - FAR) * 0.35);
   }
   function up(e: PointerEvent) {
@@ -63,6 +65,7 @@
       if (far <= -FAR && !busy(chat)) {
         const item = shell.items(chat, false).find((i) => i !== '-' && i.label === 'Archive');
         if (item && item !== '-') item.run?.();
+        haptic('done');
       } else if (far >= FAR) void shell.run('read', { chat: chat.id, on: chat.unread });
     }
     start = null;

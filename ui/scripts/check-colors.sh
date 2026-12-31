@@ -9,7 +9,7 @@ hits=$(grep -rnE --include='*.svelte' --include='*.ts' --include='*.css' "$PATTE
   --exclude='tokens.css' --exclude='*.test.ts' --exclude='bindings.ts' || true)
 
 if [ -n "$hits" ]; then
-  echo "Raw colours found (use tokens from src/lib/design/tokens.css):" >&2
+  echo "Raw colours found (use tokens from src/app/tokens.css):" >&2
   echo "$hits" | cut -d: -f1,2 >&2
   exit 1
 fi

@@ -11,7 +11,7 @@
   import Switch from './Switch.svelte';
   import { browserProblem } from './words';
 
-  let { model, phone, lit }: { model: Model; phone: boolean; lit: string | null } = $props();
+  let { model, phone, lit, onconnect }: { model: Model; phone: boolean; lit: string | null; onconnect?: () => void } = $props();
   const menu = menus(() => model.client);
   let confirm = $state<string | null>(null);
   let renaming = $state<string | null>(null);
@@ -88,6 +88,12 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={root} oncontextmenu={context} {onkeydown}>
+  {#if onconnect}
+    <section class="se-group">
+      <h2>Your Mac</h2>
+      <div class="se-card"><div class="se-row"><div class="se-txt"><span class="se-name">Sample data on this phone</span><span class="se-help">Your data and the work stay on the Mac</span></div><button class="se-btn" onclick={onconnect}>Connect</button></div></div>
+    </section>
+  {/if}
   <section class="se-group">
     <h2>Your devices</h2>
     <div class="se-card">

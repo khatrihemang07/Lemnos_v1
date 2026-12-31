@@ -1,6 +1,7 @@
 // What the screens know of the engine. It asks again after each change, and for a chat it
 // already holds it asks only for what is newer than its `rev`.
 import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
+import { busy } from './actions';
 import { merge } from './conversation';
 
 const DRAFTS = 'lemnos-drafts';
@@ -78,24 +79,32 @@ export class Store {
     this.device = client.device();
     this.now = Date.now();
     try {
-      const [rows, archived, profiles, folders] = await Promise.all([
+      // The list must be read; the rest keeps what it had where it cannot be.
+      const [list, archived, profiles, folders] = await Promise.allSettled([
         client.query('list', {}),
         client.query('list', { archived: true }),
         client.profiles(),
         client.query('folders', {}),
       ]);
+      if (list.status === 'rejected') throw list.reason;
+      const rows = list.value;
+      const old = archived.status === 'fulfilled' ? archived.value : this.archived;
       this.rows = rows.filter((r) => !r.archived);
-      this.archived = archived.filter((r) => r.archived);
-      this.profiles = profiles;
-      this.folders = folders;
+      this.archived = old.filter((r) => r.archived);
+      if (profiles.status === 'fulfilled') this.profiles = profiles.value;
+      if (folders.status === 'fulfilled') this.folders = folders.value;
       for (const id of [...this.#watched]) {
-        if (![...rows, ...archived].some((r) => r.id === id)) {
+        if (![...rows, ...this.archived].some((r) => r.id === id)) {
           delete this.views[id];
           this.#watched = this.#watched.filter((x) => x !== id);
           continue;
         }
         const held = this.views[id];
-        const next = await client.query('chat', held ? { id, after: held.rev } : { id });
+        const row = rows.find((r) => r.id === id);
+        // A phone keeps only whole answers, so it reads one whole again once a run has ended.
+        const ended = client.device().companion && !!held && busy(held.chat) && !!row && !busy(row);
+        const after = held && !ended ? held.rev : undefined;
+        const next = await client.query('chat', after === undefined ? { id } : { id, after });
         this.views[id] = held ? merge(held, next) : next;
       }
       this.error = '';

@@ -71,7 +71,7 @@
   h3 { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--l3); padding: 24px 0 8px; }
   h3:first-of-type { padding-top: 0; }
   .item { position: relative; display: block; width: calc(100% + 24px); height: 64px; margin: 0 -12px; padding: 12px; border-radius: var(--r1); z-index: 1; }
-  .item:hover { background: var(--plane); }
+  @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--plane); } }
   .item[aria-current='true'] { background: var(--lit); }
   .item b, .item span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item b { font-weight: 500; color: var(--l1); font-size: 16px; line-height: 20px; }

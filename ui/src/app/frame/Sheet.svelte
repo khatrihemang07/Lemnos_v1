@@ -1,7 +1,6 @@
 <!-- A panel from the side on the Mac, a sheet from below on a phone that follows the finger. -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { untrack } from 'svelte';
   import { useShell } from '../lib/shell.svelte';
   import Icon from './Icon.svelte';
 
@@ -13,10 +12,8 @@
 
   $effect(() => {
     const back = document.activeElement as HTMLElement | null;
-    const drop = shell.phone ? untrack(() => shell.back.push(onclose)) : undefined;
     el?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
     return () => {
-      untrack(() => drop?.());
       if (back?.isConnected) back.focus({ preventScroll: true });
     };
   });
@@ -72,5 +69,5 @@
   :global(.lm.phone) .head { touch-action: none; padding: 0 20px; }
   :global(.lm.phone) .head::before { content: ''; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--l4); margin: 0 auto; position: relative; top: 12px; }
   :global(.lm.phone) .head h2 { padding: 28px 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  :global(.lm.phone) .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 calc(16px + env(safe-area-inset-bottom)); }
+  :global(.lm.phone) .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 calc(16px + var(--safe-bottom)); }
 </style>

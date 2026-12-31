@@ -21,7 +21,7 @@
 </nav>
 
 <style>
-  nav { position: absolute; left: 0; right: 0; bottom: 0; height: calc(80px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); display: grid; background: var(--plane); }
+  nav { position: absolute; left: 0; right: 0; bottom: 0; height: calc(80px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); display: grid; background: var(--plane); }
   button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; color: var(--l3); position: relative; text-align: center; }
   .cur { color: var(--l1); font-weight: 600; }
   .pill { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; position: relative; z-index: 1; }

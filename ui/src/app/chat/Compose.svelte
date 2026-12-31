@@ -1,6 +1,5 @@
 <!-- The phone's new chat page. What is typed also finds chats. -->
 <script lang="ts">
-  import { untrack } from 'svelte';
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -18,9 +17,7 @@
     }
   };
   $effect(() => {
-    const drop = untrack(() => shell.back.push(close));
     box?.focus({ preventScroll: true });
-    return () => untrack(drop);
   });
   function typed(e: Event) {
     const area = e.currentTarget as HTMLTextAreaElement;
@@ -65,7 +62,7 @@
 <style>
   .page { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--ground); animation: push 260ms cubic-bezier(.2, .85, .25, 1); }
   @keyframes push { from { transform: translateX(102%); } }
-  .head { display: flex; align-items: center; gap: 8px; height: calc(64px + env(safe-area-inset-top)); flex: none; padding: env(safe-area-inset-top) 8px 0; }
+  .head { display: flex; align-items: center; gap: 8px; height: calc(64px + var(--safe-top)); flex: none; padding: var(--safe-top) 8px 0; }
   .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 24px 20px; }
   textarea { display: block; width: 100%; resize: none; min-height: 120px; padding: 16px; border-radius: var(--r3); background: var(--plane); box-shadow: inset 0 0 0 1px var(--edge); font-size: 16px; line-height: 24px; color: var(--l1); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
@@ -73,6 +70,6 @@
   h3 { font-size: 17px; font-weight: 600; color: var(--l1); padding: 32px 0 12px; }
   .found { margin: 0 -20px; }
   .ex { display: flex; align-items: center; width: 100%; min-height: 56px; padding: 8px 16px; border-radius: var(--r2); background: var(--plane); margin-top: 8px; font-size: 16px; color: var(--l1); }
-  .foot { padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); background: var(--plane); }
+  .foot { padding: 8px 20px calc(8px + var(--safe-bottom)); background: var(--plane); }
   .foot :global(.btn) { width: 100%; font-size: 16px; }
 </style>

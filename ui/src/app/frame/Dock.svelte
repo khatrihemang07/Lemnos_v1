@@ -21,7 +21,7 @@
 <style>
   .dock { grid-area: nav; justify-self: center; align-self: center; display: flex; gap: 4px; padding: 6px; border-radius: 15px; background: var(--raised); box-shadow: var(--shadow); z-index: 4; }
   button { position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; height: 40px; min-width: 46px; padding: 0 12px; border-radius: 10px; color: var(--l3); font-size: 14px; font-weight: 500; }
-  button:hover { color: var(--l1); }
+  @media (hover: hover) and (pointer: fine) { button:hover { color: var(--l1); } }
   .dock button :global(svg.ic) { width: 21px; height: 21px; }
   button[aria-current='page'] { background: var(--lit); color: var(--l1); }
   span { display: none; }

@@ -33,7 +33,7 @@ export function commands(shell: Shell, places: [Place, string, number][]): Comma
         hint: chat.title,
         key: '⌥.',
         words: 'stop cancel halt',
-        run: () => void shell.stop(chat.id),
+        run: () => shell.stop(chat.id),
       },
     !away &&
       shell.store.rows.some(busy) && {
@@ -41,7 +41,7 @@ export function commands(shell: Shell, places: [Place, string, number][]): Comma
         group: 'Do',
         title: 'Stop everything',
         words: 'stop all cancel',
-        run: () => void shell.run('stopAll', {}),
+        run: () => shell.stopAll(),
       },
     shell.store.rows.length > 0 && {
       id: 'next',

@@ -44,6 +44,11 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
       return;
     }
     const command = e.metaKey || e.ctrlKey;
+    if (command && k === ',') {
+      eat();
+      shell.go('settings');
+      return;
+    }
     if (command && k.toLowerCase() === 'k') {
       eat();
       const open = !shell.palette;
@@ -79,7 +84,7 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
           chat &&
           !shell.away &&
           (chat.state === 'working' || chat.state === 'queued') &&
-          void shell.stop(chat.id),
+          shell.stop(chat.id),
       }[e.code];
       if (run) {
         eat();

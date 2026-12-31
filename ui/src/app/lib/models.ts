@@ -25,9 +25,17 @@ export function named(known: string[]): Model[] {
 }
 
 /** What can be chosen for a chat: the tool's own default first, then every model. */
-export const choices = (known: string[]): Model[] => [
-  { id: '', name: OWN_MODEL, full: AS_TERMINAL },
-  ...(known.length ? named(known) : []),
+export const choices = (p: Pick<Ai, 'models' | 'harness' | 'defaultModel'>): Model[] => [
+  {
+    id: '',
+    name: OWN_MODEL,
+    full: p.defaultModel
+      ? `${modelName(p.defaultModel)}, set in Settings`
+      : p.harness === 'address'
+        ? undefined
+        : AS_TERMINAL,
+  },
+  ...(p.models.length ? named(p.models) : []),
 ];
 
 /** The model a new chat starts with: what was picked for the account's newest chat, else the default. */
@@ -44,7 +52,7 @@ export const matching = <T extends { id: string }>(list: T[], typed: string): T[
   return q ? list.filter((m) => plain(m.id).includes(q)) : list;
 };
 
-type Ai = Pick<Profile, 'id' | 'name' | 'harness' | 'models'>;
+type Ai = Pick<Profile, 'id' | 'name' | 'harness' | 'models' | 'defaultModel'>;
 type Used = Pick<ChatRow, 'profile' | 'chosen' | 'at'>;
 /** One thing to choose: a model of one account. */
 export type Option = Model & { profile: string; account: string };
@@ -67,7 +75,7 @@ export function grouped(list: Ai[], names: Record<string, string>): Group[] {
     const name = names[p.harness] ?? p.harness;
     const g = all.get(p.harness) ?? { harness: p.harness, name, accounts: 0, options: [] };
     g.accounts += 1;
-    g.options.push(...choices(p.models).map((m) => ({ ...m, profile: p.id, account: p.name })));
+    g.options.push(...choices(p).map((m) => ({ ...m, profile: p.id, account: p.name })));
     all.set(p.harness, g);
   }
   return [...all.values()];

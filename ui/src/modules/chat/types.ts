@@ -119,6 +119,7 @@ export type Profile = {
 	name: string,
 	harness: Harness,
 	models: string[],
+	defaultModel?: string | null,
 	isDefault: boolean,
 };
 
@@ -227,4 +228,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "19efaa78343c";
+export const CONTRACT = "66d41b9a6c10";

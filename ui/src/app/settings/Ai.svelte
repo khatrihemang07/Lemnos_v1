@@ -38,7 +38,7 @@
   const picked = $derived(all.find((c) => c.id === picking));
 
   const modelsOf = (c: AiConnection) => c.models ?? model.profiles.find((p) => p.id === c.id)?.models ?? [];
-  const modelOf = (c: AiConnection) => c.target.model || (c.target.kind === 'tool' ? modelsOf(c)[0] : '') || '';
+  const modelOf = (c: AiConnection) => c.target.model || '';
   const focus = async (key: string) => {
     await tick();
     root?.querySelector<HTMLElement>(`[data-k="${key}"]`)?.focus({ preventScroll: true });
@@ -255,7 +255,7 @@
                     <span>{modelName(modelOf(c))}</span><svg class="se-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
                   </button>
                 {:else if c.target.kind === 'tool' && modelsOf(c).length}
-                  {@render radios(`model-${c.id}`, `Default model for ${c.name}`, 'se-seg se-wrap', modelsOf(c).map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
+                  {@render radios(`model-${c.id}`, `Default model for ${c.name}`, 'se-seg se-wrap', ['', ...modelsOf(c)].map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
                 {/if}
                 <span class="se-tail">
                 <button class="se-btn" data-k="test-{c.id}" aria-label="Test {c.name}" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : 'Test'}</button>
@@ -294,7 +294,7 @@
       {#if c.target.kind === 'tool' && modelsOf(c).length > CHIPS}
         <button class="se-btn se-wide" aria-haspopup="dialog" onclick={() => { picking = c.id; chosen = null; }}>Model: {modelName(modelOf(c))}</button>
       {:else if c.target.kind === 'tool' && modelsOf(c).length}
-        {@render radios('pm', `Model for ${c.name}`, 'se-radios', modelsOf(c).map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
+        {@render radios('pm', `Model for ${c.name}`, 'se-radios', ['', ...modelsOf(c)].map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
       {/if}
       <button class="se-btn se-wide" disabled={c.isDefault} onclick={() => { void makeDefault(c); chosen = null; }}>{c.isDefault ? 'This is the default' : 'Make default'}</button>
       <button class="se-btn se-wide" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : c.status.state === 'working' ? 'Works' : 'Test'}</button>
@@ -307,7 +307,7 @@
 {#if picked}
   {@const c = picked}
   <Sheet title="Model for {c.name}" {phone} onclose={() => (picking = null)}>
-    <ModelList models={modelsOf(c)} value={modelOf(c)} onpick={(m) => { void save(c, { model: m }); picking = null; }} />
+    <ModelList models={['', ...modelsOf(c)]} value={modelOf(c)} onpick={(m) => { void save(c, { model: m }); picking = null; }} />
   </Sheet>
 {/if}
 {#if renamed}

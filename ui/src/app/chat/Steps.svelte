@@ -65,7 +65,7 @@ exit {s.exitCode}{/if}</pre>{/if}
   summary, .plain { display: flex; justify-content: space-between; gap: 16px; }
   summary { cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  .when { color: var(--l3); white-space: nowrap; }
+  .when { flex: none; color: var(--l3); white-space: nowrap; }
   pre { margin-top: 8px; padding: 8px 12px; background: var(--ground); border-radius: var(--r1); white-space: pre-wrap; max-height: 240px; overflow: auto; }
   a { color: var(--lamp); }
   :global(.lm.phone) li { border: 0; min-height: 48px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; font-size: 16px; }

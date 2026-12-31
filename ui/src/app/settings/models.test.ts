@@ -28,8 +28,15 @@ async function open(models: string[]) {
 describe('a profile’s models', () => {
   it.each([0, 1, 4])('are side by side when there are %i', async (n) => {
     const { row } = await open(ids(n));
-    expect(within(row).queryAllByRole('radio')).toHaveLength(n);
+    expect(within(row).queryAllByRole('radio')).toHaveLength(n ? n + 1 : 0);
     expect(within(row).queryByRole('button', { name: /Default model/ })).toBeNull();
+  });
+  it('can go back to the tool’s own default', async () => {
+    const { row, saved } = await open(ids(2));
+    await fireEvent.click(within(row).getAllByRole('radio')[1]!);
+    await fireEvent.click(within(row).getByRole('radio', { name: 'Default' }));
+    await vi.waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({ draft: { target: { model: '' } } });
   });
   it.each([5, 40])('are one button and a list to find in when there are %i', async (n) => {
     const { row, saved } = await open(ids(n));

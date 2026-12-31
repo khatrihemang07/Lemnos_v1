@@ -156,7 +156,7 @@
   .did { grid-area: 2 / 3; width: calc(300px + 24px + 2 * var(--sb, 0px)); min-height: 0; padding-bottom: var(--bottom); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; }
   .did header { display: flex; align-items: center; height: 28px; margin-bottom: 12px; }
   /* Narrow, it slides over the chat and leaves the top row, with its button, free. */
-  .did.over { grid-area: 2 / 1 / 3 / -1; justify-self: end; z-index: 5; width: min(380px, 100%); margin: 0; padding: 16px 20px; background: var(--plane); border-radius: var(--r2) var(--r2) 0 0; box-shadow: var(--shadow); animation: slide var(--sheet); }
-  .scrim { grid-area: 2 / 1 / 3 / -1; z-index: 4; margin-inline: calc(-1 * var(--m)); background: var(--scrim); }
+  .did.over { grid-area: 2 / 1 / 3 / -1; justify-self: end; z-index: 5; width: min(380px, 100%); margin: 0; padding: 16px 20px; background: var(--plane); border-radius: var(--r2) var(--r2) 0 0; box-shadow: var(--shadow), 0 0 0 1px var(--edge); animation: slide var(--sheet); }
+  .scrim { grid-area: 2 / 1 / 3 / -1; z-index: 4; margin-inline: calc(-1 * var(--m)); }
   @keyframes slide { from { transform: translateX(32px); opacity: 0; } }
 </style>

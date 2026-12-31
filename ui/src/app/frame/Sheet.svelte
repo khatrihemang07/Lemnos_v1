@@ -68,7 +68,7 @@
   @keyframes up { from { transform: translateY(100%); } }
   :global(.lm.mac) .head { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 16px 16px 12px 24px; }
   :global(.lm.mac) .body { flex: 1; overflow-y: auto; padding: 0 24px 24px; }
-  :global(.lm.phone) .sheet { left: 0; right: 0; bottom: 0; max-height: calc(100% - 24px); border-radius: 28px 28px 0 0; animation: up var(--sheet); transition: transform var(--sheet); }
+  :global(.lm.phone) .sheet { left: 0; right: 0; bottom: 0; max-height: calc(100% - 24px - var(--safe-top)); border-radius: 28px 28px 0 0; animation: up var(--sheet); transition: transform var(--sheet); }
   :global(.lm.phone) .dragging { transition: none; }
   :global(.lm.phone) .head { touch-action: none; padding: 0 20px; }
   :global(.lm.phone) .head::before { content: ''; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--l4); margin: 0 auto; position: relative; top: 12px; }

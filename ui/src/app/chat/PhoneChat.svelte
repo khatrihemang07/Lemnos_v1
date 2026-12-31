@@ -82,6 +82,7 @@
   @keyframes push { from { transform: translateX(102%); } }
   .head { display: flex; align-items: center; gap: 8px; height: calc(64px + var(--safe-top)); flex: none; padding: var(--safe-top) 8px 0; }
   .txt { flex: 1; display: block; }
+  button.txt { min-height: 48px; text-align: left; }
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .txt span.asks { color: var(--need); }
   .txt b { font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--l1); }

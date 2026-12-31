@@ -74,7 +74,7 @@
   <Side />
   <header class="chead">
     <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
-    <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{profileName(shell.store.profiles, chat.profile, chat.harness)} · <span class:asks={!!chat.asks}>{headerState(chat, shell.away)}</span>{#if canClose(chat) && !shell.away} · <button class="open" title="What this means, and how to close it" onclick={() => shell.openInfo(chat)}>Open</button>{/if}{/if}</span>
+    <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{profileName(shell.store.profiles, chat.profile, chat.harness)} · <span class:asks={!!chat.asks}>{headerState(chat, shell.away)}</span>{#if canClose(chat) && !shell.away}{' · '}<button class="open" title="What this means, and how to close it" onclick={() => shell.openInfo(chat)}>Open</button>{/if}{/if}</span>
     <button class="btn panel" disabled={!chat} aria-expanded={panel} aria-label={panel ? 'Hide What it did' : 'Show What it did'} title="{panel ? 'Hide' : 'Show'} What it did" onclick={() => shell.toggleDid()}>
       <Icon name={panel ? 'panelOn' : 'panel'} /><span class="k">⌥⌘B</span>
     </button>

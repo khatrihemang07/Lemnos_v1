@@ -7,9 +7,9 @@ use serde::de::DeserializeOwned;
 
 use crate::runs::{Core, Snapshot, word};
 use crate::{
-    ActivityFilter, ActivityPage, ActivityQuery, Analysis, ChatRow, ChatState, ChatView, Clock,
+    ActivityFilter, ActivityPage, ActivityQuery, Analysis, Ask, ChatRow, ChatState, ChatView, Clock,
     Day, Error, Export, Failure, Harness, HarnessSummary, Message, Outcome, Result, RunRow,
-    RunView, Step, bounds, search,
+    RunView, Step, Waits, bounds, search,
 };
 
 const PAGE: usize = 50;
@@ -121,6 +121,19 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
     } else {
         Vec::new()
     };
+    let asks = if working {
+        let json: Option<String> = db
+            .prepare_cached(
+                "SELECT asks FROM run WHERE chat = ?1 AND asks IS NOT NULL
+                 AND outcome = 'working'",
+            )?
+            .query_row([&record.id], |r| r.get(0))
+            .optional()?;
+        json.and_then(|json| serde_json::from_str::<Vec<Ask>>(&json).ok())
+            .and_then(|asks| asks.into_iter().next())
+    } else {
+        None
+    };
     let latest: String = db
         .query_row(
             "SELECT substr(text, 1, 1000) FROM message WHERE chat = ?1 ORDER BY seq DESC LIMIT 1",
@@ -152,6 +165,8 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
         reason: record
             .reason
             .filter(|_| !matches!(chat_state, ChatState::Working | ChatState::Queued)),
+        open: now.open.contains(&record.id),
+        asks,
         id: record.id,
         title: record.title,
     })
@@ -696,6 +711,34 @@ impl Core {
     }
 
     /// The runs at work, then those that ended last, newest end first.
+    /// The open questions of the chats at work, the longest asked first.
+    pub(crate) fn asking(&self) -> Result<Vec<Waits>> {
+        self.ask(|db, now| {
+            let mut found = Vec::new();
+            let mut rows = db.prepare(
+                "SELECT r.id, r.chat, c.title, r.asks FROM run r JOIN chat c ON c.id = r.chat
+                 WHERE r.asks IS NOT NULL AND r.outcome = 'working'",
+            )?;
+            let mut rows = rows.query([])?;
+            while let Some(row) = rows.next()? {
+                let (run, chat, title, json): (String, String, String, String) =
+                    (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+                if !now.working.contains(&chat) {
+                    continue;
+                }
+                let asks: Vec<Ask> = serde_json::from_str(&json).unwrap_or_default();
+                found.extend(asks.into_iter().map(|ask| Waits {
+                    id: format!("{run}:{}", ask.id),
+                    chat: chat.clone(),
+                    title: title.clone(),
+                    at: ask.at,
+                }));
+            }
+            found.sort_by_key(|waits| waits.at);
+            Ok(found)
+        })
+    }
+
     pub(crate) fn ended(&self) -> Result<Vec<RunRow>> {
         self.ask(|db, _| {
             let ids: Vec<String> = db

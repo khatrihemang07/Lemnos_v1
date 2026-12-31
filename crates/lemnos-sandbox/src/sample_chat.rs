@@ -3,7 +3,9 @@
 //! [`ScriptedRunner`] answers whatever is sent with a few steps. Words in the message choose
 //! another ending: `fail` fails, `limit` reaches a limit that resets in two hours (with
 //! `no time` also in it, one that does not say when), `slow` works for ten minutes and
-//! `a while` for a minute and a half.
+//! `a while` for a minute and a half. `ask me` makes it ask two questions and wait for the answers.
+//! A message sent while it works is taken in at its next step, and a chat's tool stays open until
+//! it is closed.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,8 +15,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lemnos_chat::{
-    ChatLibrary, ChatState, Config, Ending, EventSink, FileChange, Harness, Link, Profile,
-    ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send as Sending, StepKind,
+    Answers, ChatLibrary, ChatState, Choice, Config, Ending, EventSink, FileChange, Harness, Link, Profile,
+    ProfileAccess, Profiles, Question, RunEvent, RunHandle, RunRequest, Runner, Send as Sending, StepKind,
     StepReport, StepState, SystemClock, Usage,
 };
 use lemnos_core::{AiDraft, AiTarget, AiTool, AppError, Caller, Engine, ModuleState};
@@ -30,6 +32,37 @@ const MARK: &str = "invented";
 pub struct ScriptedRunner {
     pace: Duration,
     sessions: AtomicU64,
+    open: Arc<Open>,
+}
+
+/// The chats whose pretend tool is open, and who is told when that changes.
+#[derive(Default)]
+struct Open {
+    chats: Mutex<Vec<String>>,
+    watcher: Mutex<Option<Box<dyn Fn() + std::marker::Send + Sync>>>,
+}
+
+impl Open {
+    fn change(&self, change: impl FnOnce(&mut Vec<String>)) {
+        change(&mut lock(&self.chats));
+        if let Some(watcher) = lock(&self.watcher).as_ref() {
+            watcher();
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What reaches a script while it works.
+#[derive(Default)]
+struct Heard {
+    said: Vec<(String, String)>,
+    /// The words of the messages taken in.
+    took: Vec<String>,
+    answers: Option<Answers>,
+    ended: bool,
 }
 
 impl ScriptedRunner {
@@ -38,6 +71,7 @@ impl ScriptedRunner {
         Self {
             pace,
             sessions: AtomicU64::new(0),
+            open: Arc::default(),
         }
     }
 }
@@ -52,6 +86,7 @@ struct Script {
     pace: Duration,
     stop: Arc<AtomicBool>,
     events: Arc<EventSink>,
+    heard: Arc<Mutex<Heard>>,
 }
 
 /// Why a script ended early.
@@ -76,6 +111,68 @@ impl Script {
         }
     }
 
+    /// Takes in what was said since the last look.
+    fn hear(&self) {
+        let said = std::mem::take(&mut lock(&self.heard).said);
+        for (id, text) in said {
+            lock(&self.heard).took.push(text);
+            self.say(RunEvent::Took { id });
+        }
+    }
+
+    /// Takes in the last of what was said, and names it in the answer. Under one lock, so that
+    /// nothing is taken after the last look.
+    fn close_ears(&self, answer: &mut String) {
+        loop {
+            self.hear();
+            let mut heard = lock(&self.heard);
+            if heard.said.is_empty() {
+                heard.ended = true;
+                if !heard.took.is_empty() {
+                    *answer = format!("{answer}. You then added: {}", heard.took.join("; "));
+                }
+                return;
+            }
+        }
+    }
+
+    /// Asks, and waits for the answers.
+    fn ask(&self) -> Result<Answers, Stopped> {
+        let choice = |label: &str, description: &str| Choice {
+            label: label.into(),
+            description: Some(description.into()),
+        };
+        self.say(RunEvent::Asked {
+            id: "sample-question".into(),
+            questions: vec![
+                Question {
+                    question: "Which bed should be planted first?".into(),
+                    header: Some("Bed".into()),
+                    options: vec![
+                        choice("North", "The shady one"),
+                        choice("South", "The sunny one"),
+                    ],
+                    multi: false,
+                },
+                Question {
+                    question: "What should go in it?".into(),
+                    header: Some("Plants".into()),
+                    options: vec![choice("Beans", "Climbing"), choice("Basil", "For the kitchen")],
+                    multi: true,
+                },
+            ],
+        });
+        loop {
+            if let Some(answers) = lock(&self.heard).answers.take() {
+                self.say(RunEvent::AskEnded {
+                    id: "sample-question".into(),
+                });
+                return Ok(answers);
+            }
+            self.pause(Duration::from_millis(20))?;
+        }
+    }
+
     /// A step seen working, then ended as `step` says.
     fn step(&self, step: StepReport) -> Result<(), Stopped> {
         self.say(RunEvent::Step {
@@ -88,6 +185,7 @@ impl Script {
         });
         self.pause(self.pace)?;
         self.say(RunEvent::Step { step });
+        self.hear();
         Ok(())
     }
 }
@@ -131,7 +229,7 @@ fn usage(harness: Harness, output: u64) -> Usage {
 fn play(script: &Script, request: &RunRequest) -> Result<(Ending, Option<String>), Stopped> {
     let harness = request.profile.harness;
     let words = asked(&request.prompt).to_lowercase();
-    let answer = format!(
+    let mut answer = format!(
         "This answer was made up by the Sandbox. You asked: {}",
         asked(&request.prompt)
     );
@@ -209,6 +307,12 @@ fn play(script: &Script, request: &RunRequest) -> Result<(Ending, Option<String>
             ..step("6", StepKind::Run, "Ran the tests")
         })?;
     }
+    if words.contains("ask me") {
+        let answers = script.ask()?;
+        let picked: Vec<_> = answers.iter().map(|a| a.join(" and ")).collect();
+        answer = format!("{answer}. You picked: {}", picked.join("; "));
+    }
+    script.close_ears(&mut answer);
     for part in answer.split_inclusive(' ') {
         script.say(RunEvent::Text { text: part.into() });
         script.pause(script.pace / 20)?;
@@ -223,11 +327,31 @@ fn play(script: &Script, request: &RunRequest) -> Result<(Ending, Option<String>
 struct Handle {
     stop: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    heard: Arc<Mutex<Heard>>,
+    /// Whether it can be spoken to, which an own address cannot.
+    hears: bool,
 }
 
 impl RunHandle for Handle {
     fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+    }
+
+    fn say(&self, text: &str, id: &str) -> bool {
+        let mut heard = lock(&self.heard);
+        let may = self.hears && !heard.ended && !self.stop.load(Ordering::SeqCst);
+        if may {
+            heard.said.push((id.into(), text.into()));
+        }
+        may
+    }
+
+    fn answer(&self, question_id: &str, answers: Answers) -> bool {
+        let may = question_id == "sample-question" && !self.stop.load(Ordering::SeqCst);
+        if may {
+            lock(&self.heard).answers = Some(answers);
+        }
+        may
     }
 
     fn wait(&self) {
@@ -245,6 +369,22 @@ impl RunHandle for Handle {
 impl Runner for ScriptedRunner {
     fn end_left_over(&self, _: &[lemnos_chat::ProcessId]) {}
 
+    fn open(&self) -> Vec<String> {
+        lock(&self.open.chats).clone()
+    }
+
+    fn close(&self, chat: &str) {
+        self.open.change(|open| open.retain(|c| c != chat));
+    }
+
+    fn close_all(&self) {
+        self.open.change(Vec::clear);
+    }
+
+    fn watch_open(&self, changed: Box<dyn Fn() + std::marker::Send + Sync>) {
+        *lock(&self.open.watcher) = Some(changed);
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         let stop = Arc::new(AtomicBool::new(false));
         let session = request
@@ -255,7 +395,11 @@ impl Runner for ScriptedRunner {
             pace: self.pace,
             stop: stop.clone(),
             events: Arc::new(events),
+            heard: Arc::default(),
         };
+        let heard = script.heard.clone();
+        let listens = request.profile.harness != Harness::Address;
+        let open = self.open.clone();
         let sink = script.events.clone();
         let thread = thread::Builder::new().spawn(move || {
             if request.profile.harness != Harness::Address {
@@ -267,6 +411,13 @@ impl Runner for ScriptedRunner {
                 .unwrap_or_else(|| "sample-small".into());
             script.say(RunEvent::Model { model });
             let (outcome, reason) = play(&script, &request).unwrap_or((Ending::Stopped, None));
+            if listens && !request.chat.is_empty() {
+                open.change(|open| {
+                    if !open.contains(&request.chat) {
+                        open.push(request.chat.clone());
+                    }
+                });
+            }
             script.say(RunEvent::Ended { outcome, reason });
         });
         if thread.is_err() {
@@ -278,6 +429,8 @@ impl Runner for ScriptedRunner {
         Box::new(Handle {
             stop,
             thread: Mutex::new(thread.ok()),
+            heard,
+            hears: listens,
         })
     }
 }

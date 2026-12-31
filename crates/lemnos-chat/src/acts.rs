@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rusqlite::params;
 
 use crate::runs::{
-    Core, State, Tidy, enqueue, hold_queued, holds, next, queue, requeue, untidy, word,
+    Core, State, Tidy, end_asks, enqueue, hold_queued, holds, next, queue, requeue, untidy, word,
 };
 use crate::{ChatState, Error, Profile, Result, Send, bounds, queries, search};
 
@@ -91,16 +91,18 @@ impl Core {
             .as_deref()
             .map(|id| self.known_profile(id))
             .transpose()?;
-        let chat = {
+        let (chat, seq, other) = {
             let state = self.state();
             let db = &state.db;
             let now = self.clock.now();
             Self::change(db, || {
+                let mut other = false;
                 let chat = if let Some(chat) = &send.chat {
                     if send.folder.is_some() {
                         return Err(refused("A chat keeps the folder it began in."));
                     }
-                    Self::hand_to(&state, chat, profile.as_ref(), send.model.as_deref())?;
+                    other =
+                        Self::hand_to(&state, chat, profile.as_ref(), send.model.as_deref())?;
                     chat.clone()
                 } else {
                     let profile = match &profile {
@@ -142,13 +144,29 @@ impl Core {
                     )?;
                     chat
                 };
-                enqueue(db, &chat, text, skill, now)?;
-                Ok(chat)
+                let seq = enqueue(db, &chat, text, skill, now)?;
+                Ok((chat, seq, other))
             })?
         };
         self.bell.ring(&chat, true);
+        if other {
+            self.close_tool(&chat);
+        }
+        if skill.is_none() {
+            self.say(&chat, seq, text);
+        }
         self.dispatch()?;
         Ok(chat)
+    }
+
+    /// Stopping ends the chat's questions at once, before the tool has left its turn.
+    fn end_open_asks(&self, state: &State, chat: &str) -> Result<()> {
+        for (run, active) in &state.active {
+            if !active.deleted && active.chat == chat {
+                end_asks(&state.db, run, chat, self.clock.now())?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn stop(self: &Arc<Self>, chat: &str) -> Result<()> {
@@ -160,6 +178,7 @@ impl Core {
             let db = &state.db;
             Self::change(db, || {
                 hold_queued(db, chat)?;
+                self.end_open_asks(&state, chat)?;
                 if !working && held {
                     db.execute(
                         "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
@@ -196,6 +215,7 @@ impl Core {
             Self::change(db, || {
                 for chat in &chats {
                     hold_queued(db, chat)?;
+                    self.end_open_asks(&state, chat)?;
                     if !state.working(chat) {
                         db.execute(
                             "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
@@ -251,7 +271,7 @@ impl Core {
         model: Option<&str>,
     ) -> Result<()> {
         let profile = self.known_profile(profile)?;
-        {
+        let other = {
             let state = self.state();
             if state.working(chat) {
                 return Err(refused(BUSY));
@@ -269,8 +289,11 @@ impl Core {
                 } else if rest.is_some() && holds(db, chat)? {
                     queue(db, chat, self.clock.now())?;
                 }
-                Ok(())
-            })?;
+                Ok(other)
+            })?
+        };
+        if other {
+            self.close_tool(chat);
         }
         self.bell.ring(chat, true);
         self.dispatch()
@@ -327,7 +350,24 @@ impl Core {
     }
 
     pub(crate) fn archive(&self, chat: &str, on: bool) -> Result<()> {
-        self.set(chat, "UPDATE chat SET archived = ?2 WHERE id = ?1", on)
+        self.set(chat, "UPDATE chat SET archived = ?2 WHERE id = ?1", on)?;
+        // One at work keeps its tool until it has done.
+        if on && !self.state().working(chat) {
+            self.close_tool(chat);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn close_chat(&self, chat: &str) -> Result<()> {
+        {
+            let state = self.state();
+            queries::chat_record(&state.db, chat)?;
+            if state.working(chat) {
+                return Err(refused(BUSY));
+            }
+        }
+        self.close_tool(chat);
+        Ok(())
     }
 
     pub(crate) fn read(&self, chat: &str, on: bool) -> Result<()> {
@@ -361,6 +401,7 @@ impl Core {
         for handle in handles {
             handle.stop();
         }
+        self.close_tool(chat);
         self.dispatch()
     }
 
@@ -389,11 +430,11 @@ impl Core {
             handles.extend(state.take_left());
             (chats, handles)
         };
-        for chat in &chats {
-            self.bell.ring(chat, true);
-        }
         for handle in handles {
             handle.stop();
+        }
+        for chat in &chats {
+            self.close_tool(chat);
         }
         Ok(())
     }

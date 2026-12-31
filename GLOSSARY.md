@@ -14,7 +14,7 @@ _Avoid_: Task, thread, session
 What the user or the AI said in a chat.
 
 **Run**:
-One stretch of work by an AI, from a message being taken up until it finishes, fails, is stopped or pauses.
+One stretch of work by an AI, from a message being taken up until it finishes, fails, is stopped or pauses. A message the tool takes in during it is part of it.
 _Avoid_: Job, task
 
 **Step**:
@@ -66,3 +66,17 @@ _Avoid_: Summary, footer
 **Mac access**:
 What macOS lets Lemnos, and so every AI run, reach: files, other apps and the screen.
 _Avoid_: Permissions
+
+### Added in v1.3.0
+
+**Open tool**:
+A chat's harness kept running between runs, so that the next message goes straight to it.
+_Avoid_: Session, process, live connection
+
+**Question**:
+Something a harness asks the user during a run, with choices or free words as the answer.
+_Avoid_: Prompt, permission request
+
+**Needs you**:
+A chat that waits for the user: a question, a limit or an interruption.
+_Avoid_: Blocked, pending

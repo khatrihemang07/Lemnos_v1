@@ -62,9 +62,11 @@
     }
   }
   // Gone without this device's answer: said where it was answered elsewhere.
+  const askId = $derived(asks.id);
+  const chatId = $derived(chat.id);
   $effect(() => {
-    const id = asks.id;
-    const at = chat.id;
+    const id = askId;
+    const at = chatId;
     return () =>
       // Once everything has been read, not only the list.
       void Promise.resolve().then(() => shell.store.refresh()).then(() => {

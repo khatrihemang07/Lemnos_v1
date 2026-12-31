@@ -3,9 +3,9 @@
   import { tick } from 'svelte';
   import type { ActivityFilter, RunRow, Step } from '../lib/contract';
   import Diff from './Diff.svelte';
-  import { clock, cost, dayName, dur, num, plural } from './format';
+  import { clock, cost, dayName, dur, num } from './format';
   import Icon from './Icon.svelte';
-  import { filesOf, findings, has, hay, outcomeLine, timeline, tookMs } from './logic';
+  import { emptySteps, filesOf, findings, has, hay, outcomeLine, timeline, tookMs } from './logic';
   import Marked from './Marked.svelte';
 
   let {
@@ -211,7 +211,7 @@
     <button class="ac-btn" onclick={() => openAll(true)}>Open all</button>
     <button class="ac-btn" onclick={() => openAll(false)}>Close all</button>
   </div>
-  {#if narrowed}<p class="ac-sub">Showing only the steps that match.</p>{/if}
+  {#if narrowed && items.length}<p class="ac-sub">Showing only the steps that match.</p>{/if}
   {#if older}<button class="ac-btn ac-more" onclick={onolder}>Show earlier steps</button>{/if}
   {#each items as item (item.key)}
     {#if item.type === 'step'}
@@ -243,7 +243,7 @@
     </div>
   {/if}
   {#if !items.length && !said}
-    <p class="ac-empty">{narrowed ? 'No steps match. The match is in the title or files above.' : run.outcome === 'working' ? 'No steps yet.' : `${plural(0, 'step')} reported.`}</p>
+    <p class="ac-empty">{emptySteps({ run, steps: steps.length, older, filter, q, answer })}</p>
   {/if}
 </section>
 {#if phone}{@render factList()}{/if}

@@ -149,6 +149,44 @@ export function stepMatches(s: Step, filter: ActivityFilter, q: string): boolean
   return kind && (!q || has(hay(s), q));
 }
 
+/** What "Every step" says when it lists none: only what is known to be true. */
+export function emptySteps(view: {
+  run: RunRow;
+  /** How many steps are held, shown or not. */
+  steps: number;
+  /** There are steps before those held. */
+  older: boolean;
+  filter: ActivityFilter;
+  q: string;
+  answer: string;
+}): string {
+  const { run, older, filter, q } = view;
+  const why: string[] = [];
+  const bad = run.outcome !== 'done' && run.outcome !== 'working';
+  if (bad && ((filter === 'trouble' && run.outcome !== 'stopped') || (q && has([run.reason ?? ''], q))))
+    why.push(`${OUTCOMES[run.outcome]}.`, ...(run.reason ? [run.reason.replace(/\.?$/, '.')] : []));
+  if (filter === 'files' && run.files.length) why.push('It changed the files above.');
+  if (q) {
+    const places = [
+      has([run.title], q) && 'its title',
+      has([run.ask], q) && 'what you asked',
+      has([view.answer], q) && 'what it said',
+      has(run.files, q) && 'the files above',
+    ].filter(Boolean);
+    if (places.length) why.push(`The search matches ${places.join(' and ')}.`);
+  }
+  const rest = older
+    ? 'No step shown matches.'
+    : !view.steps
+      ? run.outcome === 'working'
+        ? 'No steps yet.'
+        : 'It reported no steps.'
+      : filter !== 'all' || q
+        ? 'None of its steps match.'
+        : 'No main steps. Choose Everything to see the rest.';
+  return [...why, rest].join(' ');
+}
+
 export function highlight(text: string, q: string): { t: string; hit: boolean }[] {
   if (!q) return [{ t: text, hit: false }];
   const low = text.toLowerCase();

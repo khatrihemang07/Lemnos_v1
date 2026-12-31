@@ -3,6 +3,7 @@ import type { RunRow, Step } from '../lib/contract';
 import { clock, cost, dayName, dur } from './format';
 import {
   eventsOf,
+  emptySteps,
   filesOf,
   findings,
   highlight,
@@ -268,5 +269,50 @@ describe('app and device events', () => {
       ['Yesterday', [2]],
       ['Sun 20 Dec', [3]],
     ]);
+  });
+});
+
+describe('a run with no step to show', () => {
+  const view = (over: Partial<Parameters<typeof emptySteps>[0]> = {}) =>
+    emptySteps({ run: run(), steps: 0, older: false, filter: 'all', q: '', answer: '', ...over });
+  const limited = run({ outcome: 'limited', reason: 'Claude reached its limit.' });
+
+  it('says it reported none', () => {
+    expect(view()).toBe('It reported no steps.');
+    expect(view({ run: run({ outcome: 'working' }) })).toBe('No steps yet.');
+  });
+  it('says why the Trouble filter holds it', () => {
+    expect(view({ run: limited, filter: 'trouble' })).toBe(
+      'Paused at a limit. Claude reached its limit. It reported no steps.',
+    );
+    expect(view({ run: run({ outcome: 'failed' }), filter: 'trouble' })).toBe(
+      'Failed. It reported no steps.',
+    );
+    expect(view({ run: run({ outcome: 'interrupted', reason: 'Lemnos was closed' }), filter: 'trouble' })).toBe(
+      'Interrupted. Lemnos was closed. It reported no steps.',
+    );
+  });
+  it('says where the search found it, and nothing it did not', () => {
+    const held = run({ title: 'Leeks', ask: 'Sow the beans', files: ['garden/beds.md'] });
+    const at = (q: string, more = {}) => view({ run: held, q, ...more });
+    expect(at('leek')).toBe('The search matches its title. It reported no steps.');
+    expect(at('beans')).toBe('The search matches what you asked. It reported no steps.');
+    expect(at('beds')).toBe('The search matches the files above. It reported no steps.');
+    expect(at('peas', { answer: 'Peas too', filter: 'commands' })).toBe(
+      'The search matches what it said. It reported no steps.',
+    );
+    expect(view({ run: limited, q: 'reached' })).toBe(
+      'Paused at a limit. Claude reached its limit. It reported no steps.',
+    );
+    expect(at('nowhere', { steps: 2 })).toBe('None of its steps match.');
+  });
+  it('does not deny steps that are there', () => {
+    expect(view({ steps: 2 })).toBe('No main steps. Choose Everything to see the rest.');
+    expect(view({ steps: 2, filter: 'commands' })).toBe('None of its steps match.');
+    expect(view({ steps: 2, filter: 'web', older: true })).toBe('No step shown matches.');
+    expect(view({ older: true, filter: 'web' })).toBe('No step shown matches.');
+    expect(view({ run: run({ files: ['a.md'] }), filter: 'files' })).toBe(
+      'It changed the files above. It reported no steps.',
+    );
   });
 });

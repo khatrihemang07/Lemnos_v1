@@ -687,6 +687,25 @@ impl Core {
         })
     }
 
+    /// The runs at work, then those that ended last, newest end first.
+    pub(crate) fn ended(&self) -> Result<Vec<RunRow>> {
+        self.ask(|db, _| {
+            let ids: Vec<String> = db
+                .prepare_cached(
+                    "SELECT id FROM (SELECT id FROM run WHERE outcome = 'working')
+                     UNION ALL SELECT id FROM (SELECT id FROM run
+                         WHERE outcome != 'working' AND ended IS NOT NULL
+                         ORDER BY ended DESC, rowid DESC LIMIT ?1)",
+                )?
+                .query_map([i64::try_from(PAGE).unwrap_or(i64::MAX)], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(ids
+                .iter()
+                .map(|id| listed(db, id))
+                .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
     /// `before` is the `began` of the last run held. Runs that began together share a page.
     pub(crate) fn activity(&self, query: &ActivityQuery) -> Result<ActivityPage> {
         let words = query

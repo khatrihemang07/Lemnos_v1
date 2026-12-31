@@ -10,7 +10,9 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ServiceCompat
@@ -22,6 +24,19 @@ import androidx.core.app.ServiceCompat
  */
 class NoticeService : Service() {
   private var watcher: ConnectivityManager.NetworkCallback? = null
+
+  // Its delay stands while the processor sleeps, so it wakes nothing.
+  private val ticks = Handler(Looper.getMainLooper())
+  private var ticked = 0L to 0L
+  private val tick = object : Runnable {
+    override fun run() {
+      val now = SystemClock.elapsedRealtime() to SystemClock.uptimeMillis()
+      val (elapsed, uptime) = now.first - ticked.first to now.second - ticked.second
+      if (Pause.gap(elapsed)) Notices.ticked(elapsed, Pause.held(uptime))
+      ticked = now
+      ticks.postDelayed(this, Pause.TICK)
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -39,7 +54,12 @@ class NoticeService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
+    if (!running) {
+      ticked = SystemClock.elapsedRealtime() to SystemClock.uptimeMillis()
+      ticks.postDelayed(tick, Pause.TICK)
+    }
     running = true
+    current = this
     watchNetwork()
     // Android may have started the process for this alone.
     Notices.listen()
@@ -54,6 +74,9 @@ class NoticeService : Service() {
 
   override fun onDestroy() {
     running = false
+    current = null
+    ticks.removeCallbacks(tick)
+    Notices.working(false)
     getSystemService(AlarmManager::class.java).cancel(check())
     watcher?.let { connectivity()?.unregisterNetworkCallback(it) }
     watcher = null
@@ -67,14 +90,20 @@ class NoticeService : Service() {
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
   )
 
-  // Ordinary timers stand still while the phone sleeps; an alarm does not. Inexact, so that it
-  // needs no permission, and Android spaces such alarms out further in deep sleep.
-  private fun checkLater() {
-    getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-      AlarmManager.ELAPSED_REALTIME_WAKEUP,
-      SystemClock.elapsedRealtime() + CHECK_EVERY,
-      check()
-    )
+  // Ordinary timers stand still while the phone sleeps and are no use once it freezes the app;
+  // an alarm comes from outside. Android grants exact ones without a further permission to an
+  // app left out of battery optimisation, and in deep sleep spaces either kind about nine
+  // minutes apart. Often only while a chat works.
+  fun checkLater() {
+    val alarms = getSystemService(AlarmManager::class.java)
+    val at = SystemClock.elapsedRealtime() + if (Notices.busy) CHECK_WORKING else CHECK_EVERY
+    val exact = Notices.busy &&
+      (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms())
+    if (exact) {
+      alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check())
+    } else {
+      alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, check())
+    }
   }
 
   private fun connectivity() =
@@ -105,6 +134,10 @@ class NoticeService : Service() {
   companion object {
     private const val CHECK = "com.hemang.lemnos.CHECK_LINK"
     private const val CHECK_EVERY = AlarmManager.INTERVAL_FIFTEEN_MINUTES
+    private const val CHECK_WORKING = 2 * 60_000L
+
+    @Volatile var current: NoticeService? = null
+      private set
 
     @Volatile var running = false
       private set

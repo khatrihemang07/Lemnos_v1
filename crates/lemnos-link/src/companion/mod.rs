@@ -843,6 +843,11 @@ impl Companion {
         self.inner.status()
     }
 
+    /// The public key of the engine it is paired with, which tells one engine from another.
+    pub fn engine_id(&self) -> Option<String> {
+        self.inner.state().kept.engine_key.clone()
+    }
+
     /// Pairs with what a scanned `lemnos://pair` link describes.
     pub fn pair_link(&self, link: &str) -> Result<CompanionStatus, AppError> {
         let link = link.to_owned();

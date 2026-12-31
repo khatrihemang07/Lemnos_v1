@@ -143,6 +143,17 @@ async fn open_notice_settings(app: tauri::AppHandle, background: bool) -> Result
 }
 
 /// The chat now on the screen, or none; it is not told of while it can be seen.
+/// Android's question whether Lemnos may be left out of battery optimisation; on a tap only.
+#[tauri::command]
+async fn ask_notice_exemption(app: tauri::AppHandle) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || notices::ask_exemption(&app))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
 #[tauri::command]
 fn chat_shown(chat: Option<String>) {
     notices::shown(chat);
@@ -306,6 +317,7 @@ pub fn run() {
         chat_shown,
         opened_by_notice,
         open_notice_settings,
+        ask_notice_exemption,
         desktop::pick::context_menu,
         desktop::pick::pick_folder
     ]);

@@ -23,6 +23,8 @@ mod tests;
 pub trait EngineLink: Send + Sync {
     /// Where it stands.
     fn status(&self) -> CompanionStatus;
+    /// Which Mac it is paired with: its key, which no other has.
+    fn engine_id(&self) -> Option<String>;
     /// When it last heard from the Mac.
     fn heard_at(&self) -> Option<u64>;
     /// Asks the engine.
@@ -40,6 +42,9 @@ pub trait EngineLink: Send + Sync {
 impl EngineLink for Arc<Companion> {
     fn status(&self) -> CompanionStatus {
         Companion::status(self)
+    }
+    fn engine_id(&self) -> Option<String> {
+        Companion::engine_id(self)
     }
     fn heard_at(&self) -> Option<u64> {
         Companion::heard_at(self)

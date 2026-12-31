@@ -313,6 +313,11 @@ impl ChatLibrary {
         self.core.activity(query)
     }
 
+    /// `ended`: the runs at work, then the last to end, for notices.
+    pub fn ended(&self) -> Result<Vec<RunRow>> {
+        self.core.ended()
+    }
+
     /// `run`.
     pub fn run(&self, id: &str, after: Option<i64>) -> Result<RunView> {
         self.core.run(id, since(after))
@@ -413,6 +418,7 @@ impl ChatLibrary {
                 answer(self.core.chat(&of.id, of.page()?)?)
             }
             "activity" => answer(self.activity(&input(value)?)?),
+            "ended" => Ok(json!({ "runs": self.ended()? })),
             "run" => {
                 let of: Since = input(value)?;
                 answer(self.core.run(&of.id, of.page()?)?)

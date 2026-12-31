@@ -222,6 +222,33 @@ fn ask_permission() {
     tell_kotlin(|env, notices| env.call_method(notices, "ask", "()V", &[]).map(|_| ()));
 }
 
+/// What the phone may do about Lemnos while its screen is off.
+pub struct Asleep {
+    /// Whether Lemnos is exempt from battery optimisation.
+    pub exempt: bool,
+    /// The last time the phone was found to have held Lemnos back: for how long, and when.
+    pub paused: Option<(u64, i64)>,
+}
+
+/// Read from `Notices.kt`.
+pub fn asleep() -> Asleep {
+    let long = |name: &str| {
+        tell_kotlin(|env, notices| env.call_method(notices, name, "()J", &[])?.j()).unwrap_or(0)
+    };
+    let exempt = tell_kotlin(|env, notices| env.call_method(notices, "exempt", "()Z", &[])?.z());
+    let seconds = u64::try_from(long("pausedSeconds")).unwrap_or(0);
+    Asleep {
+        exempt: exempt.unwrap_or(false),
+        paused: (seconds > 0).then(|| (seconds, long("pausedAt"))),
+    }
+}
+
+/// Opens Android's own question whether to exempt Lemnos from battery optimisation.
+pub(crate) fn ask_exemption(app: &AppHandle) -> Result<(), AppError> {
+    let kotlin = app.state::<Kotlin>();
+    ask::<Value>(&kotlin.0, "batteryExemption", Value::Null).map(|_| ())
+}
+
 /// Whether the system allows notices, asking first if told to and it has not been asked; and
 /// whether it restricts Lemnos in the background.
 pub fn permission_and_restriction(ask: bool) -> (Permission, bool) {
@@ -252,14 +279,54 @@ impl Android for Device {
         });
     }
 
-    fn post(&self, posting: &Posting) {
+    fn clear(&self) {
+        tell_kotlin(|env, notices| env.call_method(notices, "clear", "()V", &[]).map(|_| ()));
+    }
+
+    fn shown(&self) -> Vec<String> {
         tell_kotlin(|env, notices| {
-            // No chat is sent as an empty one.
-            let chat = env.new_string(posting.chat.as_deref().unwrap_or_default())?;
+            let said = env
+                .call_method(notices, "shown", "()Ljava/lang/String;", &[])?
+                .l()?;
+            Ok(String::from(env.get_string(&JString::from(said))?))
+        })
+        .map(|said| said.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
+    }
+
+    fn cancel(&self, chat: &str) {
+        tell_kotlin(|env, notices| {
+            let chat = env.new_string(chat)?;
+            let chat = [JValue::Object(&chat)];
+            env.call_method(notices, "cancel", "(Ljava/lang/String;)V", &chat)
+                .map(|_| ())
+        });
+    }
+
+    fn working(&self, on: bool) {
+        tell_kotlin(|env, notices| {
+            let on = [JValue::Bool(on.into())];
+            env.call_method(notices, "working", "(Z)V", &on).map(|_| ())
+        });
+    }
+
+    fn late(&self, ended: i64) {
+        tell_kotlin(|env, notices| {
+            let ended = [JValue::Long(ended)];
+            env.call_method(notices, "late", "(J)V", &ended).map(|_| ())
+        });
+    }
+
+    fn post(&self, posting: &Posting, mac: &str) {
+        tell_kotlin(|env, notices| {
+            let chat = env.new_string(&posting.chat)?;
             let title = env.new_string(&posting.title)?;
             let text = env.new_string(&posting.text)?;
-            let sign = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
-            let parts = [&chat, &title, &text].map(|part| JValue::Object(part));
+            let public = env.new_string(&posting.public)?;
+            let mac = env.new_string(mac)?;
+            let sign = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;\
+                        Ljava/lang/String;Ljava/lang/String;)V";
+            let parts = [&chat, &title, &text, &public, &mac].map(|part| JValue::Object(part));
             env.call_method(notices, "post", sign, &parts).map(|_| ())
         });
     }
@@ -379,6 +446,8 @@ pub extern "system" fn Java_com_hemang_lemnos_LinkBridge_nativeNetworkChanged(
 ) {
     if let Some(companion) = COMPANION.get() {
         companion.network_changed();
+        // Also what an alarm asks for: a look, so that what ended meanwhile is told.
+        poke();
     }
 }
 
@@ -441,17 +510,30 @@ pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeListen(
     poke();
 }
 
-/// `Notices.nativeOpened(chat)`: a notice was tapped.
+/// `Notices.nativeOpened(chat, mac)`: a chat's notice was tapped.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeOpened(
     mut env: JNIEnv,
     _this: JObject,
     chat: JString,
+    mac: JString,
 ) {
-    let Ok(chat) = env.get_string(&chat).map(String::from) else {
+    let text = |env: &mut JNIEnv, value: &JString| env.get_string(value).map(String::from);
+    let (Ok(chat), Ok(mac)) = (text(&mut env, &chat), text(&mut env, &mac)) else {
         return;
     };
-    notices::tapped(PHONE.get().map(|(app, _)| app), chat);
+    // The notice over several opens nothing in particular.
+    if chat.is_empty() {
+        return;
+    }
+    // Asking the Mac takes a moment, and at a cold start the link is not there yet.
+    std::thread::spawn(move || {
+        let (app, _) = PHONE.wait();
+        if let Some(companion) = COMPANION.get() {
+            let lands = super::notices::lands(companion, &chat, &mac);
+            notices::tapped(Some(app), lands);
+        }
+    });
 }
 
 /// `Notices.nativeAnswered()`: the person answered the question about notices.

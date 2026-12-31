@@ -1,5 +1,5 @@
 //! Which changes of a chat are worth telling the person, by the same rules on the Mac and on a
-//! phone. It reads the chat module's `activity` answer (`docs/chat-contract.md`), whose rows are
+//! phone. It reads the chat module's `ended` answer (`docs/chat-contract.md`), whose rows are
 //! runs, and takes from a row only its ids, title, outcome and end: never what was asked, said or
 //! printed.
 
@@ -8,12 +8,15 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The module and query that answer with the runs, newest first.
+/// The module that answers with the runs.
 pub const MODULE: &str = "chat";
+/// Its query for the runs at work and those that ended last, newest end first. Not Activity's,
+/// which goes by when runs began: a long one would be far down it by the time it ends.
+pub const QUERY: &str = "ended";
 
 /// The parameters of the `module_query` to ask.
 pub fn question() -> Value {
-    json!({ "module": MODULE, "name": "activity", "input": {} })
+    json!({ "module": MODULE, "name": QUERY, "input": {} })
 }
 
 /// The settings that bear on notices.
@@ -113,6 +116,15 @@ pub enum Words {
 }
 
 impl Words {
+    /// The state as a locked screen may show it, of no chat by name.
+    pub fn public(self) -> &'static str {
+        match self {
+            Self::Done => "A chat is done",
+            Self::Limited | Self::Interrupted => "A chat needs you",
+            Self::Failed => "A chat failed",
+        }
+    }
+
     /// The state in words.
     pub fn text(self) -> &'static str {
         match self {
@@ -133,6 +145,8 @@ pub struct Notice {
     pub title: String,
     /// How its run ended.
     pub words: Words,
+    /// When it ended, by the engine's clock.
+    pub ended: i64,
 }
 
 #[derive(Deserialize)]
@@ -158,9 +172,6 @@ impl Run {
     }
 }
 
-/// The most titles one notice for several runs names.
-const FEW: usize = 5;
-
 /// When and where a look is taken.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment<'a> {
@@ -174,42 +185,28 @@ pub struct Moment<'a> {
     pub open: Option<&'a str>,
 }
 
-/// What goes on the screen.
+/// What goes on a phone's screen: one for each chat, which its next one replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Posting {
-    /// The chat to open; none for a notice of several.
-    pub chat: Option<String>,
+    /// The chat to open.
+    pub chat: String,
     /// The first line.
     pub title: String,
     /// The rest.
     pub text: String,
+    /// All that a locked screen may show: no title, which is the start of what was asked.
+    pub public: String,
 }
 
 impl From<Notice> for Posting {
     fn from(notice: Notice) -> Self {
         Self {
-            chat: Some(notice.chat),
+            chat: notice.chat,
             title: notice.title,
             text: notice.words.text().to_owned(),
+            public: notice.words.public().to_owned(),
         }
     }
-}
-
-/// One posting for what a look found, newest first as it was found.
-pub fn together(mut notices: Vec<Notice>) -> Option<Posting> {
-    if notices.len() < 2 {
-        return notices.pop().map(Posting::from);
-    }
-    let lines: Vec<String> = notices
-        .iter()
-        .take(FEW)
-        .map(|notice| format!("{}: {}", notice.title, notice.words.text()))
-        .collect();
-    Some(Posting {
-        chat: None,
-        title: format!("{} chats have news", notices.len()),
-        text: lines.join("\n"),
-    })
 }
 
 /// What a device has seen since it began to watch. A phone keeps it, so that after being ended
@@ -296,6 +293,7 @@ impl Rules {
                 },
                 chat: run.chat,
                 words,
+                ended,
             });
         }
         told

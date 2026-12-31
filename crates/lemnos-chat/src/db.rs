@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS run (
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
+CREATE INDEX IF NOT EXISTS run_ended ON run (ended);
 CREATE TABLE IF NOT EXISTS step (
     seq INTEGER PRIMARY KEY,
     run TEXT NOT NULL,

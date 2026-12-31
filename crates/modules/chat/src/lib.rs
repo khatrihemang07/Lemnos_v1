@@ -300,7 +300,8 @@ impl Module for ChatModule {
 
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let open = self.open()?;
-        if !QUERIES.iter().any(|(query, ..)| *query == name) {
+        // `ended` is for the hosts' notices: the interface has no types for it.
+        if name != "ended" && !QUERIES.iter().any(|(query, ..)| *query == name) {
             return Err(AppError::not_found(format!(
                 "There is nothing called {name} to read."
             )));

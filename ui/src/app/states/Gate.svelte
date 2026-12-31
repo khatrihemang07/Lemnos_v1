@@ -35,7 +35,7 @@
 </main>
 
 <style>
-  .gate { position: fixed; inset: 0; overflow-y: auto; padding: var(--safe-top) 20px calc(var(--safe-bottom) + var(--keyboard) + 24px); background: var(--ground); }
+  .gate { position: fixed; inset: 0; overflow-y: auto; padding: var(--safe-top) calc(var(--safe-right) + 20px) calc(var(--safe-bottom) + var(--keyboard) + 24px) calc(var(--safe-left) + 20px); background: var(--ground); }
   .col { max-width: 520px; margin: 0 auto; font-size: 16px; }
   .col :global(h1) { padding-top: 24px; font-size: 28px; line-height: 36px; font-weight: 600; color: var(--l1); }
   .col p { margin-top: 16px; }

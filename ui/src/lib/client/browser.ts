@@ -38,6 +38,7 @@ const LONGEST_BACKOFF = 10_000;
 
 const THEME_KEY = 'lemnos.ownTheme';
 const TEXT_SIZE_KEY = 'lemnos.ownTextSize';
+const MOTION_KEY = 'lemnos.ownReduceMotion';
 const PAIRED_KEY = 'lemnos.paired';
 const unreachable = { code: 'unreachable', message: 'Could not reach your Mac.' };
 /** Waited for long enough to ask again, which alone does not say the Mac was not reached. */
@@ -283,6 +284,7 @@ export function browserTransport(
       ...settings,
       theme: stored(THEME_KEY) ?? 'system',
       textSize: stored(TEXT_SIZE_KEY) ?? 'standard',
+      reduceMotion: stored(MOTION_KEY) === 'yes',
     };
   };
 
@@ -293,7 +295,10 @@ export function browserTransport(
       return withOwnLook(authorised ? await read(method, params) : settings);
     }
     if (method === 'settings_set') {
-      const { theme, textSize, ...patch } = (params as { patch: Record<string, unknown> }).patch;
+      const { theme, textSize, reduceMotion, ...patch } = (
+        params as { patch: Record<string, unknown> }
+      ).patch;
+      if (typeof reduceMotion === 'boolean') store(MOTION_KEY, reduceMotion ? 'yes' : null);
       if (typeof theme === 'string') store(THEME_KEY, theme);
       if (typeof textSize === 'string') store(TEXT_SIZE_KEY, textSize);
       if (!Object.keys(patch).length) return withOwnLook(settings);

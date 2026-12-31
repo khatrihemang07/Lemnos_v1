@@ -1219,3 +1219,29 @@ kbd {
 .se-mac .se-row[data-prof] .se-wrap label {
   min-width: 48px;
 }
+
+fieldset.se-off {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+fieldset.se-off:disabled button,
+fieldset.se-off:disabled input {
+  opacity: 0.45;
+  cursor: default;
+}
+.lm.phone .se-failed,
+.lm.phone .se-again {
+  padding: 0 20px;
+}
+.lm.phone .se-again {
+  margin-bottom: 16px;
+}
+/* A sheet has its own margin: what is in it starts where its title does. */
+.lm.phone .se-sheet.se-form,
+.lm.phone .se-sheet {
+  padding-inline: 0;
+}
+.lm.phone .se-sheet .se-radios label {
+  padding-inline: 0;
+}

@@ -79,10 +79,13 @@
     if (id === 'look') return `${THEMES.find((t) => t[0] === s.theme)?.[2]}, ${sizeName} text`;
     if (id === 'ai') {
       const d = model.ai?.connections.find((c) => c.isDefault);
+      if (!model.ai) return '';
       return d ? `${d.name} is the default` : 'No profile yet';
     }
     if (id === 'devices') {
-      const n = model.devices?.devices.length ?? 0;
+      // What has not been read is not claimed.
+      if (!model.devices) return '';
+      const n = model.devices.devices.length;
       return n ? `${n} paired with this Mac` : 'Only this Mac';
     }
     if (id === 'notify') return summaryOf.notify(s);
@@ -226,9 +229,17 @@
 {/snippet}
 
 {#snippet body(id: SectionId)}
-  {#if model.failed}
-    <p class="se-failed" role="alert">{client.device().away ? 'Not saved on this phone yet.' : 'Could not reach the engine.'}</p>
-    <p><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
+  {@const gone = client.device().away}
+  {@const unsaved = gone && ((id === 'ai' && !model.ai) || (id === 'devices' && !model.devices) || (id === 'data' && !model.storage))}
+  {#if unsaved}
+    <p class="se-failed" role="alert">Not saved on this phone yet.</p>
+    <p class="se-again"><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
+  {:else}
+  <!-- Away, nothing here can be changed but this device's own look. -->
+  <fieldset class="se-off" disabled={gone && id !== 'look' && id !== 'about'}>
+  {#if model.failed && !gone}
+    <p class="se-failed" role="alert">Could not reach the engine.</p>
+    <p class="se-again"><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
   {/if}
   {#if !s}
     {#if !model.failed}<p class="se-note" role="status">Reading your settings</p>{/if}
@@ -316,6 +327,8 @@
     <div data-row="licences" class={lit === 'licences' ? 'se-lit' : ''}>
       <section class="se-group"><h2>Licences</h2><div class="se-card">{#each ['Hanken Grotesk', 'JetBrains Mono'] as font (font)}<div class="se-row"><div class="se-txt"><span class="se-name">{font}</span></div><span class="se-val">SIL Open Font Licence 1.1</span></div>{/each}</div></section>
     </div>
+  {/if}
+  </fieldset>
   {/if}
 {/snippet}
 

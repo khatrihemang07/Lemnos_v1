@@ -1,6 +1,6 @@
 <!-- A code for a new device. It works once, for two minutes. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Sheet from '../activity/Sheet.svelte';
   import type { DeviceKind } from './engine';
   import { countdown } from './logic';
@@ -13,7 +13,8 @@
   let busy = $state(true);
   let failed = $state(false);
   let asked = 0;
-  let known: string[] = [];
+  /** The devices paired when the sheet opened, by id; null until they have been read. */
+  let known = untrack(() => model.devices?.devices.map((d) => d.id) ?? null);
 
   const code = $derived(model.devices?.pairing?.kind === kind ? model.devices.pairing : null);
   const problem = $derived(kind === 'browser' && model.devices ? browserProblem(model.devices.browser) : null);
@@ -47,15 +48,17 @@
 
   // A device that was not there before has paired: the sheet is done.
   $effect(() => {
-    const added = model.devices?.devices.find((d) => !known.includes(d.id));
-    if (added && known.length + 1 === model.devices?.devices.length) {
+    const devices = model.devices?.devices;
+    if (!devices) return;
+    known ??= devices.map((d) => d.id);
+    const added = devices.find((d) => !known!.includes(d.id));
+    if (added) {
       model.toast(`${added.name} paired`);
       onclose();
     }
   });
 
   onMount(() => {
-    known = model.devices?.devices.map((d) => d.id) ?? [];
     void start();
     const timer = setInterval(() => (left = Math.max(0, left - 1)), 1000);
     return () => {

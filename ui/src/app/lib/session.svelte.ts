@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '../../lib/client/defaults';
 import type { DeviceInfo, Saved } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import type { CoreSettings, Engine } from '../settings/engine';
-import type { Device } from './contract';
+import { type Device, NOT_SAVED } from './contract';
 import { CHANGED, EngineClient, type Native, type Standing } from './engine';
 import { applyLook } from './look';
 import { updateLine } from './outdated';
@@ -21,7 +21,7 @@ const RECHECK = 5000;
 const POLL = 1500;
 const CHECKING = 'The connection dropped. Checking with your Mac.';
 /** Settings a companion changes by itself, without the Mac. */
-const OWN_LOOK = new Set(['theme', 'textSize']);
+const OWN_LOOK = new Set(['theme', 'textSize', 'reduceMotion']);
 
 const DEFAULTS: CoreSettings = DEFAULT_SETTINGS;
 
@@ -74,6 +74,13 @@ export class Session implements Standing {
           Object.keys(patch).every((k) => OWN_LOOK.has(k));
         const no = READS.has(method) || own ? null : this.refusal();
         if (no) throw new Error(no);
+        // Once the Mac is known to be away it is not waited for: a read ends at once, in what
+        // this device holds or in saying that it holds nothing.
+        if (READS.has(method) && this.away && this.companion()) {
+          if (method === 'settings_get') return this.settings as never;
+          if (method === 'engine_info' && this.engineInfo) return this.engineInfo as never;
+          throw new ApiError('unreachable', NOT_SAVED);
+        }
         try {
           return (await link.call(method as never, params as never)) as never;
         } catch (error) {

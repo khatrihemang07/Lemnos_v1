@@ -68,7 +68,7 @@ describe('a lost answer', () => {
 });
 
 describe('a Mac that is away', () => {
-  it('still changes this device’s theme, and nothing else', async () => {
+  it('still changes this device’s look, and nothing else', async () => {
     const { fake } = open({ device: PHONE });
     await ready();
     await away(fake);
@@ -78,8 +78,12 @@ describe('a Mac that is away', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
     await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
     await fireEvent.click(screen.getByRole('switch', { name: /Reduce motion/ }));
-    expect(await screen.findByText('Changes are off until your Mac answers.')).toBeTruthy();
-    expect(document.documentElement.dataset.motion).toBeUndefined();
+    await vi.waitFor(() => expect(document.documentElement.dataset.motion).toBe('reduce'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to Settings' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^General/ }));
+    expect(
+      screen.getByRole('switch', { name: /Ask before stopping/ }).closest('fieldset:disabled'),
+    ).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('light');
   });
   it('never shows a run as going on: it says what was so, and its time stands still', async () => {

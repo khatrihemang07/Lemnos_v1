@@ -314,6 +314,7 @@ describe('the browser client', () => {
       'device_pair_start',
       'device_pair_cancel',
       'device_remove',
+      'device_rename',
       'browser_access_set',
       'ai_connection_save',
       'ai_connection_remove',

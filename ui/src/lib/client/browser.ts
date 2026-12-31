@@ -17,6 +17,7 @@ export const READS = [
   'settings_get',
   'module_settings_get',
   'home',
+  'storage_info',
   'module_query',
   'activity_page',
   'devices_list',

@@ -37,7 +37,7 @@ pub enum AiTarget {
         token_file: Option<String>,
         /// Claude and Codex: the settings folder of a different account. Only its path is kept.
         #[specta(optional)]
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default)]
         config_folder: Option<String>,
     },
 }

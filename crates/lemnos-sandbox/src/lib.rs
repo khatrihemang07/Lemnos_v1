@@ -164,7 +164,7 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
     )]
     .into_iter()
     .map(|(id, prefix, types, queries, acts)| {
-        let mut out = lemnos_core::bindings::export(&types)?;
+        let mut out = lemnos_core::bindings::export_module(&types)?;
         out.push_str("\n/** `module_query` names, inputs and results. */\n");
         // Writing to a String cannot fail.
         let _ = writeln!(out, "export type {prefix}Queries = {{");

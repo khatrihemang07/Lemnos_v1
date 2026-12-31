@@ -1,5 +1,6 @@
 <!-- The phone's new chat page. What is typed also finds chats. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
@@ -36,7 +37,7 @@
   }
 </script>
 
-<section class="page" aria-label="New chat">
+<section class="page" aria-label="New chat" use:overlay>
   <header class="head">
     <button class="icon" aria-label="Close" onclick={close}><Icon name="close" /></button>
     <h2>New chat</h2>

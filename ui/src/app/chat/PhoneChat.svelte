@@ -1,5 +1,6 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
@@ -47,7 +48,7 @@
   };
 </script>
 
-<section class="page" aria-label="Chat">
+<section class="page" aria-label="Chat" use:overlay>
   <header class="head">
     <button class="icon" aria-label="Back" onclick={back}><Icon name="back" /></button>
     <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}</span></span>

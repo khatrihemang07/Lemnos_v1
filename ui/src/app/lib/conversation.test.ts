@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earlier, merge, turns } from './conversation';
+import { earlier, liveStep, merge, turns } from './conversation';
 import { message, run, step, view } from './testing';
 
 describe('merge', () => {
@@ -47,6 +47,22 @@ describe('long chats', () => {
   it('keeps knowing there is nothing earlier after a newer part', () => {
     expect(merge(view({ older: false }), view({ rev: 3, older: true }), true).older).toBe(false);
     expect(merge(view({ older: true }), view({ rev: 3, older: false })).older).toBe(true);
+  });
+});
+
+describe('the live line', () => {
+  it('names the working step that began first, and how many work with it', () => {
+    const steps = [
+      step({ id: 'done', began: 1 }),
+      step({ id: 'write', began: 6, state: 'working', label: 'Write notes.md' }),
+      step({ id: 'sleep', began: 5, state: 'working', label: 'Run sleep 20' }),
+    ].sort((a, b) => a.began - b.began);
+    expect(liveStep(steps)).toMatchObject({
+      step: { id: 'sleep' },
+      label: 'Run sleep 20, and 1 more',
+    });
+    expect(liveStep(steps.slice(0, 2))?.label).toBe('Run sleep 20');
+    expect(liveStep([step()])).toBeUndefined();
   });
 });
 

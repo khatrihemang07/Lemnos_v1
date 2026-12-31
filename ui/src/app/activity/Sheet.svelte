@@ -1,5 +1,6 @@
 <!-- A drawer from the right on the Mac, a bottom sheet on the phone, as the prototype's frame has. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { onMount, type Snippet } from 'svelte';
 
   let {
@@ -48,7 +49,7 @@
   }
 </script>
 
-<div class="scrim" class:phone role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<div use:overlay class="scrim" class:phone role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="sheet" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={box} style:transform={drag ? `translateY(${drag}px)` : null} {onkeydown}>
     {#if phone}
       <div

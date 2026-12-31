@@ -80,7 +80,7 @@ describe('Store', () => {
     const asked: unknown[] = [];
     const query = c.query;
     c.device = () => ({ kind: 'android', away: false, companion: true });
-    c.query = (async (name: 'chat', input: { id: string; after?: number }) => {
+    c.query = (async (name: 'chat' | 'list', input: { id: string; after?: number }) => {
       if (name === 'list') return [row({ state: 'working' })];
       if (name !== 'chat') return query(name as 'list', input as never);
       asked.push(input);

@@ -1,5 +1,6 @@
 <!-- One small question: a new name, a folder, or whether to delete. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { useShell } from '../lib/shell.svelte';
   const shell = useShell();
   let value = $state('');
@@ -39,7 +40,7 @@
 <svelte:window onkeydowncapture={keys} />
 
 {#if shell.ask}
-  <div class="scrim">
+  <div use:overlay class="scrim">
     <dialog open aria-modal="true" aria-label={shell.ask.title} bind:this={el}>
       <form onsubmit={done}>
         <h2>{shell.ask.title}</h2>

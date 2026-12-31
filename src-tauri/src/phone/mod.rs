@@ -12,6 +12,8 @@ use crate::host_api::{DeviceInfo, Host};
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) mod notices;
 mod settings;
 
 #[cfg(test)]

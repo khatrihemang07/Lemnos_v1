@@ -110,6 +110,8 @@ enum Ended {
 #[derive(Debug, Clone, Copy)]
 struct Wake {
     front: bool,
+    /// Whether to follow the engine from behind too.
+    listen: bool,
     epoch: u64,
 }
 
@@ -558,7 +560,7 @@ impl Inner {
         Err(error)
     }
 
-    /// Follows the engine for as long as the app is in front.
+    /// Follows the engine for as long as the app is in front, or is asked to listen.
     async fn follow(self: Arc<Self>) {
         let mut wake = self.wake.subscribe();
         let mut backoff = Backoff::new(self.pace.backoff.clone(), self.pace.backoff_steady);
@@ -569,7 +571,7 @@ impl Inner {
                 seen = now.epoch;
                 backoff.reset();
             }
-            let reach = self.reach().ok().filter(|_| now.front);
+            let reach = self.reach().ok().filter(|_| now.front || now.listen);
             let Some(reach) = reach else {
                 if wake.changed().await.is_err() {
                     return;
@@ -577,7 +579,7 @@ impl Inner {
                 continue;
             };
             let ended = tokio::select! {
-                ended = self.stream(&reach) => Some(ended),
+                ended = self.stream(&reach, !now.front) => Some(ended),
                 _ = wake.wait_for(|w| w.epoch != seen) => None,
             };
             // Without a stream, changes go unheard.
@@ -597,25 +599,31 @@ impl Inner {
                 backoff.reset();
             }
             let chance = random::<1>().map_or(128, |[byte]| byte);
+            let mut delay = jittered(backoff.next_delay(), chance);
+            if !now.front {
+                delay = delay.max(self.pace.quiet_retry);
+            }
             tokio::select! {
-                () = tokio::time::sleep(jittered(backoff.next_delay(), chance)) => {}
+                () = tokio::time::sleep(delay) => {}
                 () = self.answered.notified() => backoff.reset(),
                 _ = wake.wait_for(|w| w.epoch != seen) => {}
             }
         }
     }
 
-    /// One change stream, until it ends or goes silent.
-    async fn stream(&self, reach: &Reach) -> Ended {
+    /// One change stream, until it ends or goes silent. A quiet one is for listening from behind.
+    async fn stream(&self, reach: &Reach, quiet: bool) -> Ended {
+        let (path, silence) = if quiet {
+            ("/changes?quiet", self.pace.quiet_silence)
+        } else {
+            ("/changes", self.pace.silence)
+        };
         let Some(mut conn) = self.dial(reach).await else {
             return Ended::NeverOpened;
         };
         let ask = async {
             self.greet(&mut conn, reach).await?;
-            let response = conn
-                .open(Method::GET, "/changes", Bytes::new())
-                .await
-                .ok()?;
+            let response = conn.open(Method::GET, path, Bytes::new()).await.ok()?;
             Some(response)
         };
         let Ok(Some(response)) = tokio::time::timeout(self.pace.answer, ask).await else {
@@ -635,8 +643,7 @@ impl Inner {
         let mut body = response.into_body();
         let mut text = Vec::new();
         let mut changed = false;
-        while let Ok(Some(Ok(frame))) = tokio::time::timeout(self.pace.silence, body.frame()).await
-        {
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout(silence, body.frame()).await {
             let Ok(data) = frame.into_data() else {
                 continue;
             };
@@ -781,6 +788,7 @@ impl Companion {
             }),
             wake: watch::channel(Wake {
                 front: true,
+                listen: false,
                 epoch: 1,
             })
             .0,
@@ -914,6 +922,15 @@ impl Companion {
     /// The app came to the front or left it.
     pub fn foreground(&self, front: bool) {
         self.inner.afresh(Some(front));
+    }
+
+    /// Whether to go on following the engine while the app is not in front.
+    pub fn listen(&self, on: bool) {
+        if self.inner.wake.borrow().listen == on {
+            return;
+        }
+        self.inner.wake.send_modify(|w| w.listen = on);
+        self.inner.afresh(None);
     }
 
     /// The device moved to another network.

@@ -15,4 +15,15 @@ class ManifestTest {
       assertTrue(change, change in kept)
     }
   }
+
+  // Android stops a service of another kind after some hours, or refuses to start this one
+  // without a permission of its list.
+  @Test
+  fun theListeningServiceIsOfTheKindWithoutATimeLimit() {
+    val manifest = File("src/main/AndroidManifest.xml").readText()
+    assertTrue("foregroundServiceType=\"connectedDevice\"" in manifest)
+    for (permission in listOf("FOREGROUND_SERVICE_CONNECTED_DEVICE", "CHANGE_NETWORK_STATE", "POST_NOTIFICATIONS")) {
+      assertTrue(permission, "android.permission.$permission\"" in manifest)
+    }
+  }
 }

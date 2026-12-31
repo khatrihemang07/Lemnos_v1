@@ -24,17 +24,13 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.io.File
 
-/** What Rust asks of Android: the phone's name, the saved copy's key, the QR scanner and links. */
+/** What Rust asks of Android: the phone's name, the saved copy's key, the QR scanner, links and
+ * the system's settings pages. */
 @TauriPlugin
 class LinkPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun deviceName(invoke: Invoke) {
-    val resolver = activity.contentResolver
-    val chosen = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
-    // Readable without a permission only on some phones; others refuse, and that is fine.
-    val bluetooth = runCatching { Settings.Secure.getString(resolver, "bluetooth_name") }.getOrNull()
-    val name = DeviceName.of(chosen, bluetooth, Build.MANUFACTURER, Build.MODEL)
-    invoke.resolve(JSObject().put("name", name))
+    invoke.resolve(JSObject().put("name", DeviceName.read(activity)))
   }
 
   /** Opens a link Rust has checked: a web page or a mail address. */
@@ -46,6 +42,28 @@ class LinkPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve()
     } catch (e: ActivityNotFoundException) {
       invoke.reject("No app on this phone can open that link.")
+    }
+  }
+
+  /**
+   * Opens Android's page for Lemnos's notices, or with `background` the app's own page, where its
+   * battery use is allowed. Android 8 and later have the first.
+   */
+  @Command
+  fun noticeSettings(invoke: Invoke) {
+    val background = invoke.getArgs().optBoolean("background", false)
+    val page = if (!background && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+    } else {
+      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        .setData(Uri.fromParts("package", activity.packageName, null))
+    }
+    try {
+      activity.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      invoke.resolve()
+    } catch (e: ActivityNotFoundException) {
+      invoke.reject("The phone's settings could not be opened.")
     }
   }
 

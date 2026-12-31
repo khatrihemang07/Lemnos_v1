@@ -20,6 +20,8 @@ struct Asked {
 }
 
 #[derive(Default)]
+// Separate facts, not one state.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Acp {
     request: RunRequest,
     ready: bool,

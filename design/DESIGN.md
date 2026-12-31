@@ -68,3 +68,5 @@ A question from the AI stands at the end of the conversation, not as a card: its
 A message sent while it works stands where it was said, after the steps so far, with "Sent, it will see this at its next step" under it, or "Waits until this is done". The button says Send, and Send next only where it has to wait.
 
 An open tool at rest shows one quiet word, "Open", after the state. It says what it means and offers Close, which is also in the chat's menu and in Cmd+K. Lists do not show it.
+
+Work the AI begins by itself stands under one quiet line saying why ("A background job ended: ..."), with no message of yours. A step you stopped says "stopped" in the quiet of the other words, never in red.

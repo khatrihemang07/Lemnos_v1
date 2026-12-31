@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import Screen from '../activity/Screen.svelte';
-  import type { Client } from '../lib/contract';
+  import { carried } from '../lib/carry';
+  import { type Client, notSaved } from '../lib/contract';
   import { applyLook } from '../lib/look';
   import Ai from './Ai.svelte';
   import Choice from './Choice.svelte';
@@ -49,17 +50,25 @@
     next: '<path d="M9 6l6 6-6 6"/>',
     find: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
   };
-  const go = untrack(() => (client.device().kind === 'browser' ? '⌥' : '⌘'));
+  const web = untrack(() => client.device().kind === 'browser');
+  const go = web ? '⌥' : '⌘';
   const KEYS: [string, [string, string][]][] = [
     ['Go to', [['Home', `${go} 1`], ['Chat', `${go} 2`], ['Activity', `${go} 3`], ['Analysis', `${go} 4`], ['Settings', `${go} 5`]]],
     ['Tasks', [['New chat', 'T'], ['Stop this task', '.'], ['Next chat', 'J'], ['Previous chat', 'K']]],
-    ['Anywhere', [['Search and commands', '⌘ K'], ['Write a message', '/'], ['Light or dark', 'D'], ['Help', '?'], ['Close', 'Esc']]],
+    ['Anywhere', [['Search and commands', web ? '⌥ /' : '⌘ K'], ['Write a message', '/'], ['Light or dark', 'D'], ['Help', '?'], ['Close', 'Esc']]],
   ];
   const THEMES: [Theme, string, string][] = [['dark', 'Dark', 'Dark'], ['light', 'Light', 'Light'], ['system', 'Match the device', 'Matches device']];
   const SIZES: [TextSize, string][] = [['small', 'Small'], ['standard', 'Default'], ['large', 'Large']];
 
-  let section = $state<SectionId | null>(untrack(() => start ?? (phone ? null : 'general')));
-  let q = $state('');
+  const was = carried('settings', (): { section: SectionId | null; q: string } => ({ section, q }));
+  let section = $state<SectionId | null>(
+    untrack(() => {
+      // What was being looked for is on the phone's first page.
+      if (phone && was?.q) return null;
+      return was?.section ?? start ?? (phone ? null : 'general');
+    }),
+  );
+  let q = $state(was?.q ?? '');
   let lit = $state<string | null>(null);
   let slide = $state('');
   let root = $state<HTMLElement>();
@@ -70,12 +79,12 @@
   const s = $derived(model.settings);
   const sections = $derived(SECTIONS.filter(([id]) => offered(id) && (!phone || id !== 'keys')));
   const caret = $derived(sections.findIndex(([id]) => id === section));
-  const hits = $derived(findSettings(q, phone));
+  const hits = $derived(findSettings(q, phone).filter((h) => !(web && h.row === 'openAtLogin')));
   const sizeName = $derived(SIZES.find((o) => o[0] === s?.textSize)?.[1].toLowerCase() ?? '');
 
   function summary(id: SectionId): string {
     if (!s) return '';
-    if (id === 'general') return `Opens ${s.openFirst === 'home' ? 'Home' : 'the last chat'}${s.openAtLogin ? ' at login' : ''}`;
+    if (id === 'general') return `Opens ${s.openFirst === 'home' ? 'Home' : 'the last chat'}${s.openAtLogin && !web ? ' at login' : ''}`;
     if (id === 'look') return `${THEMES.find((t) => t[0] === s.theme)?.[2]}, ${sizeName} text`;
     if (id === 'ai') {
       const d = model.ai?.connections.find((c) => c.isDefault);
@@ -232,7 +241,7 @@
   {@const gone = client.device().away}
   {@const unsaved = gone && ((id === 'ai' && !model.ai) || (id === 'devices' && !model.devices) || (id === 'data' && !model.storage))}
   {#if unsaved}
-    <p class="se-failed" role="alert">Not saved on this phone yet.</p>
+    <p class="se-failed" role="alert">{notSaved(client.device())}</p>
     <p class="se-again"><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
   {:else}
   <!-- Away, nothing here can be changed but this device's own look. -->
@@ -247,7 +256,7 @@
     <section class="se-group">
       <h2>Starting up</h2>
       <div class="se-card">
-        <Switch {phone} id="openAtLogin" name="Open at login" help="Lemnos starts when this Mac does" lit={lit === 'openAtLogin'} checked={s.openAtLogin} onchange={(v) => void model.set({ openAtLogin: v })} />
+        {#if !web}<Switch {phone} id="openAtLogin" name="Open at login" help="Lemnos starts when this Mac does" lit={lit === 'openAtLogin'} checked={s.openAtLogin} onchange={(v) => void model.set({ openAtLogin: v })} />{/if}
         <Choice {phone} id="openFirst" name="Open first" help="What you see when Lemnos opens" lit={lit === 'openFirst'} options={[['home', 'Home'], ['lastChat', 'Last chat']]} value={s.openFirst} onchange={(v) => void model.set({ openFirst: v as CoreSettings['openFirst'] })} />
       </div>
     </section>

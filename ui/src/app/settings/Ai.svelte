@@ -1,6 +1,7 @@
 <!-- Profiles: one account with one harness, or one own address. -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { carried } from '../lib/carry';
   import { menus, pointOf } from '../activity/menus.svelte';
   import Menu from '../activity/Menu.svelte';
   import Sheet from '../activity/Sheet.svelte';
@@ -16,12 +17,13 @@
 
   const TOOLS: [AiTool, string][] = [['claude', 'Claude'], ['codex', 'Codex'], ['command_code', 'Command Code']];
   const menu = menus(() => model.client);
-  let form = $state<ProfileForm | null>(null);
+  const was = carried('ai', (): { form: ProfileForm | null; renaming: string | null } => ({ form, renaming }));
+  let form = $state<ProfileForm | null>(was?.form ?? null);
   let errors = $state<ProfileErrors>({});
   let saving = $state(false);
   let testing = $state<Record<string, boolean>>({});
   let chosen = $state<string | null>(null);
-  let renaming = $state<string | null>(null);
+  let renaming = $state<string | null>(was?.renaming ?? null);
   let picking = $state<string | null>(null);
   let root = $state<HTMLElement>();
 

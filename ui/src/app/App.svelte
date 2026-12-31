@@ -24,7 +24,9 @@
   import Toast from './frame/Toast.svelte';
   import Home from './home/Home.svelte';
   import PhoneHome from './home/PhoneHome.svelte';
+  import { carried } from './lib/carry';
   import type { Client } from './lib/contract';
+  import { SMALL } from './lib/host';
   import { localPrefs } from './lib/prefs.svelte';
   import { PLACES, type Place, type Prefs, provideShell, Shell } from './lib/shell.svelte';
   import type { CoreSettings, Engine } from './settings/engine';
@@ -48,8 +50,12 @@
     /** Hands out the frame, for the system's Back. */
     onshell?: (shell: Shell) => void;
   } = $props();
-  const isPhone = untrack(() => phone ?? (client.device().kind === 'android' || matchMedia('(max-width: 699px)').matches));
-  const shell = untrack(() => new Shell(client, isPhone, prefs));
+  const isPhone = untrack(() => phone ?? (client.device().kind === 'android' || matchMedia(SMALL).matches));
+  // The same frame goes on in the other layout, with all that is open and typed.
+  const before = carried('frame', (): Shell => shell);
+  const kept = untrack(() => (before?.store.client === client ? before : undefined));
+  const shell: Shell = untrack(() => kept ?? new Shell(client, isPhone, prefs));
+  untrack(() => shell.relayout(isPhone));
   provideShell(shell);
   untrack(() => onshell?.(shell));
 
@@ -70,7 +76,7 @@
   });
 
   // Settings may say to open on the last chat rather than Home.
-  let opened = false;
+  let opened = !!kept;
   $effect(() => {
     if (opened || !shell.store.loaded) return;
     opened = true;
@@ -171,6 +177,7 @@
   class:rail={!isPhone && shell.nav === 'rail'}
   class:wide={shell.wide}
   class:native={native}
+  class:web={!isPhone && client.device().kind === 'browser'}
   class:nolist={shell.nolist}
   class:inchat={isPhone && shell.place === 'chat' && !!shell.openId}
   oncontextmenu={context}
@@ -223,6 +230,8 @@
 <style>
   .lm { height: 100%; }
   .mac { display: grid; grid-template: 'stage' minmax(0, 1fr) 'nav' 72px / minmax(0, 1fr); }
+  /* A tablet's browser has bars, a home line and a keyboard of its own. */
+  .mac.web { height: calc(100dvh - var(--keyboard)); padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
   .mac.rail { grid-template: 'nav stage' minmax(0, 1fr) / 168px minmax(0, 1fr); }
   .stage { grid-area: stage; position: relative; }
   .screen { position: absolute; inset: 0; animation: lm-in 160ms ease-out; }

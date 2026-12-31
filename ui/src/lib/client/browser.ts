@@ -98,6 +98,8 @@ export function browserTransport(
   let failure: string | null = null;
   let authorised = true;
   let removed = false;
+  /** This page has been answered: a refusal now means it was removed. */
+  let signedIn = false;
   let engineName: string | null = null;
   let settings: Record<string, unknown> = DEFAULT_SETTINGS;
   let dev: Transport | null = null;
@@ -150,9 +152,15 @@ export function browserTransport(
 
   function lose() {
     authorised = false;
-    if (stored(PAIRED_KEY)) removed = true;
+    if (signedIn || stored(PAIRED_KEY)) removed = true;
+    signedIn = false;
     store(PAIRED_KEY, null);
     stopStream?.();
+  }
+
+  function paired() {
+    signedIn = true;
+    store(PAIRED_KEY, 'yes');
   }
 
   /** Learn who is answering: the Mac's link, or the dev server. Asked again until it is known. */
@@ -204,12 +212,12 @@ export function browserTransport(
       const once = secret;
       secret = null;
       // A browser that is already signed in has no use for the link, used or not.
-      const signedIn = await answered('/call', { method: 'engine_info', params: null }).then(
+      const already = await answered('/call', { method: 'engine_info', params: null }).then(
         () => true,
         () => false,
       );
-      if (signedIn) {
-        store(PAIRED_KEY, 'yes');
+      if (already) {
+        paired();
         return;
       }
       await pair({ secret: once }).catch((error) => {
@@ -305,7 +313,7 @@ export function browserTransport(
       return withOwnLook(await change(method, { patch }));
     }
     const value = await (READS.includes(method) ? read : change)(method, params);
-    store(PAIRED_KEY, 'yes');
+    paired();
     return value;
   }
 
@@ -406,6 +414,7 @@ export function browserTransport(
       },
       async leave() {
         store(PAIRED_KEY, null);
+        signedIn = false;
         authorised = false;
         stopStream?.();
         return info();

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { carried } from '../lib/carry';
   import Sheet from '../activity/Sheet.svelte';
   import Choice from './Choice.svelte';
   import type { CoreSettings } from './engine';
@@ -7,8 +8,9 @@
   import type { Model } from './model.svelte';
 
   let { model, phone, lit }: { model: Model; phone: boolean; lit: string | null } = $props();
-  let wiping = $state(false);
-  let typed = $state('');
+  const was = carried('wipe', (): { wiping: boolean; typed: string } => ({ wiping, typed }));
+  let wiping = $state(was?.wiping ?? false);
+  let typed = $state(was?.typed ?? '');
   let exporting = $state(false);
   let input = $state<HTMLInputElement>();
   const ok = $derived(typed.trim().toLowerCase() === 'delete');
@@ -18,7 +20,9 @@
     exporting = true;
     await model.attempt(async () => {
       const where = await model.client.act('export', {});
-      model.toast(typeof where === 'string' ? `Exported to ${where}` : 'Exported');
+      // From a browser the file is on the Mac, not here.
+      const there = model.client.device().companion ? 'on your Mac ' : '';
+      model.toast(typeof where === 'string' ? `Exported ${there}to ${where}` : 'Exported');
     });
     exporting = false;
   }

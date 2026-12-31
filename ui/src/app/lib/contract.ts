@@ -65,6 +65,9 @@ export type MenuItem =
   | '-';
 
 /** What a phone that cannot reach its Mac says of something it never read. */
+/** A browser saves nothing of the Mac's, nor how it was looked at. */
+export const keeps = (device: Device) => !(device.kind === 'browser' && device.companion);
+
 export const NOT_SAVED = 'Not saved on this phone yet.';
 
 export interface Client {
@@ -87,3 +90,7 @@ export interface Client {
   /** The Mac app's folder dialog; without it a path is typed. */
   pickFolder?(): Promise<string | undefined>;
 }
+
+/** Said where there is nothing to show: a browser keeps no copy to speak of. */
+export const notSaved = (device: Device) =>
+  keeps(device) ? NOT_SAVED : 'This shows once your Mac answers.';

@@ -123,6 +123,16 @@ describe('the browser client', () => {
     stop();
   });
 
+  it('says it was removed also where another tab heard it first', async () => {
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    await transport.send('home', null);
+    localStorage.clear();
+    mac.state.paired = false;
+    await expect(transport.send('home', null)).rejects.toMatchObject({ code: 'not_paired' });
+    await expect(transport.device()).resolves.toMatchObject({ role: 'none', removed: true });
+  });
+
   it('is not connected once the Mac says 401, and connects again with a code', async () => {
     const mac = server();
     const transport = browserTransport(mac.fetcher);

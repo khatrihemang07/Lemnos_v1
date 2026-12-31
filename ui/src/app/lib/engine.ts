@@ -6,6 +6,7 @@ import {
   type Acts,
   type Client,
   type Device,
+  keeps,
   type MenuItem,
   NOT_SAVED,
   type Profile,
@@ -130,13 +131,13 @@ export class EngineClient implements Client {
         ...(request ? { request } : {}),
       });
       this.standing.reached();
-      noteChange();
+      if (keeps(this.standing.device())) noteChange();
       // `send` answers with the chat's id and `export` with where it went, in the message.
       return (name === 'send' || name === 'export' ? outcome.message : undefined) as never;
     } catch (error) {
       // It may or may not have happened: read what is there now.
       if (code(error) === 'unconfirmed') {
-        noteChange();
+        if (keeps(this.standing.device())) noteChange();
         this.changed();
       }
       if (code(error) !== 'unreachable') throw error;

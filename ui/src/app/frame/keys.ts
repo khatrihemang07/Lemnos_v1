@@ -27,6 +27,8 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
       return;
     }
     if (k === 'Meta') {
+      // In a browser Command's numbers are its own, so holding it promises none.
+      if (shell.store.device.kind === 'browser') return;
       cmd ??= setTimeout(() => hints(true), 160);
       return;
     }
@@ -49,7 +51,8 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
       shell.go('settings');
       return;
     }
-    if (command && k.toLowerCase() === 'k') {
+    // Where the browser takes Command K for itself, Option and the slash does the same.
+    if ((command && k.toLowerCase() === 'k') || (e.altKey && !command && e.code === 'Slash')) {
       eat();
       const open = !shell.palette;
       shell.close();

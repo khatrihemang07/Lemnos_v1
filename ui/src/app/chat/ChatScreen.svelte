@@ -1,5 +1,6 @@
 <!-- Chat on the Mac and in a browser: list, conversation, and What it did beside them when wide. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { modelName } from '../lib/models';
   import { findLast } from '../lib/last';
   import { busy } from '../lib/actions';
@@ -80,7 +81,7 @@
       {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
       <div class="box">
         {#if shell.away}
-          <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</span></div>
+          <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
           <div class="status"><span>{HARNESS[chat.harness]} is working, {duration(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'queued'}

@@ -2,7 +2,15 @@
 // already holds it asks only for what is newer than its `rev`.
 
 import { busy } from './actions';
-import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
+import {
+  type Acts,
+  type ChatRow,
+  type ChatView,
+  type Client,
+  type Device,
+  keeps,
+  type Profile,
+} from './contract';
 import { earlier, merge } from './conversation';
 import { type Kept, type Kind, Outbox } from './outbox.svelte';
 
@@ -18,8 +26,9 @@ const read = (): Record<string, string> => {
 };
 /** A browser saves nothing of a chat: what is typed there lives as long as the page. */
 const inMemory = new WeakMap<object, Record<string, string>>();
-const saves = (client: Client) =>
-  !(client.device().kind === 'browser' && client.device().companion);
+const saves = (client: Client) => keeps(client.device());
+/** What was typed is not for whoever pairs this browser next. */
+export const forgetDrafts = (client: object) => void inMemory.delete(client);
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Store {

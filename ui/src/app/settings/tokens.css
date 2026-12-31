@@ -1,0 +1,13 @@
+/* Colours that stay the same in both themes: the theme previews show each theme's own, and a
+   pairing code is read best dark on light. */
+:root {
+  --pv-dark-ground: #15110f;
+  --pv-dark-plane: #2a211c;
+  --pv-dark-text: #dccfbf;
+  --pv-light-ground: #f1ede7;
+  --pv-light-plane: #fffdf9;
+  --pv-light-text: #443830;
+  --pv-lamp: #e8913c;
+  --code-ink: #1f1510;
+  --code-paper: #fffdf9;
+}

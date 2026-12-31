@@ -151,8 +151,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.se-mac .se-nav:hover {
-  background: var(--plane);
+@media (hover: hover) and (pointer: fine) {
+  .se-mac .se-nav:hover {
+    background: var(--plane);
+  }
 }
 .se-mac .se-nav[aria-current] {
   background: var(--lit);
@@ -356,7 +358,7 @@
   width: 60%;
   height: 10px;
   border-radius: 4px;
-  background: #e8913c;
+  background: var(--pv-lamp);
 }
 .se-sample {
   padding: 8px 16px 12px;
@@ -1115,10 +1117,10 @@ kbd {
   margin-bottom: 16px;
 }
 .se-pair .se-qr path {
-  fill: #1f1510;
+  fill: var(--code-ink);
 }
 .se-pair .se-qr svg {
-  background: #fffdf9;
+  background: var(--code-paper);
 }
 .se-address {
   overflow-wrap: anywhere;
@@ -1149,9 +1151,11 @@ kbd {
   color: var(--l3);
   font-size: 18px;
 }
-.se-more:hover {
-  background: var(--lamp-soft);
-  color: var(--l1);
+@media (hover: hover) and (pointer: fine) {
+  .se-more:hover {
+    background: var(--lamp-soft);
+    color: var(--l1);
+  }
 }
 /* Test, default and the menu keep together: where a narrow window has no room they take a line */
 .se-mac [data-row="default"] .se-tail {

@@ -10,6 +10,7 @@
   import { findSettings, GROUPS, SECTIONS, type SectionId, size, summaryOf, titleOf } from './logic';
   import { Model, type Toast } from './model.svelte';
   import Switch from './Switch.svelte';
+  import './tokens.css';
   import './settings.css';
 
   let {
@@ -215,8 +216,8 @@
 {#snippet preview(kind: Theme)}
   <span class="se-pv">
     {#each kind === 'system' ? ['d', 'l'] : [kind === 'dark' ? 'd' : 'l'] as t}
-      {@const [g, p, i] = t === 'd' ? ['#15110f', '#2a211c', '#dccfbf'] : ['#f1ede7', '#fffdf9', '#443830']}
-      <span class="se-win" style="background:{g}"><span style="background:{p}"><i style="background:{i};width:70%"></i><i style="background:{i};width:45%"></i></span><span><i style="background:{i};width:80%"></i><i style="background:{i};width:60%"></i><b></b></span></span>
+      {@const [g, p, i] = t === 'd' ? ['dark-ground', 'dark-plane', 'dark-text'] : ['light-ground', 'light-plane', 'light-text']}
+      <span class="se-win" style="background:var(--pv-{g})"><span style="background:var(--pv-{p})"><i style="background:var(--pv-{i});width:70%"></i><i style="background:var(--pv-{i});width:45%"></i></span><span><i style="background:var(--pv-{i});width:80%"></i><i style="background:var(--pv-{i});width:60%"></i><b></b></span></span>
     {/each}
   </span>
 {/snippet}

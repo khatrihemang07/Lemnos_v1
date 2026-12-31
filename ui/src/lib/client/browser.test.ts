@@ -240,7 +240,7 @@ describe('the browser client', () => {
   it('sends an act under the number it brings, and not as one of its parameters', async () => {
     const { mac, transport } = await changing();
     await transport.send('module_act', { module: 'chat', name: 'send', request: 'ab12' });
-    const sent = mac.calls.findLast((c) => c.body?.method === 'module_act')!.body!;
+    const sent = mac.calls.filter((c) => c.body?.method === 'module_act').at(-1)!.body!;
     expect(sent.request).toBe('ab12');
     expect(sent.params).toEqual({ module: 'chat', name: 'send' });
   });

@@ -1,6 +1,5 @@
-//! Tools kept open between turns: one thread per tool process, which takes turns, messages and
-//! answers for the chats it serves. Claude and Command Code serve one chat each; one Codex
-//! server serves every chat of its account.
+//! Tools kept open between turns: one tool process and one thread for each chat, which takes
+//! its turns, messages and answers.
 //!
 //! Locks are taken registry first, then a tool's state. Neither is held while a sink or the
 //! watcher is called: both call back into the runner.
@@ -100,12 +99,11 @@ struct Job {
 
 enum Command {
     Turn(Box<Job>),
-    Close(String),
+    Close,
 }
 
 /// What the runner knows of a chat's place in a tool.
 struct Seat {
-    chat: String,
     profile: ProfileAccess,
     folder: String,
     model: Option<String>,
@@ -121,13 +119,15 @@ struct Seat {
 #[derive(Default)]
 struct State {
     commands: VecDeque<Command>,
-    seats: Vec<Seat>,
+    /// Empty once the tool is being closed.
+    seat: Option<Seat>,
     processes: Vec<ProcessId>,
-    /// Takes no new chat: its server stopped answering one.
+    /// Takes no more turns.
     retired: bool,
 }
 
 struct Tool {
+    chat: String,
     profile: ProfileAccess,
     state: Mutex<State>,
     gone: Latch,
@@ -171,14 +171,8 @@ impl Shelf {
         let registry = lock(&self.registry);
         let tools = registry.tools.iter();
         tools
-            .flat_map(|t| {
-                let state = lock(&t.state);
-                state
-                    .seats
-                    .iter()
-                    .map(|s| s.chat.clone())
-                    .collect::<Vec<_>>()
-            })
+            .filter(|t| lock(&t.state).seat.is_some())
+            .map(|t| t.chat.clone())
             .collect()
     }
 
@@ -191,13 +185,12 @@ impl Shelf {
             .collect()
     }
 
-    /// Gives up the chat's seat in whatever tool has it.
+    /// Gives up the chat's tool.
     fn remove(registry: &Registry, chat: &str) -> Option<Arc<Tool>> {
-        for tool in &registry.tools {
+        for tool in registry.tools.iter().filter(|t| t.chat == chat) {
             let mut state = lock(&tool.state);
-            if let Some(at) = state.seats.iter().position(|s| s.chat == chat) {
-                state.seats.remove(at);
-                state.commands.push_back(Command::Close(chat.into()));
+            if state.seat.take().is_some() {
+                state.commands.push_back(Command::Close);
                 return Some(Arc::clone(tool));
             }
         }
@@ -209,15 +202,15 @@ impl Shelf {
     pub(crate) fn close(&self, chat: &str) {
         let registry = lock(&self.registry);
         let working = registry.tools.iter().any(|tool| {
-            lock(&tool.state)
-                .seats
-                .iter()
-                .any(|s| s.chat == chat && s.in_turn && !s.turn.stop.load(Ordering::SeqCst))
+            tool.chat == chat
+                && lock(&tool.state)
+                    .seat
+                    .as_ref()
+                    .is_some_and(|s| s.in_turn && !s.turn.stop.load(Ordering::SeqCst))
         });
-        if working {
-            return;
+        if !working {
+            Self::remove(&registry, chat);
         }
-        Self::remove(&registry, chat);
     }
 
     /// Closes every tool and waits for them; no more are opened.
@@ -225,18 +218,7 @@ impl Shelf {
         let threads = {
             let mut registry = lock(&self.registry);
             registry.closed = true;
-            let chats: Vec<_> = registry
-                .tools
-                .iter()
-                .flat_map(|t| {
-                    let state = lock(&t.state);
-                    state
-                        .seats
-                        .iter()
-                        .map(|s| s.chat.clone())
-                        .collect::<Vec<_>>()
-                })
-                .collect();
+            let chats: Vec<_> = registry.tools.iter().map(|t| t.chat.clone()).collect();
             for chat in chats {
                 Self::remove(&registry, &chat);
             }
@@ -249,26 +231,41 @@ impl Shelf {
         }
     }
 
+    /// The tools with nothing to do, the longest idle first.
+    fn idle(registry: &Registry, of: Option<Harness>) -> Vec<String> {
+        let mut idle: Vec<_> = registry
+            .tools
+            .iter()
+            .filter(|t| of.is_none_or(|harness| t.profile.harness == harness))
+            .filter_map(|t| {
+                let state = lock(&t.state);
+                let seat = state.seat.as_ref().filter(|s| !s.in_turn && !s.busy)?;
+                Some((seat.idle_since, t.chat.clone()))
+            })
+            .collect();
+        idle.sort();
+        idle.into_iter().map(|(_, chat)| chat).collect()
+    }
+
     /// Room for one more: the longest idle goes first.
     fn make_room(registry: &Registry) {
-        loop {
-            let mut count = 0;
-            let mut oldest: Option<(Instant, String)> = None;
-            for tool in &registry.tools {
-                for seat in &lock(&tool.state).seats {
-                    count += 1;
-                    if !seat.in_turn
-                        && !seat.busy
-                        && oldest.as_ref().is_none_or(|(at, _)| seat.idle_since < *at)
-                    {
-                        oldest = Some((seat.idle_since, seat.chat.clone()));
-                    }
-                }
-            }
-            match oldest {
-                Some((_, chat)) if count >= MOST => Self::remove(registry, &chat),
-                _ => return,
-            };
+        let open = registry
+            .tools
+            .iter()
+            .filter(|t| lock(&t.state).seat.is_some())
+            .count();
+        let over = (open + 1).saturating_sub(MOST);
+        for chat in Self::idle(registry, None).iter().take(over) {
+            Self::remove(registry, chat);
+        }
+    }
+
+    /// A Codex server holds much memory, so one idle one is kept: the latest.
+    fn spare_codex(&self) {
+        let registry = lock(&self.registry);
+        let idle = Self::idle(&registry, Some(Harness::Codex));
+        for chat in idle.iter().take(idle.len().saturating_sub(1)) {
+            Self::remove(&registry, chat);
         }
     }
 
@@ -315,10 +312,10 @@ impl Shelf {
         }
         let request = &job.request;
         let mut same = None;
-        for tool in &registry.tools {
+        for tool in registry.tools.iter().filter(|t| t.chat == job.chat) {
             let mut state = lock(&tool.state);
             let retired = state.retired;
-            if let Some(seat) = state.seats.iter_mut().find(|s| s.chat == job.chat) {
+            if let Some(seat) = &mut state.seat {
                 let fits = !retired
                     && !seat.in_turn
                     && seat.profile == request.profile
@@ -341,7 +338,6 @@ impl Shelf {
         Self::remove(&registry, &job.chat);
         Self::make_room(&registry);
         let seat = Seat {
-            chat: job.chat.clone(),
             profile: request.profile.clone(),
             folder: request.folder.clone(),
             model: request.model.clone(),
@@ -351,24 +347,11 @@ impl Shelf {
             busy: false,
             idle_since: Instant::now(),
         };
-        let shared = (request.profile.harness == Harness::Codex)
-            .then(|| {
-                registry
-                    .tools
-                    .iter()
-                    .find(|t| t.profile == request.profile && !lock(&t.state).retired)
-            })
-            .flatten();
-        if let Some(tool) = shared {
-            let mut state = lock(&tool.state);
-            state.seats.push(seat);
-            state.commands.push_back(Command::Turn(Box::new(job)));
-            return true;
-        }
         let tool = Arc::new(Tool {
+            chat: job.chat.clone(),
             profile: request.profile.clone(),
             state: Mutex::new(State {
-                seats: vec![seat],
+                seat: Some(seat),
                 ..State::default()
             }),
             gone: Latch::default(),
@@ -415,10 +398,11 @@ impl RunHandle for Handle {
             // What the turn left running goes with its tool, unless the chat is at work again.
             let registry = lock(&self.shelf.registry);
             let idle = registry.tools.iter().any(|t| {
-                lock(&t.state)
-                    .seats
-                    .iter()
-                    .any(|s| s.chat == self.chat && !s.in_turn && s.busy)
+                t.chat == self.chat
+                    && lock(&t.state)
+                        .seat
+                        .as_ref()
+                        .is_some_and(|s| !s.in_turn && s.busy)
             });
             if idle {
                 *lock(&self.closing) = Shelf::remove(&registry, &self.chat);
@@ -455,7 +439,7 @@ impl RunHandle for Handle {
         }
         let closing = lock(&self.closing).clone();
         if let Some(tool) = closing
-            && lock(&tool.state).seats.is_empty()
+            && lock(&tool.state).seat.is_none()
         {
             tool.gone.wait();
         }
@@ -466,11 +450,9 @@ impl RunHandle for Handle {
             return true;
         }
         let registry = lock(&self.shelf.registry);
-        registry.tools.iter().any(|t| {
-            lock(&t.state)
-                .seats
-                .iter()
-                .any(|s| s.chat == self.chat && s.busy)
-        })
+        registry
+            .tools
+            .iter()
+            .any(|t| t.chat == self.chat && lock(&t.state).seat.as_ref().is_some_and(|s| s.busy))
     }
 }

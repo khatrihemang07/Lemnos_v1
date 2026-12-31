@@ -21,7 +21,6 @@ struct Asked {
 
 #[derive(Default)]
 pub(super) struct Acp {
-    chat: String,
     request: RunRequest,
     ready: bool,
     resumes: bool,
@@ -39,6 +38,10 @@ pub(super) struct Acp {
     asked: HashMap<String, Asked>,
     /// Words of the user's own that no choice holds, to be asked next.
     followup: Option<String>,
+    /// A choice was refused to give words instead: what it says about that is not passed on.
+    hushed: bool,
+    /// Tokens of the turn's prompts so far: input, output, read from and written to a cache.
+    used: [u64; 4],
     /// Each tool call's name and input, until it ends.
     calls: HashMap<String, (String, Value)>,
 }
@@ -50,6 +53,16 @@ fn text_of(content: &Value) -> String {
         .flatten()
         .filter_map(|c| c["content"]["text"].as_str())
         .collect()
+}
+
+/// An error's words, with what it carries: a limit or a sign-out is often only there.
+fn said_of(error: &Value) -> String {
+    let message = error["message"].as_str().unwrap_or_default();
+    match &error["data"] {
+        Value::Null => message.into(),
+        Value::String(data) => format!("{message}: {data}"),
+        data => format!("{message}: {data}"),
+    }
 }
 
 fn tool(kind: &str, title: &str) -> String {
@@ -71,8 +84,8 @@ impl Acp {
         self.next
     }
 
-    fn feed(&self, out: &mut Out, event: &Value) {
-        out.feed(&self.chat, &json!({"type": "event", "event": event}));
+    fn feed(out: &mut Out, event: &Value) {
+        out.feed(&json!({"type": "event", "event": event}));
     }
 
     fn open(&mut self, out: &mut Out) {
@@ -147,27 +160,27 @@ impl Acp {
                 options,
             },
         );
-        out.event(
-            &self.chat,
-            RunEvent::Asked {
-                id: ours,
-                questions: vec![asked],
-            },
-        );
+        out.event(RunEvent::Asked {
+            id: ours,
+            questions: vec![asked],
+        });
         true
     }
 
     fn prompt(&mut self, out: &mut Out) {
         self.asked.clear();
         self.followup = None;
+        self.hushed = false;
+        self.used = [0; 4];
         self.send_prompt(&self.request.prompt.clone(), out);
-        out.signal(&self.chat, Signal::Started);
-        self.feed(
+        out.signal(Signal::Handed);
+        out.signal(Signal::Started);
+        Self::feed(
             out,
             &json!({"type": "run_start", "sessionId": self.session}),
         );
         if let Some(model) = &self.model {
-            self.feed(out, &json!({"type": "model_request_start", "model": model}));
+            Self::feed(out, &json!({"type": "model_request_start", "model": model}));
         }
     }
 
@@ -175,12 +188,12 @@ impl Acp {
     fn settle(&mut self, out: &mut Out) {
         if !self.thought.is_empty() {
             let text = std::mem::take(&mut self.thought);
-            self.feed(out, &json!({"type": "thinking_start"}));
-            self.feed(out, &json!({"type": "thinking_end", "text": text}));
+            Self::feed(out, &json!({"type": "thinking_start"}));
+            Self::feed(out, &json!({"type": "thinking_end", "text": text}));
         }
         if !self.words.is_empty() {
             let text = std::mem::take(&mut self.words);
-            self.feed(
+            Self::feed(
                 out,
                 &json!({"type": "message_end", "content": [{"type": "text", "text": text}]}),
             );
@@ -191,12 +204,13 @@ impl Acp {
         let words = || update["content"]["text"].as_str().unwrap_or_default();
         let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
         match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk" | "agent_thought_chunk") if self.hushed => {}
             Some("agent_message_chunk") => {
                 if !self.thought.is_empty() {
                     self.settle(out);
                 }
                 self.words.push_str(words());
-                self.feed(out, &json!({"type": "text_delta", "delta": words()}));
+                Self::feed(out, &json!({"type": "text_delta", "delta": words()}));
             }
             Some("agent_thought_chunk") => {
                 if !self.words.is_empty() {
@@ -205,7 +219,9 @@ impl Acp {
                 self.thought.push_str(words());
             }
             // A question is told as one, not as a step.
-            Some("tool_call") if update["rawInput"]["question"].is_string() => {}
+            Some("tool_call")
+                if update["title"] == "ask_user_question"
+                    || update["rawInput"]["question"].is_string() => {}
             Some("tool_call") => {
                 self.settle(out);
                 let name = tool(
@@ -213,7 +229,7 @@ impl Acp {
                     update["title"].as_str().unwrap_or("Tool"),
                 );
                 let input = update["rawInput"].clone();
-                self.feed(
+                Self::feed(
                     out,
                     &json!({"type": "tool_queued", "toolCallId": id, "toolName": name,
                         "input": input}),
@@ -237,7 +253,7 @@ impl Acp {
             _ => return,
         };
         if self.calls.remove(id).is_some() {
-            self.feed(out, &event);
+            Self::feed(out, &event);
         }
     }
 
@@ -246,7 +262,7 @@ impl Acp {
         let result = &message["result"];
         if id == INIT {
             if error.is_some() {
-                out.signal(&self.chat, Signal::Failed);
+                out.signal(Signal::Failed);
                 return;
             }
             self.ready = true;
@@ -259,7 +275,7 @@ impl Acp {
                 .map(str::to_owned)
                 .or_else(|| self.request.session.clone());
             let Some(session) = session.filter(|_| error.is_none()) else {
-                out.signal(&self.chat, Signal::Failed);
+                out.signal(Signal::Failed);
                 return;
             };
             self.session = Some(session);
@@ -276,7 +292,7 @@ impl Acp {
         } else if self.setting == Some(id) {
             self.setting = None;
             if error.is_some() {
-                out.signal(&self.chat, Signal::Failed);
+                out.signal(Signal::Failed);
             } else {
                 self.prompt(out);
             }
@@ -284,29 +300,37 @@ impl Acp {
             self.prompting = None;
             self.settle(out);
             let usage = &result["usage"];
+            let names = [
+                "inputTokens",
+                "outputTokens",
+                "cachedReadTokens",
+                "cachedWriteTokens",
+            ];
+            for (sum, name) in self.used.iter_mut().zip(names) {
+                *sum += usage[name].as_u64().unwrap_or(0);
+            }
             let (subtype, why) = match (error, result["stopReason"].as_str()) {
-                (Some(error), _) => ("error", error["message"].clone()),
+                (Some(error), _) => ("error", json!(said_of(error))),
                 (None, Some("end_turn" | "cancelled")) => ("success", Value::Null),
                 (None, Some("max_turn_requests")) => ("max_turns", Value::Null),
                 (None, reason) => ("error", json!(reason)),
             };
-            out.feed(
-                &self.chat,
-                &json!({"type": "result", "subtype": subtype, "error": why,
-                    "sessionId": self.session, "usage": {
-                        "inputTokens": usage["inputTokens"],
-                        "outputTokens": usage["outputTokens"],
-                        "cacheReadTokens": usage["cachedReadTokens"],
-                        "cacheWriteTokens": usage["cachedWriteTokens"]}}),
-            );
+            let [input, output, read, written] = self.used;
+            out.feed(&json!({"type": "result", "subtype": subtype, "error": why,
+                "sessionId": self.session, "usage": {"inputTokens": input,
+                    "outputTokens": output, "cacheReadTokens": read,
+                    "cacheWriteTokens": written}}));
             let cancelled = result["stopReason"] == "cancelled";
             match self
                 .followup
                 .take()
                 .filter(|_| !cancelled && error.is_none())
             {
-                Some(words) => self.send_prompt(&words, out),
-                None => out.signal(&self.chat, Signal::Done { pending: false }),
+                Some(words) => {
+                    self.hushed = false;
+                    self.send_prompt(&words, out);
+                }
+                None => out.signal(Signal::Done { pending: false }),
             }
         }
     }
@@ -324,22 +348,21 @@ impl Protocol for Acp {
         );
     }
 
-    fn turn(&mut self, chat: &str, request: &RunRequest, out: &mut Out) {
-        self.chat = chat.into();
+    fn turn(&mut self, request: &RunRequest, out: &mut Out) {
         self.request = request.clone();
         if self.session.is_some() {
             self.prompt(out);
         }
     }
 
-    fn say(&mut self, _: &str, _: &str, _: &str, _: &mut Out) {}
+    fn say(&mut self, _: &str, _: &str, _: &mut Out) {}
 
-    fn interrupt(&mut self, _: &str, out: &mut Out) {
+    fn interrupt(&mut self, out: &mut Out) {
         out.send(&json!({"jsonrpc": "2.0", "method": "session/cancel",
             "params": {"sessionId": self.session}}));
     }
 
-    fn answer(&mut self, _: &str, question: &str, answers: &Answers, out: &mut Out) {
+    fn answer(&mut self, question: &str, answers: &Answers, out: &mut Out) {
         let Some(asked) = self.asked.remove(question) else {
             return;
         };
@@ -351,6 +374,7 @@ impl Protocol for Acp {
             // It takes no other words here, so they follow as a message.
             let question = &asked.question;
             self.followup = Some(format!("My answer to \"{question}\": {words}"));
+            self.hushed = true;
             json!({"outcome": "cancelled"})
         };
         out.send(&json!({"jsonrpc": "2.0", "id": asked.request, "result": {"outcome": outcome}}));

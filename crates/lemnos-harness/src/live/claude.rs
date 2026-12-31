@@ -8,9 +8,20 @@ use serde_json::{Map, Value, json};
 use super::protocol::{Out, Protocol, Signal, uuid};
 use crate::{Answers, Choice, Question, RunEvent, RunRequest};
 
+/// The id of the request that readies a tool just spawned.
+const INIT: &str = "init";
+
 #[derive(Default)]
+// Separate facts, not one state.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Claude {
-    chat: String,
+    ready: bool,
+    /// The first prompt, until the tool is ready for it.
+    waiting: Option<String>,
+    /// The turn's result has come.
+    over: bool,
+    /// Each request to withdraw a message, by its id: the message's.
+    withdrawing: HashMap<String, String>,
     /// The turn's own message, until it is taken up.
     own: Option<String>,
     started: bool,
@@ -32,7 +43,37 @@ impl Claude {
         if !self.started {
             self.started = true;
             self.own = None;
-            out.signal(&self.chat, Signal::Started);
+            out.signal(Signal::Started);
+        }
+    }
+
+    fn prompt(&mut self, text: &str, out: &mut Out) {
+        let id = uuid();
+        Self::message(out, &id, text);
+        self.own = Some(id);
+        out.signal(Signal::Handed);
+    }
+
+    /// The tool's answer to a request of ours.
+    fn responded(&mut self, response: &Value, out: &mut Out) {
+        let id = response["request_id"].as_str().unwrap_or_default();
+        let failed = response["subtype"] == "error";
+        if id == INIT {
+            if failed {
+                out.signal(Signal::Failed);
+            } else if let Some(prompt) = self.waiting.take() {
+                self.ready = true;
+                self.prompt(&prompt, out);
+            }
+        } else if let Some(message) = self.withdrawing.remove(id) {
+            if failed {
+                out.signal(Signal::Stuck);
+            } else if response["response"]["cancelled"] == true {
+                self.said.remove(&message);
+                if self.over && self.said.is_empty() {
+                    out.signal(Signal::Done { pending: false });
+                }
+            }
         }
     }
 
@@ -61,13 +102,10 @@ impl Claude {
             if !questions.is_empty() {
                 let ours = uuid();
                 self.asked.insert(ours.clone(), (id.into(), input.clone()));
-                out.event(
-                    &self.chat,
-                    RunEvent::Asked {
-                        id: ours,
-                        questions,
-                    },
-                );
+                out.event(RunEvent::Asked {
+                    id: ours,
+                    questions,
+                });
                 return;
             }
         }
@@ -114,27 +152,44 @@ impl Protocol for Claude {
         self.lifecycle
     }
 
-    fn turn(&mut self, chat: &str, request: &RunRequest, out: &mut Out) {
-        self.chat = chat.into();
+    fn turn(&mut self, request: &RunRequest, out: &mut Out) {
         self.started = false;
+        self.over = false;
         self.said.clear();
-        let id = uuid();
-        Self::message(out, &id, &request.prompt);
-        self.own = Some(id);
+        self.withdrawing.clear();
+        if self.ready {
+            self.prompt(&request.prompt, out);
+        } else {
+            self.waiting = Some(request.prompt.clone());
+        }
     }
 
-    fn say(&mut self, _: &str, text: &str, id: &str, out: &mut Out) {
+    fn hello(&mut self, out: &mut Out) {
+        out.send(&json!({"type": "control_request", "request_id": INIT,
+            "request": {"subtype": "initialize"}}));
+    }
+
+    fn say(&mut self, text: &str, id: &str, out: &mut Out) {
         let uuid = uuid();
         Self::message(out, &uuid, text);
         self.said.insert(uuid, id.into());
     }
 
-    fn interrupt(&mut self, _: &str, out: &mut Out) {
+    fn withdraw(&mut self, out: &mut Out) {
+        for message in self.said.keys() {
+            let id = uuid();
+            out.send(&json!({"type": "control_request", "request_id": id,
+                "request": {"subtype": "cancel_async_message", "message_uuid": message}}));
+            self.withdrawing.insert(id, message.clone());
+        }
+    }
+
+    fn interrupt(&mut self, out: &mut Out) {
         out.send(&json!({"type": "control_request", "request_id": uuid(),
             "request": {"subtype": "interrupt"}}));
     }
 
-    fn answer(&mut self, _: &str, question: &str, answers: &Answers, out: &mut Out) {
+    fn answer(&mut self, question: &str, answers: &Answers, out: &mut Out) {
         let Some((request, mut input)) = self.asked.remove(question) else {
             return;
         };
@@ -162,13 +217,13 @@ impl Protocol for Claude {
                     .map(|(ours, _)| ours.clone());
                 if let Some(id) = ours {
                     self.asked.remove(&id);
-                    out.event(&self.chat, RunEvent::AskEnded { id });
+                    out.event(RunEvent::AskEnded { id });
                 }
             }
-            Some("control_response") => {}
+            Some("control_response") => self.responded(&event["response"], out),
             Some("system") if event["subtype"] == "background_tasks_changed" => {
                 let runs = event["tasks"].as_array().is_some_and(|t| !t.is_empty());
-                out.signal(&self.chat, Signal::Background(runs));
+                out.signal(Signal::Background(runs));
             }
             Some("command_lifecycle") => {
                 self.lifecycle = true;
@@ -183,7 +238,8 @@ impl Protocol for Claude {
                     && matches!(state, "started" | "completed")
                 {
                     self.started = true;
-                    out.event(&self.chat, RunEvent::Took { id: said });
+                    self.over = false;
+                    out.event(RunEvent::Took { id: said });
                 }
             }
             kind => {
@@ -195,16 +251,14 @@ impl Protocol for Claude {
                 if !self.started {
                     return;
                 }
-                out.signal(&self.chat, Signal::Feed(line.into()));
+                out.signal(Signal::Feed(line.into()));
                 if kind == Some("result") {
                     // What follows is its own work until a message of ours is taken up.
                     self.started = false;
-                    out.signal(
-                        &self.chat,
-                        Signal::Done {
-                            pending: !self.said.is_empty(),
-                        },
-                    );
+                    self.over = true;
+                    out.signal(Signal::Done {
+                        pending: !self.said.is_empty(),
+                    });
                 }
             }
         }

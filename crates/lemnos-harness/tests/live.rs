@@ -8,7 +8,9 @@ use std::sync::mpsc::Receiver;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lemnos_harness::{Ending, Harness, Harnesses, RunEvent, RunHandle, RunRequest, Runner};
+use lemnos_harness::{
+    Ending, Harness, Harnesses, RunEvent, RunHandle, RunRequest, Runner, StepState,
+};
 use support::{World, answers, drain, ended, read, session, start, steps, usage};
 
 /// A `claude` that takes lines as they come. Words in a message choose what it does.
@@ -22,7 +24,7 @@ here=$(dirname "$0")
 [ -e "$here/refuse" ] && exit 1
 echo $$ >> "$here/pids"
 # A server of its own, in a group of its own, is not work.
-set -m; sleep 30 >/dev/null 2>&1 & echo $! >> "$here/own"; set +m
+set -m; sleep 30 >/dev/null 2>&1 & mine=$!; echo $mine >> "$here/own"; set +m
 started() { echo '{"type":"command_lifecycle","command_uuid":"'$1'","state":"started"}'
   echo '{"type":"system","subtype":"init","session_id":"s-1","model":"invented"}'; }
 id_of() { printf '%s' "$1" | sed -n 's/.*"uuid":"\([^"]*\)".*/\1/p'; }
@@ -30,13 +32,30 @@ say() { echo '{"type":"assistant","session_id":"s-1","message":{"id":"m","conten
 result() { echo '{"type":"result","subtype":"'$1'","session_id":"s-1","usage":{"input_tokens":2,"output_tokens":3},"total_cost_usd":0.01,"modelUsage":{}}'; }
 while read -r line; do
   case $line in
+  *'"subtype":"initialize"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"init","response":{}}}';;
   *'"subtype":"interrupt"'*) [ -n "$deaf" ] || result error_during_execution;;
   *'"type":"user"'*)
+    case $line in
+    *silent*) continue;;
+    *after*) say "of its own"; echo '{"type":"result","subtype":"success","session_id":"s-1","origin":{"kind":"task-notification"},"usage":{"input_tokens":9,"output_tokens":9}}';;
+    esac
     started "$(id_of "$line")"
     case $line in
-    *hold*) read -r more; echo "$more" > "$here/queued"; read -r stop
-      echo '{"type":"control_response","response":{"subtype":"success","response":{"still_queued":["'$(id_of "$more")'"]}}}'
-      result error_during_execution; sleep 1; echo ran > "$here/ran";;
+    *hold*) read -r more; echo "$more" > "$here/queued"
+      while read -r next; do case $next in
+        *cancel_async_message*) rid=$(printf '%s' "$next" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+          gone=false; case $line in *withdraws*) gone=true;; esac
+          echo '{"type":"control_response","response":{"subtype":"success","request_id":"'$rid'","response":{"cancelled":'$gone'}}}';;
+        *interrupt*) break;;
+      esac; done
+      result error_during_execution; sleep 1; case $line in *withdraws*) ;; *) echo ran > "$here/ran";; esac;;
+    *slow*) set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; read -r more; say first; result success
+      case $line in
+      *never*) read -r next; rid=$(printf '%s' "$next" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+        echo '{"type":"control_response","response":{"subtype":"success","request_id":"'$rid'","response":{"cancelled":true}}}';;
+      *) sleep 4; started "$(id_of "$more")"; say second; result success;;
+      esac;;
+    *silent*) ;;
     *mid-work*) read -r more; started "$(id_of "$more")"; say both; result success;;
     *late*) read -r more; say first; result success; sleep 0.2
       started "$(id_of "$more")"; say second; result success;;
@@ -47,8 +66,9 @@ while read -r line; do
     *forever*) ;;
     *deaf*) deaf=1;;
     *helper*) echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t"}]}'; say later; result success;;
-    *crash*) exit 7;;
-    *leave*) say bye; result success; exit 0;;
+    *grumble*) echo 'Error: not logged in' >&2; say ok; result success;;
+    *crash*) kill $mine; exit 7;;
+    *leave*) say bye; result success; kill $mine; exit 0;;
     *serve*) echo '{"type":"assistant","session_id":"s-1","message":{"id":"r","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"serve"}}]}}'
       sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; say serving; result success;;
     *) say hello; result success;;
@@ -321,6 +341,80 @@ fn a_task_in_the_background_without_a_process_is_not_idle() {
 }
 
 #[test]
+fn a_silent_tool_is_waited_for_and_never_given_the_prompt_again() {
+    let world = world();
+    let runner = world.harnesses();
+    let (handle, events) = start(&runner, ask(&world, "a", "silent"));
+    thread::sleep(Duration::from_secs(8));
+    assert!(
+        events
+            .try_iter()
+            .all(|e| !matches!(e, RunEvent::Ended { .. }))
+    );
+    handle.stop();
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
+    assert_eq!(pids(&world), 1);
+}
+
+#[test]
+fn a_message_slow_to_be_taken_up_ends_neither_the_tool_nor_what_it_runs() {
+    for (prompt, took) in [("slow", true), ("slow never", false)] {
+        let world = world();
+        let runner = world.harnesses();
+        let (handle, events) = start(&runner, ask(&world, "a", prompt));
+        say(&*handle, "And this.");
+        let all = drain(&events);
+        assert_eq!(ended(&all).0, Ending::Done, "{all:?}");
+        assert_eq!(all.contains(&RunEvent::Took { id: "m1".into() }), took);
+        assert!(alive(&read(&world.path("bin/server"))), "its server");
+        assert_eq!(runner.open(), ["a"]);
+        runner.close_all();
+    }
+}
+
+#[test]
+fn a_message_the_tool_withdraws_leaves_it_open_after_a_stop() {
+    let world = world();
+    let runner = world.harnesses();
+    let (handle, events) = start(&runner, ask(&world, "a", "hold withdraws"));
+    say(&*handle, "And this.");
+    until("queued", || world.path("bin/queued").exists());
+    handle.stop();
+    let all = drain(&events);
+    assert_eq!(ended(&all).0, Ending::Stopped);
+    assert!(!all.iter().any(|e| matches!(e, RunEvent::Took { .. })));
+    assert_eq!(
+        ended(&run(&runner, resume(&world, "a", "Hi"))).0,
+        Ending::Done
+    );
+    assert_eq!(pids(&world), 1);
+    runner.close_all();
+}
+
+#[test]
+fn work_of_its_own_before_a_turn_is_not_the_turns() {
+    let world = world();
+    let runner = world.harnesses();
+    run(&runner, ask(&world, "a", "Hi"));
+    let all = run(&runner, resume(&world, "a", "after"));
+    assert_eq!(answers(&all), ["hello"], "{all:?}");
+    assert_eq!(usage(&all).unwrap().output, 3);
+    runner.close_all();
+}
+
+#[test]
+fn what_a_tool_wrote_before_a_turn_says_nothing_of_it() {
+    let world = world();
+    let runner = world.harnesses();
+    run(&runner, ask(&world, "a", "grumble"));
+    let (_, reason) = ended(&run(&runner, resume(&world, "a", "crash")));
+    assert!(
+        !reason.clone().unwrap().contains("signed out"),
+        "{reason:?}"
+    );
+}
+
+#[test]
 fn what_a_crash_left_of_an_idle_tool_is_ended() {
     let world = world();
     let runner = world.harnesses();
@@ -346,8 +440,14 @@ while read -r line; do
   case $line in
   *'"method":"initialize"'*) echo '{"id":'$id',"result":{}}';;
   *thread/start*) n=$((n+1)); echo '{"id":'$id',"result":{"model":"invented","thread":{"id":"th'$n'"}}}';;
-  *turn/start*) echo '{"id":'$id',"result":{"turn":{"id":"u-'$t'"}}}'
+  *turn/start*) case $line in *unanswered*) continue;; esac
+    echo '{"id":'$id',"result":{"turn":{"id":"u-'$t'"}}}'
     case $line in
+    *earlier*) set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$(dirname "$0")/kept"; set +m
+      echo '{"method":"item/started","params":{"threadId":"'$t'","item":{"id":"bg","type":"commandExecution","command":"serve","status":"inProgress"}}}'
+      sleep 1; done_ $t started completed;;
+    *sleeps*) echo '{"method":"item/started","params":{"threadId":"'$t'","item":{"id":"c","type":"commandExecution","command":"sleep 92","status":"inProgress"}}}'
+      sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$(dirname "$0")/slept"; set +m;;
     *forever*) ;;
     *mid-work*) echo '{"method":"item/agentMessage/delta","params":{"threadId":"'$t'","delta":"Work"}}';;
     *question*) echo '{"id":"q1","method":"item/tool/requestUserInput","params":{"threadId":"'$t'","questions":[{"id":"k","header":"Drink","question":"Tea?","options":[{"label":"Yes","description":"tea"}]}]}}'
@@ -360,20 +460,28 @@ while read -r line; do
 done
 "#;
 
-#[test]
-fn one_codex_server_serves_chats_and_one_chats_stop_leaves_the_other() {
-    let world = World::new();
-    world.tool("codex", CODEX);
-    let runner = world.harnesses();
-    let codex = |chat: &str, prompt: &str| RunRequest {
+fn codex(world: &World, chat: &str, prompt: &str) -> RunRequest {
+    RunRequest {
         chat: chat.into(),
         prompt: prompt.into(),
         ..world.request(Harness::Codex)
-    };
-    let (stopped, first) = start(&runner, codex("a", "forever"));
+    }
+}
+
+fn codex_world() -> World {
+    let world = World::new();
+    world.tool("codex", CODEX);
+    world
+}
+
+#[test]
+fn each_chat_has_a_codex_server_of_its_own_and_one_idle_one_stays() {
+    let world = codex_world();
+    let runner = world.harnesses();
+    let (stopped, first) = start(&runner, codex(&world, "a", "forever"));
     until("begun", || pids(&world) == 1);
     thread::sleep(Duration::from_millis(300));
-    let (handle, second) = start(&runner, codex("b", "mid-work"));
+    let (handle, second) = start(&runner, codex(&world, "b", "mid-work"));
     wait_for(&second, |e| matches!(e, RunEvent::Text { .. }));
     stopped.stop();
     assert_eq!(ended(&drain(&first)).0, Ending::Stopped);
@@ -383,20 +491,78 @@ fn one_codex_server_serves_chats_and_one_chats_stop_leaves_the_other() {
     assert_eq!(answers(&all), ["steered"]);
     assert!(all.contains(&RunEvent::Took { id: "m1".into() }));
     assert_eq!(usage(&all).unwrap().output, 2);
+    assert_eq!(pids(&world), 2);
+    until("one idle server", || runner.open() == ["b"]);
 
-    let (handle, events) = start(&runner, codex("c", "question"));
+    let (handle, events) = start(&runner, codex(&world, "c", "question"));
     let asked = wait_for(&events, |e| matches!(e, RunEvent::Asked { .. }));
     let RunEvent::Asked { id, .. } = asked else {
         unreachable!()
     };
+    assert_eq!(runner.open().len(), 2, "a working one is not touched");
     assert!(handle.answer(&id, vec![vec!["Yes".into()]]));
     assert_eq!(ended(&drain(&events)).0, Ending::Done);
     assert!(read(&world.path("bin/reply")).contains(r#""answers":["Yes"]"#));
-    assert_eq!(pids(&world), 1);
-    runner.close("a");
-    let all = run(&runner, codex("b", "Hi"));
-    assert_eq!(ended(&all).0, Ending::Done, "{all:?}");
+    until("the longer idle one closed", || runner.open() == ["c"]);
     runner.close_all();
+}
+
+#[test]
+fn a_stop_before_the_turn_is_answered_ends_the_process() {
+    let world = codex_world();
+    let runner = world.harnesses();
+    let (handle, events) = start(&runner, codex(&world, "a", "unanswered"));
+    until("begun", || pids(&world) == 1);
+    thread::sleep(Duration::from_millis(500));
+    handle.stop();
+    runner.close("a");
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
+    assert!(!alive(&read(&world.path("bin/pids"))), "still there");
+    assert!(runner.open().is_empty());
+}
+
+#[test]
+fn a_silent_codex_is_waited_for_and_never_given_the_prompt_again() {
+    let world = codex_world();
+    let runner = world.harnesses();
+    let (handle, events) = start(&runner, codex(&world, "a", "unanswered"));
+    thread::sleep(Duration::from_secs(8));
+    assert!(
+        events
+            .try_iter()
+            .all(|e| !matches!(e, RunEvent::Ended { .. }))
+    );
+    handle.stop();
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
+    assert_eq!(pids(&world), 1);
+}
+
+#[test]
+fn a_stop_ends_what_the_turn_started_and_leaves_what_earlier_ones_did() {
+    let world = codex_world();
+    let runner = world.harnesses();
+    let all = run(&runner, codex(&world, "a", "earlier"));
+    assert_eq!(steps(&all)[0].state, StepState::Done, "{all:?}");
+    assert_eq!(steps(&all)[0].reason.as_deref(), Some("Still running"));
+    let session = session(&all).unwrap().to_owned();
+    let (handle, events) = start(
+        &runner,
+        RunRequest {
+            session: Some(session),
+            ..codex(&world, "a", "sleeps")
+        },
+    );
+    until("slept", || world.path("bin/slept").exists());
+    thread::sleep(Duration::from_secs(1));
+    handle.stop();
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
+    assert!(
+        !alive(&read(&world.path("bin/slept"))),
+        "the turn's command"
+    );
+    assert!(alive(&read(&world.path("bin/kept"))), "the earlier one");
+    runner.close_all();
+    assert!(!alive(&read(&world.path("bin/kept"))));
 }
 
 const ACP: &str = r#"
@@ -411,12 +577,15 @@ while read -r line; do
   *session/prompt*)
     case $line in *forever*) asked=$id; continue;;
     *answer*) up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Noted."}}'
-      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}'; continue;;
+      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":2}}}'; continue;;
+    *broke*) echo '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32603,"message":"Internal error","data":{"message":"insufficient credits"}}}'; continue;;
     *drink*)
-      up '{"sessionUpdate":"tool_call","toolCallId":"q","title":"Drink: Tea or coffee?","kind":"other","status":"pending","rawInput":{"question":"Tea or coffee?","options":["Tea","Coffee"]}}'
+      up '{"sessionUpdate":"tool_call","toolCallId":"q","title":"ask_user_question","kind":"other","status":"pending"}'
       echo '{"jsonrpc":"2.0","id":78,"method":"session/request_permission","params":{"toolCall":{"title":"Drink: Tea or coffee?","rawInput":{"question":"Tea or coffee?","options":["Tea","Coffee"]}},"options":[{"optionId":"option_0","name":"Tea","kind":"allow_once"},{"optionId":"option_1","name":"Coffee","kind":"allow_once"}]}}'
       read -r reply; printf '%s' "$reply" > "$(dirname "$0")/chosen"
-      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}'; continue;;
+      up '{"sessionUpdate":"tool_call_update","toolCallId":"q","status":"completed"}'
+      case $reply in *cancelled*) up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You declined."}}';; esac
+      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":4}}}'; continue;;
     esac
     up '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Shell: ls","kind":"execute","status":"pending","rawInput":{"command":"ls"}}'
     echo '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"options":[{"optionId":"no","kind":"reject_once"},{"optionId":"yes","kind":"allow_once"}]}}'
@@ -469,7 +638,25 @@ fn command_code_is_kept_over_acp_and_takes_no_message_in_mid_work() {
         assert_eq!(ended(&all).0, Ending::Done, "{all:?}");
         assert!(steps(&all).is_empty(), "{all:?}");
         assert!(read(&world.path("bin/chosen")).contains(sent));
-        assert_eq!(answers(&all).len(), usize::from(words == "Water"));
+        assert_eq!(
+            answers(&all),
+            if words == "Water" {
+                vec!["Noted."]
+            } else {
+                Vec::new()
+            }
+        );
+        let used = usage(&all).unwrap();
+        assert_eq!(
+            (used.input, used.output),
+            if words == "Water" { (15, 6) } else { (10, 4) }
+        );
     }
+    let all = run(&runner, request("broke", Some("s-9")));
+    assert_eq!(ended(&all).0, Ending::Failed);
+    assert!(
+        all.iter().any(|e| matches!(e, RunEvent::Limit { .. })),
+        "{all:?}"
+    );
     runner.close_all();
 }

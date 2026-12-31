@@ -139,6 +139,17 @@ impl Tree {
                 break;
             }
         }
+        // What is gone is forgotten: its id, also as a group's, may be given to another. A dead
+        // leader is remembered only while its group still has members of ours.
+        let led: HashSet<i32> = all
+            .iter()
+            .filter(|p| found.contains(&p.pid))
+            .map(|p| p.group)
+            .collect();
+        self.known.retain(|&pid, began| match by_pid.get(&pid) {
+            Some(p) => p.began == *began,
+            None => led.contains(&pid),
+        });
         all.iter()
             .filter(|p| found.contains(&p.pid) && !p.zombie)
             .map(|p| (p.pid, p.group))
@@ -209,5 +220,29 @@ impl Tree {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::os::unix::process::CommandExt;
+
+    use super::*;
+
+    #[test]
+    fn what_is_gone_is_forgotten_so_that_its_id_means_nothing_later() {
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut tree = Tree::of(&child);
+        assert_eq!(tree.look().len(), 1);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(tree.look().is_empty());
+        assert!(tree.seen().is_empty(), "{:?}", tree.seen());
     }
 }

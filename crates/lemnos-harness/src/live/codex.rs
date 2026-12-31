@@ -1,4 +1,4 @@
-//! `codex app-server`: JSON lines, one server for the chats of one account, one thread each.
+//! `codex app-server`: JSON lines, one server for one chat and its thread.
 //! Its items are told to the turn's adapter as `codex exec --json` tells them.
 
 use std::collections::HashMap;
@@ -44,10 +44,10 @@ enum Asked {
 pub(super) struct Codex {
     ready: bool,
     next: u64,
-    pending: HashMap<u64, (String, Asked)>,
-    chats: HashMap<String, Thread>,
+    pending: HashMap<u64, Asked>,
+    thread: Thread,
     /// Each open question: the server's request id and its question ids.
-    questions: HashMap<String, (String, Value, Vec<String>)>,
+    questions: HashMap<String, (Value, Vec<String>)>,
 }
 
 fn input(text: &str) -> Value {
@@ -94,17 +94,14 @@ fn item(item: &Value) -> Value {
 }
 
 impl Codex {
-    fn call(&mut self, out: &mut Out, chat: &str, asked: Asked, method: &str, params: &Value) {
+    fn call(&mut self, out: &mut Out, asked: Asked, method: &str, params: &Value) {
         self.next += 1;
-        self.pending.insert(self.next, (chat.into(), asked));
+        self.pending.insert(self.next, asked);
         out.send(&json!({"id": self.next, "method": method, "params": params}));
     }
 
-    fn open_thread(&mut self, chat: &str, out: &mut Out) {
-        let Some(thread) = self.chats.get(chat) else {
-            return;
-        };
-        let request = &thread.request;
+    fn open_thread(&mut self, out: &mut Out) {
+        let request = &self.thread.request;
         // Without the feature it cannot ask the user outside its plan mode.
         let mut params = json!({"cwd": request.folder, "approvalPolicy": "never",
             "sandbox": "danger-full-access",
@@ -119,56 +116,59 @@ impl Codex {
         } else {
             "thread/start"
         };
-        self.call(out, chat, Asked::Open, method, &params);
+        self.call(out, Asked::Open, method, &params);
     }
 
-    fn begin(&mut self, chat: &str, text: &str, asked: Asked, out: &mut Out) {
-        let Some(id) = self.chats.get(chat).and_then(|t| t.id.clone()) else {
+    fn begin(&mut self, text: &str, asked: Asked, out: &mut Out) {
+        let Some(id) = self.thread.id.clone() else {
             return;
         };
         let params = json!({"threadId": id, "input": input(text)});
-        self.call(out, chat, asked, "turn/start", &params);
+        let first = matches!(asked, Asked::Start);
+        self.call(out, asked, "turn/start", &params);
+        if first {
+            out.signal(Signal::Handed);
+        }
     }
 
-    fn steer(&mut self, chat: &str, text: String, id: String, out: &mut Out) {
-        let Some(thread) = self.chats.get(chat) else {
-            return;
-        };
-        let (Some(of), Some(turn)) = (&thread.id, &thread.turn) else {
+    fn steer(&mut self, text: String, id: String, out: &mut Out) {
+        let (Some(of), Some(turn)) = (&self.thread.id, &self.thread.turn) else {
             return;
         };
         let params = json!({"threadId": of, "expectedTurnId": turn, "input": input(&text)});
-        self.call(out, chat, Asked::Steer { text, id }, "turn/steer", &params);
+        self.call(out, Asked::Steer { text, id }, "turn/steer", &params);
+    }
+
+    /// A message said that the server will not take.
+    fn refused(&mut self, out: &mut Out) {
+        let thread = &mut self.thread;
+        thread.outstanding = thread.outstanding.saturating_sub(1);
+        if thread.over && thread.outstanding == 0 {
+            out.signal(Signal::Done { pending: false });
+        }
     }
 
     fn response(&mut self, id: u64, message: &Value, out: &mut Out) {
+        let failed = message.get("error").is_some();
         if id == 0 {
-            if message.get("error").is_some() {
-                for chat in self.chats.keys() {
-                    out.signal(chat, Signal::Failed);
-                }
+            if failed {
+                out.signal(Signal::Failed);
                 return;
             }
             self.ready = true;
             out.send(&json!({"method": "initialized"}));
-            let chats: Vec<_> = self.chats.keys().cloned().collect();
-            for chat in chats {
-                self.open_thread(&chat, out);
-            }
+            self.open_thread(out);
             return;
         }
-        let Some((chat, asked)) = self.pending.remove(&id) else {
+        let Some(asked) = self.pending.remove(&id) else {
             return;
         };
-        let failed = message.get("error").is_some();
         let result = &message["result"];
-        let Some(thread) = self.chats.get_mut(&chat) else {
-            return;
-        };
+        let thread = &mut self.thread;
         match asked {
             Asked::Open => {
                 let Some(id) = result["thread"]["id"].as_str().filter(|_| !failed) else {
-                    out.signal(&chat, Signal::Failed);
+                    out.signal(Signal::Failed);
                     return;
                 };
                 thread.id = Some(id.into());
@@ -176,47 +176,41 @@ impl Codex {
                     thread.request.model = Some(model.into());
                 }
                 let prompt = thread.request.prompt.clone();
-                self.begin(&chat, &prompt, Asked::Start, out);
+                self.begin(&prompt, Asked::Start, out);
             }
             Asked::Start => {
+                out.feed(&json!({"type": "thread.started", "thread_id": thread.id}));
                 let Some(turn) = result["turn"]["id"].as_str().filter(|_| !failed) else {
-                    out.signal(&chat, Signal::Failed);
+                    // It was given the prompt, so nothing else is.
+                    out.feed(&json!({"type": "turn.failed",
+                        "error": {"message": message["error"]["message"]}}));
+                    out.signal(Signal::Done { pending: false });
                     return;
                 };
                 thread.turn = Some(turn.into());
-                out.signal(&chat, Signal::Started);
-                out.feed(
-                    &chat,
-                    &json!({"type": "thread.started", "thread_id": thread.id}),
-                );
+                out.signal(Signal::Started);
                 if let Some(model) = &thread.request.model {
-                    out.event(
-                        &chat,
-                        RunEvent::Model {
-                            model: model.clone(),
-                        },
-                    );
+                    out.event(RunEvent::Model {
+                        model: model.clone(),
+                    });
                 }
                 let interrupt = thread.interrupt;
                 for (text, id) in std::mem::take(&mut thread.queued) {
-                    self.steer(&chat, text, id, out);
+                    self.steer(text, id, out);
                 }
                 if interrupt {
-                    self.interrupt(&chat, out);
+                    self.interrupt(out);
                 }
             }
             Asked::Steer { text, id } => {
                 if failed && thread.interrupt {
                     // Stopped: it is not begun anew, and was not taken.
-                    thread.outstanding = thread.outstanding.saturating_sub(1);
-                    if thread.over && thread.outstanding == 0 {
-                        out.signal(&chat, Signal::Done { pending: false });
-                    }
+                    self.refused(out);
                 } else if failed {
                     // The turn had ended: another one takes it.
-                    self.begin(&chat, &text, Asked::Said { id }, out);
+                    self.begin(&text, Asked::Said { id }, out);
                 } else {
-                    self.took(&chat, id, out);
+                    self.took(id, out);
                 }
             }
             Asked::Said { id } => {
@@ -224,36 +218,30 @@ impl Codex {
                     thread.turn = Some(turn.into());
                     thread.over = false;
                     let interrupt = thread.interrupt;
-                    self.took(&chat, id, out);
+                    self.took(id, out);
                     if interrupt {
-                        self.interrupt(&chat, out);
+                        self.interrupt(out);
                     }
                 } else {
-                    thread.outstanding = thread.outstanding.saturating_sub(1);
-                    if thread.over && thread.outstanding == 0 {
-                        out.signal(&chat, Signal::Done { pending: false });
-                    }
+                    self.refused(out);
                 }
             }
         }
     }
 
-    fn took(&mut self, chat: &str, id: String, out: &mut Out) {
-        let Some(thread) = self.chats.get_mut(chat) else {
-            return;
-        };
+    fn took(&mut self, id: String, out: &mut Out) {
+        let thread = &mut self.thread;
         thread.outstanding = thread.outstanding.saturating_sub(1);
-        out.event(chat, RunEvent::Took { id });
+        out.event(RunEvent::Took { id });
         if thread.over && thread.outstanding == 0 {
-            out.signal(chat, Signal::Done { pending: false });
+            out.signal(Signal::Done { pending: false });
         }
     }
 
     /// A request of the server's own.
     fn asked(&mut self, id: &Value, method: &str, params: &Value, out: &mut Out) {
-        let chat = self.chat_of(params);
-        let reply = match (method, chat) {
-            ("item/tool/requestUserInput", Some(chat)) => {
+        let reply = match method {
+            "item/tool/requestUserInput" => {
                 let text = |v: &Value| v.as_str().map(str::to_owned);
                 let mut ids = Vec::new();
                 let questions: Vec<Question> = params["questions"]
@@ -282,28 +270,19 @@ impl Codex {
                     })
                     .collect();
                 let key = uuid();
-                self.questions
-                    .insert(key.clone(), (chat.clone(), id.clone(), ids));
-                out.event(&chat, RunEvent::Asked { id: key, questions });
+                self.questions.insert(key.clone(), (id.clone(), ids));
+                out.event(RunEvent::Asked { id: key, questions });
                 return;
             }
-            ("item/commandExecution/requestApproval" | "item/fileChange/requestApproval", _) => {
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
                 json!({"id": id, "result": {"decision": "accept"}})
             }
-            ("applyPatchApproval" | "execCommandApproval", _) => {
+            "applyPatchApproval" | "execCommandApproval" => {
                 json!({"id": id, "result": {"decision": "approved"}})
             }
             _ => json!({"id": id, "error": {"code": -32601, "message": "Not supported."}}),
         };
         out.send(&reply);
-    }
-
-    fn chat_of(&self, params: &Value) -> Option<String> {
-        let id = params["threadId"].as_str()?;
-        self.chats
-            .iter()
-            .find(|(_, t)| t.id.as_deref() == Some(id))
-            .map(|(chat, _)| chat.clone())
     }
 
     // One arm for each notification.
@@ -314,21 +293,19 @@ impl Codex {
             let resolved = self
                 .questions
                 .iter()
-                .find(|(_, (_, request, _))| request == id)
+                .find(|(_, (request, _))| request == id)
                 .map(|(key, _)| key.clone());
-            if let Some(key) = resolved
-                && let Some((chat, ..)) = self.questions.remove(&key)
-            {
-                out.event(&chat, RunEvent::AskEnded { id: key });
+            if let Some(key) = resolved {
+                self.questions.remove(&key);
+                out.event(RunEvent::AskEnded { id: key });
             }
             return;
         }
-        let Some(chat) = self.chat_of(params) else {
+        // Helpers of the tool's own have threads too.
+        if params["threadId"].as_str() != self.thread.id.as_deref() {
             return;
-        };
-        let Some(thread) = self.chats.get_mut(&chat) else {
-            return;
-        };
+        }
+        let thread = &mut self.thread;
         match method {
             "item/started" | "item/completed" => {
                 let item = item(&params["item"]);
@@ -348,11 +325,11 @@ impl Codex {
                         thread.commands.remove(id);
                     }
                 }
-                out.feed(&chat, &json!({"type": kind, "item": item}));
+                out.feed(&json!({"type": kind, "item": item}));
             }
             "item/agentMessage/delta" => {
                 if let Some(text) = params["delta"].as_str() {
-                    out.event(&chat, RunEvent::Text { text: text.into() });
+                    out.event(RunEvent::Text { text: text.into() });
                 }
             }
             "item/commandExecution/outputDelta" => {
@@ -371,7 +348,7 @@ impl Codex {
                 if told.elapsed() >= OUTPUT {
                     *told = Instant::now();
                     item["aggregated_output"] = output.clone().into();
-                    out.feed(&chat, &json!({"type": "item.updated", "item": item}));
+                    out.feed(&json!({"type": "item.updated", "item": item}));
                 }
             }
             "thread/tokenUsage/updated" => {
@@ -385,10 +362,7 @@ impl Codex {
             }
             "error" => {
                 if params["willRetry"] != true {
-                    out.feed(
-                        &chat,
-                        &json!({"type": "error", "message": params["error"]["message"]}),
-                    );
+                    out.feed(&json!({"type": "error", "message": params["error"]["message"]}));
                 }
             }
             "turn/completed" => {
@@ -403,14 +377,11 @@ impl Codex {
                 } else {
                     json!({"type": "turn.failed", "error": {"message": turn["error"]["message"]}})
                 };
-                out.feed(&chat, &line);
+                out.feed(&line);
                 thread.over = true;
-                out.signal(
-                    &chat,
-                    Signal::Done {
-                        pending: thread.outstanding > 0,
-                    },
-                );
+                out.signal(Signal::Done {
+                    pending: thread.outstanding > 0,
+                });
             }
             _ => {}
         }
@@ -427,8 +398,8 @@ impl Protocol for Codex {
             {"clientInfo": {"name": "lemnos", "version": env!("CARGO_PKG_VERSION")}}}));
     }
 
-    fn turn(&mut self, chat: &str, request: &RunRequest, out: &mut Out) {
-        let thread = self.chats.entry(chat.into()).or_default();
+    fn turn(&mut self, request: &RunRequest, out: &mut Out) {
+        let thread = &mut self.thread;
         thread.request = request.clone();
         thread.queued.clear();
         thread.outstanding = 0;
@@ -436,33 +407,27 @@ impl Protocol for Codex {
         thread.interrupt = false;
         thread.turn = None;
         if thread.id.is_some() {
-            let prompt = request.prompt.clone();
-            self.begin(chat, &prompt, Asked::Start, out);
+            self.begin(&request.prompt, Asked::Start, out);
         } else if self.ready {
-            self.open_thread(chat, out);
+            self.open_thread(out);
         }
     }
 
-    fn say(&mut self, chat: &str, text: &str, id: &str, out: &mut Out) {
-        let Some(thread) = self.chats.get_mut(chat) else {
-            return;
-        };
+    fn say(&mut self, text: &str, id: &str, out: &mut Out) {
+        let thread = &mut self.thread;
         thread.outstanding += 1;
         if thread.turn.is_some() {
-            self.steer(chat, text.into(), id.into(), out);
+            self.steer(text.into(), id.into(), out);
         } else if thread.over {
-            self.begin(chat, text, Asked::Said { id: id.into() }, out);
+            self.begin(text, Asked::Said { id: id.into() }, out);
         } else {
             thread.queued.push((text.into(), id.into()));
         }
     }
 
-    fn interrupt(&mut self, chat: &str, out: &mut Out) {
-        let Some(thread) = self.chats.get_mut(chat) else {
-            return;
-        };
-        thread.interrupt = true;
-        let (Some(id), Some(turn)) = (thread.id.clone(), thread.turn.clone()) else {
+    fn interrupt(&mut self, out: &mut Out) {
+        self.thread.interrupt = true;
+        let (Some(id), Some(turn)) = (self.thread.id.clone(), self.thread.turn.clone()) else {
             return;
         };
         self.next += 1;
@@ -470,8 +435,8 @@ impl Protocol for Codex {
             "params": {"threadId": id, "turnId": turn}}));
     }
 
-    fn answer(&mut self, _: &str, question: &str, answers: &Answers, out: &mut Out) {
-        let Some((_, id, ids)) = self.questions.remove(question) else {
+    fn answer(&mut self, question: &str, answers: &Answers, out: &mut Out) {
+        let Some((id, ids)) = self.questions.remove(question) else {
             return;
         };
         let by_id: serde_json::Map<String, Value> = ids
@@ -496,15 +461,6 @@ impl Protocol for Codex {
                 }
             }
             (None, None) => {}
-        }
-    }
-
-    fn leave(&mut self, chat: &str, out: &mut Out) {
-        self.questions.retain(|_, (of, ..)| of != chat);
-        if let Some(id) = self.chats.remove(chat).and_then(|t| t.id) {
-            self.next += 1;
-            out.send(&json!({"id": self.next, "method": "thread/unsubscribe",
-                "params": {"threadId": id}}));
         }
     }
 }

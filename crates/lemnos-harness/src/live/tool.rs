@@ -1,6 +1,6 @@
 //! One kept-open tool process and the turns it serves.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashSet, VecDeque};
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -19,32 +19,24 @@ use super::{Command, Job, Shelf, Tool, lock};
 use crate::adapter::{Adapter, End};
 use crate::drive::{DRAIN, LOOK, STDERR_KEPT, Said, TICK, read_errors, read_lines};
 use crate::tree::Tree;
-use crate::{Config, Harness, RunEvent, StepKind, command, drive};
+use crate::{Config, Harness, ProcessId, RunEvent, StepKind, command, drive};
 
 /// A turn at work.
 struct Working {
     job: Box<Job>,
     adapter: Adapter,
+    /// The tool has the prompt, so no other is ever given it.
+    handed: bool,
     started: bool,
     /// When the tool was given the turn, then when it was asked to stop.
     since: Instant,
     interrupted: Option<Instant>,
     /// The turn is over but for a message still to be taken up, since when.
     lull: Option<Instant>,
-    /// Processes told to the sink.
-    told: usize,
     /// A command or helper has begun in this turn.
     ran: bool,
-}
-
-#[derive(Default)]
-struct Place {
-    working: Option<Working>,
-    /// Processes first seen while only this chat was at work.
-    started: HashSet<i32>,
-    /// The tool says tasks of its own still run.
-    background: bool,
-    idle_since: Option<Instant>,
+    /// The processes there as the turn began.
+    before: HashSet<i32>,
 }
 
 struct Open {
@@ -61,27 +53,31 @@ struct Running<'a> {
     config: &'a Arc<Config>,
     tool: &'a Arc<Tool>,
     protocol: Box<dyn Protocol>,
-    places: HashMap<String, Place>,
+    working: Option<Working>,
     open: Option<Open>,
     /// The tool's own servers: what appeared while no command had been begun.
     own: HashSet<i32>,
     /// Every process looked at before.
     known: HashSet<i32>,
+    /// The tool says tasks of its own still run.
+    background: bool,
+    /// Processes told to the sink.
+    told: Vec<ProcessId>,
     codex_home: std::path::PathBuf,
     looked: Instant,
-    /// The tool is given up once nothing is at work.
+    /// The tool is given up.
     spent: bool,
-    /// The tool is to be ended now, before this chat's turn is said to have ended: it still
-    /// holds a message that was not taken up, which must never run after `Ended`.
-    cut: Option<(String, End)>,
+    /// The tool is to be ended now, before the turn is said to have ended: it still holds a
+    /// message that was not taken up, which must never run after `Ended`.
+    cut: Option<End>,
 }
 
 fn emit(job: &Job, event: RunEvent) {
-    // A listener that panics must not take the other chats of a server with it.
+    // A listener that panics must not leave the tool without its thread's care.
     let _ = catch_unwind(AssertUnwindSafe(|| (job.sink)(event)));
 }
 
-/// How long a tool has to take a turn up.
+/// How long a tool has to be ready for a turn's prompt.
 fn patience(config: &Config) -> Duration {
     config.grace * 10
 }
@@ -175,15 +171,12 @@ impl Drop for Running<'_> {
             drop(open.stdin);
             open.tree.end(Some(&mut open.child), self.config.grace);
         }
-        let chats: Vec<_> = self.places.keys().cloned().collect();
-        for chat in chats {
-            self.finish(&chat, &End::Exited(None));
-        }
+        self.finish(&End::Exited(None));
         let mut registry = lock(&self.shelf.registry);
         registry.tools.retain(|t| !Arc::ptr_eq(t, self.tool));
         let waiting: Vec<_> = {
             let mut state = lock(&self.tool.state);
-            state.seats.clear();
+            state.seat = None;
             state.processes.clear();
             state.commands.drain(..).collect()
         };
@@ -199,26 +192,24 @@ impl Drop for Running<'_> {
 }
 
 impl Running<'_> {
-    /// Applies what the protocol said: lines to the tool, signals to the turns.
+    /// Applies what the protocol said: lines to the tool, signals to the turn.
     fn apply(&mut self, out: Out) {
         if let Some(open) = &self.open {
             for line in out.lines {
                 let _ = open.stdin.send(line);
             }
         }
-        for (chat, signal) in out.signals {
-            self.signal(&chat, signal);
+        for signal in out.signals {
+            self.signal(signal);
         }
     }
 
-    fn signal(&mut self, chat: &str, signal: Signal) {
+    fn signal(&mut self, signal: Signal) {
         if let Signal::Background(runs) = signal {
-            if let Some(place) = self.places.get_mut(chat) {
-                place.background = runs;
-            }
+            self.background = runs;
             return self.look();
         }
-        let Some(working) = self.places.get_mut(chat).and_then(|p| p.working.as_mut()) else {
+        let Some(working) = &mut self.working else {
             return;
         };
         match signal {
@@ -226,11 +217,10 @@ impl Running<'_> {
                 working.adapter.line(&line);
                 let events: Vec<_> = working.adapter.events().collect();
                 for event in events {
-                    if let RunEvent::Session { id } = &event {
-                        let mut state = lock(&self.tool.state);
-                        if let Some(seat) = state.seats.iter_mut().find(|s| s.chat == chat) {
-                            seat.session = Some(id.clone());
-                        }
+                    if let RunEvent::Session { id } = &event
+                        && let Some(seat) = &mut lock(&self.tool.state).seat
+                    {
+                        seat.session = Some(id.clone());
                     }
                     working.ran |= matches!(&event, RunEvent::Step { step }
                         if matches!(step.kind, StepKind::Run | StepKind::Helper));
@@ -249,6 +239,7 @@ impl Running<'_> {
                 drop(inbox);
                 emit(&working.job, event);
             }
+            Signal::Handed => working.handed = true,
             Signal::Started => {
                 working.started = true;
                 // Claude without `command_lifecycle` cannot tell, so what was held is let go.
@@ -261,7 +252,7 @@ impl Running<'_> {
                     // The run goes on into the turn that holds the message.
                     working.lull = Some(Instant::now());
                 } else if pending && self.tool.profile.harness == Harness::Claude {
-                    self.cut = Some((chat.into(), End::Stopped));
+                    self.cut = Some(End::Stopped);
                 } else if !pending {
                     // While a stop waits for Codex to say whether it took a message, the turn
                     // stays open.
@@ -270,41 +261,71 @@ impl Running<'_> {
                     } else {
                         End::Exited(Some(0))
                     };
-                    self.finish(chat, &end);
+                    self.finish(&end);
                 }
             }
-            Signal::Failed => self.failed(chat),
+            Signal::Stuck => {
+                // It cannot be withdrawn: the tool goes once the turn is over, which it is
+                // unless a stop is still on its way.
+                self.spent = true;
+                if working.lull.is_none() && !working.job.turn.stop.load(Ordering::SeqCst) {
+                    self.cut = Some(End::Exited(Some(0)));
+                }
+            }
+            Signal::Failed => self.failed(),
             Signal::Background(_) => {}
         }
     }
 
-    /// Takes no more turns, and goes once nothing is at work.
+    /// Takes no more turns, and goes.
     fn retire(&mut self) {
         self.spent = true;
         lock(&self.tool.state).retired = true;
     }
 
-    /// The live way cannot begin this turn: the chat leaves, and the turn goes today's way.
-    fn failed(&mut self, chat: &str) {
-        let working = self.places.get_mut(chat).and_then(|p| p.working.take());
-        self.leave(chat);
-        if let Some(working) = working {
-            if working.job.turn.stop.load(Ordering::SeqCst) {
-                not_started(&working.job, &End::Stopped);
-            } else {
-                one_shot(self.config, working.job);
-            }
+    /// Ends the tool and everything under it.
+    fn end_tool(&mut self) {
+        self.retire();
+        if let Some(open) = &mut self.open {
+            open.tree.end(Some(&mut open.child), self.config.grace);
         }
     }
 
-    /// Says how a chat's turn ended. The chat is free before `Ended` is heard, since the
-    /// listener may start the next turn at once.
-    fn finish(&mut self, chat: &str, end: &End) {
-        if self.places.get(chat).is_none_or(|p| p.working.is_none()) {
+    /// The chat has no open tool from here on; a turn waiting for this one keeps its seat.
+    fn give_up_seat(&self) {
+        let mut state = lock(&self.tool.state);
+        if state.commands.is_empty() {
+            state.seat = None;
+        }
+    }
+
+    /// The live way cannot begin this turn, and the tool has not been given its prompt: the
+    /// turn goes today's way.
+    fn failed(&mut self) {
+        let Some(working) = self.working.take() else {
+            return;
+        };
+        self.end_tool();
+        self.give_up_seat();
+        if working.job.turn.stop.load(Ordering::SeqCst) {
+            not_started(&working.job, &End::Stopped);
+        } else {
+            one_shot(self.config, working.job);
+        }
+    }
+
+    /// Says how the turn ended. The chat is free before `Ended` is heard, since the listener
+    /// may start the next turn at once.
+    fn finish(&mut self, end: &End) {
+        if self.working.is_none() {
             return;
         }
         self.look();
-        let Some(mut working) = self.places.get_mut(chat).and_then(|p| p.working.take()) else {
+        // Codex leaves a command running when its turn is interrupted.
+        if matches!(end, End::Stopped) && self.tool.profile.harness == Harness::Codex {
+            self.end_started();
+        }
+        let Some(mut working) = self.working.take() else {
             return;
         };
         {
@@ -323,16 +344,12 @@ impl Running<'_> {
             .unwrap_or_default();
         working.adapter.finish(end, &errors);
         let events: Vec<_> = working.adapter.events().collect();
-        if let Some(place) = self.places.get_mut(chat) {
-            place.idle_since = Some(Instant::now());
-        }
-        if let Some(seat) = lock(&self.tool.state)
-            .seats
-            .iter_mut()
-            .find(|s| s.chat == chat)
-        {
+        if let Some(seat) = &mut lock(&self.tool.state).seat {
             seat.in_turn = false;
             seat.idle_since = Instant::now();
+        }
+        if self.tool.profile.harness == Harness::Codex {
+            self.shelf.spare_codex();
         }
         for event in events {
             emit(&working.job, event);
@@ -340,88 +357,81 @@ impl Running<'_> {
         working.job.turn.done.set();
     }
 
+    /// Ends what the turn at work started, and no more: not the tool's own servers, nor what
+    /// earlier turns left running.
+    fn end_started(&mut self) {
+        let (Some(working), Some(open)) = (&self.working, &mut self.open) else {
+            return;
+        };
+        let root = i32::try_from(open.child.id()).unwrap_or(i32::MAX);
+        let new: HashSet<i32> = open
+            .tree
+            .look()
+            .into_iter()
+            .filter(|&(pid, group)| {
+                pid != root
+                    && group != root
+                    && !working.before.contains(&pid)
+                    && !self.own.contains(&pid)
+                    && !self.own.contains(&group)
+            })
+            .map(|(pid, _)| pid)
+            .collect();
+        let mut theirs = open.tree.seen();
+        theirs.retain(|p| new.contains(&p.pid));
+        if !theirs.is_empty() {
+            Tree::left_over(&theirs).end(None, self.config.grace);
+        }
+    }
+
     fn take(&mut self, job: Box<Job>) {
         *lock(&job.turn.thread) = Some(thread::current().id());
-        let chat = job.chat.clone();
         let mut adapter = Adapter::new(&job.request);
         adapter.before(&self.codex_home);
-        let place = self.places.entry(chat.clone()).or_default();
-        place.idle_since = None;
-        place.working = Some(Working {
+        self.look();
+        let before = self.known.clone();
+        if let Some(open) = &mut self.open {
+            // What an earlier turn's tool wrote says nothing of this one.
+            open.errors.clear();
+            // It may have left since it was last looked at: then it is given nothing.
+            if !matches!(open.child.try_wait(), Ok(None)) {
+                self.retire();
+                self.give_up_seat();
+                return one_shot(self.config, job);
+            }
+        }
+        let turn = Arc::clone(&job.turn);
+        let request = job.request.clone();
+        self.working = Some(Working {
             adapter,
+            handed: false,
             started: false,
             since: Instant::now(),
             interrupted: None,
             lull: None,
-            told: 0,
             ran: false,
+            before,
             job,
         });
-        let Some(working) = &place.working else {
-            return;
-        };
-        if working.job.turn.stop.load(Ordering::SeqCst) {
-            self.finish(&chat, &End::Stopped);
-            return;
+        if turn.stop.load(Ordering::SeqCst) {
+            return self.finish(&End::Stopped);
         }
         let mut out = Out::default();
-        self.protocol.turn(&chat, &working.job.request, &mut out);
+        self.protocol.turn(&request, &mut out);
         self.apply(out);
     }
 
-    /// Gives up the chat's place, with what only it started.
-    fn leave(&mut self, chat: &str) {
-        {
-            let mut state = lock(&self.tool.state);
-            // A new seat for the same chat may wait in the queue: leave that one be.
-            let again = state
-                .commands
-                .iter()
-                .any(|c| matches!(c, Command::Turn(job) if job.chat == chat));
-            if !again {
-                state.seats.retain(|s| s.chat != chat);
-            }
-        }
-        self.closed(chat);
-    }
-
-    /// As [`Self::leave`], when the runner has already given up the seat.
-    fn closed(&mut self, chat: &str) {
-        // A turn under way in a tool of its own: the tool goes before the turn is said to have
-        // ended, so that nothing it holds runs after.
-        let alone =
-            self.places.len() == 1 && self.places.get(chat).is_some_and(|p| p.working.is_some());
-        if alone {
-            self.retire();
-            if let Some(open) = &mut self.open {
-                open.tree.end(Some(&mut open.child), self.config.grace);
-            }
+    /// Closes the tool; a turn under way ends as stopped, once nothing of it can still run.
+    fn close(&mut self) {
+        self.retire();
+        if self.working.is_some() {
+            self.end_tool();
             self.hear_out();
+            self.finish(&End::Stopped);
         }
-        self.finish(chat, &End::Stopped);
-        let Some(place) = self.places.remove(chat) else {
-            return;
-        };
-        let mut out = Out::default();
-        self.protocol.leave(chat, &mut out);
-        self.apply(out);
-        // With the last chat the whole tool goes; otherwise only what is this one's.
-        if !self.places.is_empty()
-            && !place.started.is_empty()
-            && let Some(open) = &self.open
-        {
-            let theirs: Vec<_> = open
-                .tree
-                .seen()
-                .into_iter()
-                .filter(|p| place.started.contains(&p.pid))
-                .collect();
-            Tree::left_over(&theirs).end(None, self.config.grace);
-        }
-        self.shelf.changed();
     }
 
-    /// Notes what runs under the tool, and whose it is.
+    /// Notes what runs under the tool.
     fn look(&mut self) {
         let Some(open) = &mut self.open else {
             return;
@@ -429,144 +439,114 @@ impl Running<'_> {
         self.looked = Instant::now();
         let root = i32::try_from(open.child.id()).unwrap_or(i32::MAX);
         let alive = open.tree.look();
-        let at_work: Vec<_> = self
-            .places
-            .iter()
-            .filter(|(_, p)| p.working.is_some())
-            .map(|(chat, _)| chat.clone())
-            .collect();
-        let only = (self.places.len() == 1)
-            .then(|| self.places.keys().next().cloned())
-            .flatten()
-            .or_else(|| (at_work.len() == 1).then(|| at_work[0].clone()));
-        let running = self
-            .places
-            .values()
-            .any(|p| p.working.as_ref().is_some_and(|w| w.ran));
-        for &(pid, _) in &alive {
+        let running = self.working.as_ref().is_some_and(|w| w.ran);
+        let pids: HashSet<i32> = alive.iter().map(|&(pid, _)| pid).collect();
+        // An id that is gone may be given to another.
+        self.known.retain(|pid| pids.contains(pid));
+        for &pid in &pids {
             if self.known.insert(pid) && !running {
                 self.own.insert(pid);
             }
         }
+        self.own.retain(|pid| pids.contains(pid));
         // A child of its own group is work it started, unless it is a server of the tool's.
-        let work: HashSet<i32> = alive
-            .iter()
-            .filter(|&&(pid, group)| {
-                pid != root
-                    && group != root
-                    && !self.own.contains(&pid)
-                    && !self.own.contains(&group)
-            })
-            .map(|&(pid, _)| pid)
-            .collect();
-        let claimed: HashSet<i32> = self
-            .places
-            .values()
-            .flat_map(|p| p.started.iter().copied())
-            .collect();
-        if let Some(place) = only.as_ref().and_then(|chat| self.places.get_mut(chat)) {
-            place
-                .started
-                .extend(work.iter().filter(|pid| !claimed.contains(pid)));
-        }
+        let work = alive.iter().any(|&(pid, group)| {
+            pid != root && group != root && !self.own.contains(&pid) && !self.own.contains(&group)
+        });
         let processes = open.tree.seen();
         let changed = {
             let mut state = lock(&self.tool.state);
-            for seat in &mut state.seats {
-                let busy = self.places.get(&seat.chat).is_some_and(|p| {
-                    p.background || p.started.iter().any(|pid| work.contains(pid))
-                });
+            let mut freed = false;
+            if let Some(seat) = &mut state.seat {
+                let busy = self.background || work;
                 if seat.busy && !busy {
                     // Idle is counted from when its work ended.
                     seat.idle_since = Instant::now();
-                    if let Some(place) = self.places.get_mut(&seat.chat) {
-                        place.idle_since = place.idle_since.map(|_| Instant::now());
-                    }
+                    freed = !seat.in_turn;
                 }
                 seat.busy = busy;
             }
             let changed = state.processes != processes;
             state.processes.clone_from(&processes);
-            changed
+            (changed, freed)
         };
-        for working in self.places.values_mut().filter_map(|p| p.working.as_mut()) {
-            if processes.len() > working.told {
-                working.told = processes.len();
-                emit(
-                    &working.job,
-                    RunEvent::Processes {
-                        processes: processes.clone(),
-                    },
-                );
-            }
+        if let Some(working) = &self.working
+            && processes.iter().any(|p| !self.told.contains(p))
+        {
+            self.told.clone_from(&processes);
+            emit(&working.job, RunEvent::Processes { processes });
         }
-        if changed {
+        if changed.1 && self.tool.profile.harness == Harness::Codex {
+            self.shelf.spare_codex();
+        }
+        if changed.0 {
             self.shelf.changed();
         }
     }
 
-    /// Stops, messages, answers and time limits of each turn; idle places.
-    fn tend(&mut self, idle: Duration) {
-        let chats: Vec<_> = self.places.keys().cloned().collect();
-        for chat in chats {
-            let Some(place) = self.places.get_mut(&chat) else {
-                continue;
-            };
-            let Some(working) = &mut place.working else {
-                let expired = place.idle_since.is_some_and(|at| at.elapsed() >= idle);
-                let busy = lock(&self.tool.state)
-                    .seats
-                    .iter()
-                    .any(|s| s.chat == chat && s.busy);
-                if expired && !busy {
-                    self.leave(&chat);
+    /// Stops, messages, answers and time limits of the turn; idleness.
+    fn tend(&mut self) {
+        let grace = self.config.grace;
+        let Some(working) = &mut self.working else {
+            return self.expire();
+        };
+        let mut out = Out::default();
+        if working.job.turn.stop.load(Ordering::SeqCst) {
+            if !working.started {
+                // Nothing can be interrupted yet, so the process goes.
+                self.cut = Some(End::Stopped);
+            } else if let Some(at) = working.interrupted {
+                // It does not stop when asked.
+                if at.elapsed() >= grace {
+                    self.cut = Some(End::Stopped);
                 }
-                continue;
-            };
-            let grace = self.config.grace;
-            let mut out = Out::default();
-            if working.job.turn.stop.load(Ordering::SeqCst) {
-                if !working.started {
-                    self.leave(&chat);
-                } else if let Some(at) = working.interrupted {
-                    // It does not stop when asked: its place goes, and with the last, the tool.
-                    if at.elapsed() >= grace {
-                        self.retire();
-                        if self.places.len() == 1 {
-                            self.cut = Some((chat.clone(), End::Stopped));
-                        } else {
-                            self.leave(&chat);
-                        }
-                    }
-                } else {
-                    working.interrupted = Some(Instant::now());
-                    self.protocol.interrupt(&chat, &mut out);
-                }
-            } else if !working.started && working.since.elapsed() >= patience(self.config) {
-                self.failed(&chat);
-            } else if working.lull.is_some_and(|at| at.elapsed() >= grace * 3) {
-                // The message was never taken up, so it is not waited for.
-                // The message was never taken up, so it is not waited for.
-                self.cut = Some((chat.clone(), End::Exited(Some(0))));
             } else {
-                let (says, answers) = {
-                    let mut inbox = lock(&working.job.turn.inbox);
-                    let says = if working.started && self.protocol.says() {
-                        std::mem::take(&mut inbox.says)
-                    } else {
-                        std::collections::VecDeque::new()
-                    };
-                    (says, std::mem::take(&mut inbox.answers))
-                };
-                for (text, id) in says {
-                    self.protocol.say(&chat, &text, &id, &mut out);
-                }
-                for (question, answers) in answers {
-                    self.protocol.answer(&chat, &question, &answers, &mut out);
-                    emit(&working.job, RunEvent::AskEnded { id: question });
-                }
+                working.interrupted = Some(Instant::now());
+                self.protocol.withdraw(&mut out);
+                self.protocol.interrupt(&mut out);
             }
-            self.apply(out);
+        } else if !working.handed && working.since.elapsed() >= patience(self.config) {
+            return self.failed();
+        } else {
+            if working.lull.is_some_and(|at| at.elapsed() >= grace * 3) {
+                // Once: if the tool has it after all, its own sign is waited for.
+                working.lull = None;
+                self.protocol.withdraw(&mut out);
+            }
+            let (says, answers) = {
+                let mut inbox = lock(&working.job.turn.inbox);
+                let says = if working.started && self.protocol.says() {
+                    std::mem::take(&mut inbox.says)
+                } else {
+                    VecDeque::new()
+                };
+                (says, std::mem::take(&mut inbox.answers))
+            };
+            for (text, id) in says {
+                self.protocol.say(&text, &id, &mut out);
+            }
+            for (question, answers) in answers {
+                self.protocol.answer(&question, &answers, &mut out);
+                emit(&working.job, RunEvent::AskEnded { id: question });
+            }
+        }
+        self.apply(out);
+    }
+
+    /// Gives the tool up when it has had nothing to do for long enough.
+    fn expire(&mut self) {
+        let mut state = lock(&self.tool.state);
+        let expired = state.commands.is_empty()
+            && state
+                .seat
+                .as_ref()
+                .is_some_and(|s| !s.busy && s.idle_since.elapsed() >= self.config.idle);
+        if expired {
+            state.seat = None;
+            state.retired = true;
+            drop(state);
+            self.spent = true;
+            self.shelf.changed();
         }
     }
 
@@ -593,17 +573,6 @@ impl Running<'_> {
         }
     }
 
-    /// Ends the tool, hears what it had still said (a `Took` among it), then ends the turns.
-    fn cut_off(&mut self, chat: &str, end: &End) {
-        self.retire();
-        if let Some(open) = &mut self.open {
-            open.tree.end(Some(&mut open.child), self.config.grace);
-        }
-        self.hear_out();
-        self.finish(chat, end);
-        self.gone(&End::Exited(None));
-    }
-
     fn hear_out(&mut self) {
         let until = Instant::now() + DRAIN;
         while Instant::now() < until {
@@ -616,32 +585,32 @@ impl Running<'_> {
         }
     }
 
+    /// Ends the tool, hears what it had still said (a `Took` among it), then ends the turn.
+    fn cut_off(&mut self, end: &End) {
+        self.end_tool();
+        self.hear_out();
+        self.finish(end);
+    }
+
     /// The tool left by itself, or closed its output and would not leave.
     fn gone(&mut self, end: &End) {
         // What it said last.
         self.hear_out();
-        lock(&self.tool.state).retired = true;
-        let chats: Vec<_> = self.places.keys().cloned().collect();
-        for chat in chats {
-            let working = self.places.get(&chat).and_then(|p| p.working.as_ref());
-            match working {
-                Some(w) if !w.started && !w.job.turn.stop.load(Ordering::SeqCst) => {
-                    self.failed(&chat);
-                }
-                Some(_) => self.finish(&chat, end),
-                None => {}
-            }
+        self.retire();
+        match &self.working {
+            Some(w) if !w.handed && !w.job.turn.stop.load(Ordering::SeqCst) => self.failed(),
+            Some(_) => self.finish(end),
+            None => {}
         }
     }
 
     fn follow(&mut self) {
-        let idle = self.config.idle;
         loop {
             let commands: Vec<_> = lock(&self.tool.state).commands.drain(..).collect();
             for command in commands {
                 match command {
                     Command::Turn(job) => self.take(job),
-                    Command::Close(chat) => self.closed(&chat),
+                    Command::Close => self.close(),
                 }
             }
             let Some(open) = &mut self.open else { return };
@@ -650,9 +619,9 @@ impl Running<'_> {
                 Err(RecvTimeoutError::Disconnected) => thread::sleep(TICK),
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            self.tend(idle);
-            if let Some((chat, end)) = self.cut.take() {
-                return self.cut_off(&chat, &end);
+            self.tend();
+            if let Some(end) = self.cut.take() {
+                return self.cut_off(&end);
             }
             let Some(open) = &mut self.open else { return };
             match open.child.try_wait() {
@@ -666,14 +635,16 @@ impl Running<'_> {
             {
                 return self.gone(&End::Hung);
             }
-            let working = self.places.values().any(|p| p.working.is_some());
-            let every = if working { LOOK } else { LOOK * 4 };
+            let every = if self.working.is_some() {
+                LOOK
+            } else {
+                LOOK * 4
+            };
             if self.looked.elapsed() >= every {
                 self.look();
             }
-            // Under the registry's lock no turn can arrive unseen.
-            let empty = self.places.is_empty() || (self.spent && !working);
-            if empty {
+            if self.spent && self.working.is_none() {
+                // Under the registry's lock no turn can arrive unseen.
                 let _registry = lock(&self.shelf.registry);
                 let mut state = lock(&self.tool.state);
                 if state.commands.is_empty() {
@@ -698,8 +669,10 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         config,
         tool,
         protocol,
-        places: HashMap::new(),
+        working: None,
         open: None,
+        background: false,
+        told: Vec::new(),
         own: HashSet::new(),
         known: HashSet::new(),
         codex_home: std::path::PathBuf::new(),

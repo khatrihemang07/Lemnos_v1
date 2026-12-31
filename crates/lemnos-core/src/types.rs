@@ -259,13 +259,13 @@ pub enum KeepActivity {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Type)]
 pub struct StorageInfo {
     /// Chats, their steps and changed files.
-    #[specta(type = f64)]
+    #[specta(type = specta_typescript::Number)]
     pub chats: u64,
     /// The history of changes and of AI requests.
-    #[specta(type = f64)]
+    #[specta(type = specta_typescript::Number)]
     pub activity: u64,
     /// Settings, keys and paired devices.
-    #[specta(type = f64)]
+    #[specta(type = specta_typescript::Number)]
     pub settings: u64,
 }
 

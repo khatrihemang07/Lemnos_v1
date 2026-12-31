@@ -236,6 +236,11 @@ describe('app and device events', () => {
     state: 'done' as const,
     count: 1,
     device: 'MacBook',
+    kind: 'engine',
+    item: null,
+    here: true,
+    undo: null,
+    undoneAt: null,
   });
   it('leaves out what only repeats a chat act', () => {
     const events = eventsOf([

@@ -23,21 +23,7 @@ const CHECKING = 'The connection dropped. Checking with your Mac.';
 /** Settings a companion changes by itself, without the Mac. */
 const OWN_LOOK = new Set(['theme', 'textSize']);
 
-const DEFAULTS: CoreSettings = {
-  ...(DEFAULT_SETTINGS as unknown as CoreSettings),
-  openFirst: 'home',
-  askBeforeStop: true,
-  soundWhenDone: false,
-  reduceMotion: false,
-  navigation: 'dock',
-  notifyDone: true,
-  notifyNeeds: true,
-  notifyFailed: true,
-  quietHours: false,
-  quietFrom: '22:00',
-  quietTo: '07:00',
-  keepActivity: 'forever',
-};
+const DEFAULTS: CoreSettings = DEFAULT_SETTINGS;
 
 const UNKNOWN: DeviceInfo = {
   platform: 'web',

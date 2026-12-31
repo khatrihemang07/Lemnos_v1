@@ -1,7 +1,9 @@
 // The engine's side of Settings with invented data, for tests and the dev page.
+import { DEFAULT_SETTINGS } from '../../lib/client/defaults';
 import type { AiConnection, CoreSettings, DevicesView, Engine, EngineApi } from './engine';
 
 export const SETTINGS: CoreSettings = {
+  ...DEFAULT_SETTINGS,
   theme: 'dark',
   textSize: 'standard',
   openAtLogin: true,
@@ -73,7 +75,7 @@ export function fakeEngine(state: { fail?: boolean; long?: boolean } = {}) {
   };
   let removed: AiConnection[] = [];
   let next = 0;
-  const view = () => ({ tools: true, connections: structuredClone(connections) });
+  const view = () => ({ tools: true, connections: structuredClone(connections), modules: [] });
   const dev = () => structuredClone(devices);
   const run: { [M in keyof EngineApi]: (p: EngineApi[M]['params']) => EngineApi[M]['result'] } = {
     activity_page: ({ before, words }) => {
@@ -83,7 +85,21 @@ export function fakeEngine(state: { fail?: boolean; long?: boolean } = {}) {
         title: string,
         detail: string,
         at: string,
-      ) => ({ id, module, title, detail, at, device: 'MacBook', state: 'done' as const, count: 1 });
+      ) => ({
+        id,
+        module,
+        title,
+        detail,
+        at,
+        device: 'MacBook',
+        state: 'done' as const,
+        count: 1,
+        kind: 'engine',
+        item: null,
+        here: true,
+        undo: null,
+        undoneAt: null,
+      });
       const all = [
         entry(5, null, 'Pixel paired', 'home Wi-Fi', '2026-12-31T00:16'),
         entry(4, 'chat', 'Message sent', 'Sort the seed list', '2026-12-31T00:14'),
@@ -97,12 +113,19 @@ export function fakeEngine(state: { fail?: boolean; long?: boolean } = {}) {
           (e) => (!before || e.id < before) && `${e.title} ${e.detail}`.toLowerCase().includes(w),
         ),
         next: null,
+        modules: [],
+        devices: [],
       };
     },
     engine_info: () => ({
       version: '0.1.0',
       deviceName: 'MacBook',
       dataFolder: '~/Library/Application Support/Lemnos',
+      sandbox: true,
+      platform: 'macos' as const,
+      status: { state: 'ready' as const },
+      notice: null,
+      contract: '',
     }),
     settings_get: () => ({ ...settings }),
     settings_set: ({ patch }) => {
@@ -123,6 +146,7 @@ export function fakeEngine(state: { fail?: boolean; long?: boolean } = {}) {
           hasKey: !!draft.key,
           status: { state: 'untested' },
           isDefault: false,
+          models: [],
         });
       }
       return view();

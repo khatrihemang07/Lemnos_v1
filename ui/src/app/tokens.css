@@ -403,3 +403,7 @@ textarea,
 #root {
   height: 100%;
 }
+
+:root[data-text-size="extra_large"] {
+  --read: 20px;
+}

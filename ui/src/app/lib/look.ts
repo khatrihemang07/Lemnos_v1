@@ -8,7 +8,8 @@ const SIZE = 'lemnos.textSize';
 const MOTION = 'lemnos.reduceMotion';
 
 const dark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
-const size = (s: unknown): TextSize => (s === 'small' || s === 'large' ? s : 'standard');
+const size = (s: unknown): TextSize =>
+  s === 'small' || s === 'large' || s === 'extra_large' ? s : 'standard';
 
 function paint(theme: 'light' | 'dark', text: TextSize, still: boolean) {
   const root = document.documentElement;

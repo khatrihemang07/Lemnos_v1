@@ -1,172 +1,42 @@
-// The types of docs/chat-contract.md, written by hand until Rust generates them, and the
-// `Client` that every screen is given. Screens never reach the engine any other way.
+// The chat module's types, generated from Rust (`make bindings`), and the `Client` that every
+// screen is given. Screens never reach the engine any other way.
+import type * as Rust from '../../modules/chat/types';
 
-export type Harness = 'claude' | 'codex' | 'commandCode' | 'address';
-export type StepKind = 'think' | 'read' | 'change' | 'run' | 'web' | 'helper' | 'plan' | 'other';
-export type StepState = 'working' | 'done' | 'failed' | 'blocked';
-export type FileChange = { path: string; added?: number; removed?: number; diff?: string };
-export type Link = { title: string; url: string };
-export type Usage = {
-  input: number;
-  cacheRead: number;
-  cacheWrite: number;
-  output: number;
-  usd?: number;
-  estimated: boolean;
-};
-export type StepReport = {
-  key: string;
-  parent?: string;
-  kind: StepKind;
-  label: string;
-  state: StepState;
-  command?: string;
-  output?: string;
-  exitCode?: number;
-  files?: FileChange[];
-  links?: Link[];
-  thinking?: string;
-  reason?: string;
-};
+/** Rust leaves out what it has not got, so nothing read is ever `null`. */
+type Read<T> = T extends object ? { [K in keyof T]: Read<Exclude<T[K], null>> } : T;
 
-export type ChatState =
-  | 'idle'
-  | 'queued'
-  | 'working'
-  | 'limited'
-  | 'waiting'
-  | 'failed'
-  | 'stopped'
-  | 'interrupted';
-export type ChatRow = {
-  id: string;
-  title: string;
-  state: ChatState;
-  unread: boolean;
-  pinned: boolean;
-  archived: boolean;
-  profile: string;
-  harness: Harness;
-  model?: string;
-  folder: string;
-  latest: string;
-  at: number;
-  began?: number;
-  step?: string;
-  queuePlace?: number;
-  resetsAt?: number;
-  reason?: string;
-};
-export type Message = {
-  id: string;
-  rev: number;
-  from: 'user' | 'ai';
-  text: string;
-  at: number;
-  run?: string;
-  harness?: Harness;
-  state: 'sent' | 'writing' | 'done';
-};
-export type Step = StepReport & {
-  id: string;
-  run: string;
-  rev: number;
-  began: number;
-  ended?: number;
-  trimmed: boolean;
-};
-export type RunRow = {
-  id: string;
-  chat: string;
-  title: string;
-  ask: string;
-  profile: string;
-  harness: Harness;
-  model?: string;
-  outcome: 'working' | 'done' | 'failed' | 'stopped' | 'limited' | 'interrupted';
-  reason?: string;
-  began: number;
-  ended?: number;
-  usage?: Usage;
-  blocked: number;
-  files: string[];
-  steps: number;
-};
-export type ChatView = {
-  chat: ChatRow;
-  rev: number;
-  messages: Message[];
-  runs: RunRow[];
-  steps: Step[];
-};
-export type RunView = { run: RunRow; answer: string; rev: number; steps: Step[] };
-export type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble';
-export type Analysis = {
-  usd?: number;
-  previousUsd?: number;
-  estimated: boolean;
-  unpriced: number;
-  days: { day: string; byHarness: Partial<Record<Harness, number>>; runs: number }[];
-  harnesses: {
-    harness: Harness;
-    runs: number;
-    finished: number;
-    medianMs?: number;
-    usdPerRun?: number;
-  }[];
-  failures: {
-    reason: string;
-    runs: number;
-    last: string;
-    byHarness: Partial<Record<Harness, number>>;
-  }[];
-  longest: RunRow[];
-};
+export type Harness = Rust.Harness;
+export type StepKind = Rust.StepKind;
+export type StepState = Rust.StepState;
+export type ChatState = Rust.ChatState;
+export type ActivityFilter = Rust.ActivityFilter;
+export type FileChange = Read<Rust.FileChange>;
+export type Link = Read<Rust.Link>;
+export type Usage = Read<Rust.Usage>;
+export type StepReport = Read<Rust.StepReport>;
+export type ChatRow = Read<Rust.ChatRow>;
+export type Message = Read<Rust.Message>;
+export type Step = Read<Rust.Step>;
+export type RunRow = Read<Rust.RunRow>;
+export type ChatView = Read<Rust.ChatView>;
+export type RunView = Read<Rust.RunView>;
+export type Analysis = Read<Rust.Analysis>;
+export type Profile = Read<Rust.Profile>;
 
 /** `module_query('chat', name, input)` */
 export type Queries = {
-  list: { input: { archived?: boolean }; answer: ChatRow[] };
-  chat: { input: { id: string; after?: number }; answer: ChatView };
-  activity: {
-    input: { filter?: ActivityFilter; search?: string; before?: number };
-    answer: { runs: RunRow[]; counts: Record<ActivityFilter, number>; more: boolean };
+  [N in keyof Rust.ChatQueries]: {
+    input: Read<Rust.ChatQueries[N]['input']>;
+    answer: Read<Rust.ChatQueries[N]['result']>;
   };
-  run: { input: { id: string; after?: number }; answer: RunView };
-  analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; answer: Analysis };
-  folders: { input: Record<string, never>; answer: string[] };
-  profiles: { input: Record<string, never>; answer: Profile[] };
 };
 
-type OneChat = { chat: string };
-type Nothing = Record<string, never>;
-/** `module_act('chat', name, input)` */
+/** `module_act('chat', name, input)`; `send` answers with the chat's id, `export` with the file. */
 export type Acts = {
-  send: {
-    input: { chat?: string; text: string; profile?: string; model?: string; folder?: string };
-    answer: string;
+  [N in keyof Rust.ChatActs]: {
+    input: Rust.ChatActs[N]['input'];
+    answer: N extends 'send' | 'export' ? string : undefined;
   };
-  stop: { input: OneChat; answer: undefined };
-  stopAll: { input: Nothing; answer: undefined };
-  carryOn: { input: OneChat; answer: undefined };
-  giveTo: { input: { chat: string; profile: string; model?: string }; answer: undefined };
-  wait: { input: OneChat; answer: undefined };
-  cancelWait: { input: OneChat; answer: undefined };
-  rename: { input: { chat: string; title: string }; answer: undefined };
-  pin: { input: { chat: string; on: boolean }; answer: undefined };
-  archive: { input: { chat: string; on: boolean }; answer: undefined };
-  read: { input: { chat: string; on: boolean }; answer: undefined };
-  delete: { input: OneChat; answer: undefined };
-  deleteAll: { input: Nothing; answer: undefined };
-  export: { input: Nothing; answer: unknown };
-};
-
-/** A connection the `@` picker offers. `ChatRow.profile` is its `id`. */
-export type Profile = {
-  id: string;
-  name: string;
-  harness: Harness;
-  models: string[];
-  isDefault: boolean;
 };
 
 export type Device = {

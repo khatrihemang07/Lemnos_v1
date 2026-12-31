@@ -200,7 +200,10 @@ mod tests {
         let query = |name| json!({"module": "mail", "name": name, "input": {}});
         assert!(!kept("module_query", &query("file_part")));
         assert!(kept("module_query", &query("conversation")));
-        for part in [json!({"id": "c", "after": 4}), json!({"id": "c", "before": "s"})] {
+        for part in [
+            json!({"id": "c", "after": 4}),
+            json!({"id": "c", "before": "s"}),
+        ] {
             let params = json!({"module": "chat", "name": "chat", "input": part});
             assert!(!kept("module_query", &params));
         }

@@ -55,6 +55,24 @@ impl KeyChange<'_> {
     }
 }
 
+/// Claude has no command that lists its models; these names of its own stay current.
+const CLAUDE_MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
+
+/// What a connection offers: the list learned, else a short known one.
+pub(super) fn models(target: &AiTarget, learned: Vec<String>) -> Vec<String> {
+    if !learned.is_empty() {
+        return learned;
+    }
+    match target {
+        AiTarget::Tool {
+            tool: AiTool::Claude,
+            ..
+        } => CLAUDE_MODELS.map(String::from).into(),
+        AiTarget::Endpoint { model, .. } if !model.is_empty() => vec![model.clone()],
+        _ => Vec::new(),
+    }
+}
+
 fn address(target: &AiTarget) -> Option<&str> {
     match target {
         AiTarget::Endpoint { address, .. } => Some(address),
@@ -82,6 +100,8 @@ impl Engine {
                     status: runs.status(&c.id),
                     is_default: default == Some(c.id.as_str()),
                     light_model: c.light_model.clone(),
+                    account: None,
+                    models: Vec::new(),
                 })
                 .collect();
             let modules = self
@@ -96,6 +116,12 @@ impl Engine {
         };
         for c in &mut connections {
             c.has_key = address(&c.target).is_some() && self.ai.runner.has_key(&c.id);
+            let (about, ask) = self.ai.runs().about(&c.id);
+            if let Some(generation) = ask {
+                self.ai.learn(c.id.clone(), c.target.clone(), generation);
+            }
+            c.models = models(&c.target, about.models);
+            c.account = about.account;
         }
         AiView {
             tools: self.ai.runner.tools(),
@@ -357,6 +383,8 @@ impl Engine {
     /// When there is no such connection or the test cannot be started.
     pub fn ai_connection_test(&self, id: &str) -> Result<AiView, AppError> {
         self.require_engine()?;
+        // A test is also when what it offers is asked again.
+        self.ai.runs().forget_about(id);
         if self.start_test(id)? {
             self.changed(Touched::Everything);
         }

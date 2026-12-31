@@ -12,7 +12,7 @@ use std::{fs, thread};
 
 use super::record::{Asked, Ended, Record};
 use super::runner::{AiAccess, AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
-use super::types::{AiStatus, AiTarget};
+use super::types::{AiAbout, AiStatus, AiTarget};
 use crate::settings::Store;
 use crate::slot::Listener;
 use crate::{AppError, ErrorCode, Touched};
@@ -53,6 +53,8 @@ pub(crate) struct Runs {
     /// The modules that are running now.
     sessions: HashMap<&'static str, u64>,
     status: HashMap<String, Status>,
+    /// What was learned of each connection, or is being: with the generation it was asked at.
+    about: HashMap<String, (u64, AiAbout)>,
     /// Connections whose address and key are changing.
     held: HashSet<String>,
     pub(crate) closed: bool,
@@ -120,6 +122,41 @@ impl Runs {
 
     /// Refuses while a connection's address and key are changing, so that neither address is ever
     /// asked with the other's key.
+    /// What is known of a connection, and, the first time, the generation to ask it at.
+    pub(crate) fn about(&mut self, connection: &str) -> (AiAbout, Option<u64>) {
+        if let Some((_, about)) = self.about.get(connection) {
+            return (about.clone(), None);
+        }
+        let generation = self.number();
+        self.about
+            .insert(connection.into(), (generation, AiAbout::default()));
+        (AiAbout::default(), Some(generation))
+    }
+
+    /// What is known of a connection, asking nothing.
+    pub(crate) fn peek_about(&mut self, connection: &str) -> Vec<String> {
+        self.about
+            .get(connection)
+            .map(|(_, about)| about.models.clone())
+            .unwrap_or_default()
+    }
+
+    /// Asked again next time.
+    pub(crate) fn forget_about(&mut self, connection: &str) {
+        self.about.remove(connection);
+    }
+
+    /// Keeps what was learned, unless the connection changed since. Whether there is news.
+    pub(crate) fn learned(&mut self, connection: &str, generation: u64, about: AiAbout) -> bool {
+        match self.about.get_mut(connection) {
+            Some(known) if known.0 == generation && known.1 != about => {
+                known.1 = about;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn settled(&self, connection: &str) -> Result<(), AppError> {
         if self.held.contains(connection) {
             return Err(AppError::validation(
@@ -162,6 +199,19 @@ fn stopped() -> AppError {
 }
 
 impl Hub {
+    /// Asks, on a thread of its own, who a connection is signed in as and what it offers.
+    pub(crate) fn learn(self: &Arc<Self>, connection: String, target: AiTarget, generation: u64) {
+        let hub = self.clone();
+        // Without a thread it stays unknown until the connection changes.
+        let _ = thread::Builder::new().spawn(move || {
+            let about = hub.runner.about(&connection, &target);
+            let news = hub.runs().learned(&connection, generation, about);
+            if news && let Some(listener) = hub.listener.get() {
+                listener(Touched::Everything);
+            }
+        });
+    }
+
     pub(crate) fn new(
         runner: Arc<dyn AiRunner>,
         store: Arc<Mutex<Store>>,
@@ -424,6 +474,7 @@ impl Hub {
     /// The connection is gone or edited: how it did no longer counts, nor does a test of it.
     pub(crate) fn forget(&self, connection: &str) {
         let mut runs = self.runs();
+        runs.forget_about(connection);
         runs.status.remove(connection);
         runs.stop_where(|l| l.module.is_none() && l.connection == connection);
     }

@@ -32,7 +32,7 @@ use crate::{
     ActivityPage, AiRunner, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
     Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note,
     Now, Platform, Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue,
-    SettingValues, Touched,
+    SettingValues, StorageInfo, Touched,
 };
 
 const FRESH_LIMIT: usize = 3;
@@ -214,6 +214,36 @@ impl Engine {
         });
     }
 
+    /// Turns a module on unless its setting already says on or off, without recording it: for
+    /// what a build always offers. Before [`Self::start_modules`].
+    pub fn enable_unless_chosen(&self, id: &str) -> Result<(), AppError> {
+        let slot = self.slot(id)?;
+        let chosen = lock(&self.store)
+            .table(id)
+            .is_some_and(|t| t.contains_key("enabled"));
+        if chosen || self.launch.begun() {
+            return Ok(());
+        }
+        self.save_enabled(slot, true)
+    }
+
+    /// What is kept on this disk.
+    pub fn storage_info(&self) -> Result<StorageInfo, AppError> {
+        self.require_engine()?;
+        let at = |name: &str| bytes(&self.data_dir.join(name));
+        let database = |name: &str| {
+            ["", "-wal", "-shm"]
+                .iter()
+                .map(|suffix| at(&format!("{name}{suffix}")))
+                .sum::<u64>()
+        };
+        Ok(StorageInfo {
+            chats: at("modules"),
+            activity: database("activity.db") + database("ai.db"),
+            settings: at("settings.toml") + at("ai") + at("link"),
+        })
+    }
+
     /// Sets the one callback that tells the host to refresh. The engine holds none of its locks
     /// while calling it, so it may call back.
     pub fn on_change(&self, listener: impl Fn(Touched) + Send + Sync + 'static) {
@@ -311,6 +341,7 @@ impl Engine {
         let (rewords, rewritten) = (self.log.clone(), slot.signal.clone());
         let (id, defs) = (slot.manifest.id, slot.manifest.settings.clone());
         let signal = slot.signal.clone();
+        let core = self.store.clone();
         let ai = Ai {
             hub: self.ai.clone(),
             module: id,
@@ -324,6 +355,7 @@ impl Engine {
             data_dir: dir,
             ai,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
+            core: Arc::new(move || lock(&core).core()),
             changed: Arc::new(move || signal.raise()),
             record: Arc::new(move |note, undo, asker| {
                 let (device_id, name) =
@@ -571,6 +603,19 @@ impl Engine {
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
+}
+
+/// The size of a file, or of all the files under a folder. Links are not followed.
+fn bytes(path: &Path) -> u64 {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !metadata.is_dir() {
+        return metadata.len();
+    }
+    fs::read_dir(path).map_or(0, |entries| {
+        entries.flatten().map(|e| bytes(&e.path())).sum()
+    })
 }
 
 /// The engine's local date and time, as Activity and the AI record keep it.

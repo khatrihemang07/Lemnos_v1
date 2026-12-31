@@ -107,6 +107,8 @@ const TOTALS: &str = "UPDATE run SET
         FROM step s, json_each(s.report, '$.files') f WHERE s.run = run.id LIMIT 200))";
 
 fn add_columns(db: &Connection) -> rusqlite::Result<()> {
+    // All of them and what fills them, or none.
+    let transaction = db.unchecked_transaction()?;
     for (table, column, kind) in ADDED {
         let there: bool = db.query_row(
             "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
@@ -115,13 +117,16 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
         )?;
         if !there {
             db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
-            // The last of the three, so that all are there to be filled.
-            if *column == "files" {
-                db.execute_batch(TOTALS)?;
+            match *column {
+                // What ran before this was noted is taken to have reached the tool.
+                "started" => db.execute_batch("UPDATE run SET started = 1")?,
+                // The last of the three totals, so that all are there to be filled.
+                "files" => db.execute_batch(TOTALS)?,
+                _ => {}
             }
         }
     }
-    Ok(())
+    transaction.commit()
 }
 
 /// Every column that is used.

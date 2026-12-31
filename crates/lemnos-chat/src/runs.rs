@@ -608,7 +608,10 @@ impl Core {
                     )?;
                     (row.harness, row.model) = (harness, None);
                 }
-                if row.session_for.as_deref() != Some(session_of(profile).as_str()) {
+                // A session from before this was noted is tried: a harness that does not
+                // have it says so.
+                let began_it = row.session_for.as_deref();
+                if began_it.is_some_and(|by| by != session_of(profile)) {
                     db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
                 }
             }

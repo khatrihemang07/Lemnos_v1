@@ -1,0 +1,134 @@
+<!-- Chat on the Mac and in a browser: list, conversation, and What it did beside them when wide. -->
+<script lang="ts">
+  import { findLast } from '../lib/last';
+  import { busy } from '../lib/actions';
+  import Icon from '../frame/Icon.svelte';
+  import { useShell } from '../lib/shell.svelte';
+  import { clock, COLOR, duration, HARNESS, headerState, status } from '../lib/words';
+  import Did from './Did.svelte';
+  import Side from './Side.svelte';
+  import Talk from './Talk.svelte';
+  import { grow } from './grow';
+  import { EXAMPLES } from './examples';
+
+  const shell = useShell();
+  const key = $derived(shell.openId ?? 'new');
+  const chat = $derived(shell.chat);
+  const view = $derived(shell.openId ? shell.store.views[shell.openId] : undefined);
+  const who = $derived(shell.who('chat'));
+  const text = $derived(shell.store.drafts[key] ?? '');
+  const running = $derived(!!chat && busy(chat));
+  let end = $state(true);
+  let talk = $state<Talk>();
+  let box = $state<HTMLTextAreaElement>();
+
+  const didRun = $derived(view?.runs.find((r) => r.id === shell.did) ?? findLast(view?.runs, (r) => r.steps > 0 || r.outcome === 'working') ?? view?.runs.at(-1));
+  const didSteps = $derived(view?.steps.filter((s) => s.run === didRun?.id) ?? []);
+  const column = $derived(shell.wide && !!chat && !shell.nodid);
+  $effect(() => {
+    void text;
+    if (box) grow(box);
+  });
+
+  async function send() {
+    const at = key;
+    const said = text;
+    if (!said.trim()) return;
+    if (await shell.send('chat', said)) {
+      shell.store.draft(at, '');
+      talk?.latest();
+    }
+    box?.focus();
+  }
+  function typed(e: Event) {
+    const area = e.currentTarget as HTMLTextAreaElement;
+    const at = /(^|\s)@$/.test(area.value);
+    if (at) area.value = area.value.slice(0, -1);
+    const value = area.value;
+    shell.store.draft(key, value);
+    if (at) shell.pickProfile('chat', box!.closest('.box')!);
+  }
+  function enter(e: KeyboardEvent) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !shell.picker) {
+      e.preventDefault();
+      void send();
+    }
+  }
+</script>
+
+<div class="chat" class:nolist={shell.nolist}>
+  <Side />
+  <section class="conv" aria-label="Conversation">
+    <header class="chead">
+      <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
+      <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{HARNESS[chat.harness]} · {headerState(chat)}{/if}</span>
+      {#if chat && shell.wide && shell.nodid}<button class="btn" onclick={() => shell.toggleDid()}>What it did</button>{/if}
+    </header>
+    <Talk bind:this={talk} id={shell.openId} {column} beside={column ? didRun?.id : undefined} bind:end>
+      {#snippet newchat()}
+        <div class="newchat">
+          <h2>What should we do?</h2>
+          <p class="sub">Write below, or start from one of these.</p>
+          {#each EXAMPLES as e (e)}
+            <button class="btn" onclick={() => { shell.store.draft('new', e); box?.focus(); }}>{e}</button>
+          {/each}
+          <button class="btn folder" data-folder aria-haspopup="menu" onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); shell.show(shell.folderItems(), r.left, r.bottom + 4); }}>
+            <span class="sub">Folder</span> {shell.folder} <Icon name="down" />
+          </button>
+        </div>
+      {/snippet}
+    </Talk>
+    <div class="foot">
+      {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
+      <div class="box">
+        {#if shell.away}
+          <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</span></div>
+        {:else if chat && chat.state === 'working'}
+          <div class="status"><span>{HARNESS[chat.harness]} is working, {duration(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+        {:else if chat && chat.state === 'queued'}
+          <div class="status"><span>{status(chat).text}{#if chat.queuePlace}, number {chat.queuePlace} in line{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+        {:else if chat && chat.state === 'waiting'}
+          <div class="status"><span>{status(chat).text}</span><button class="btn" onclick={() => shell.wait(chat.id)}>Cancel the wait <span class="k">⌥W</span></button></div>
+        {/if}
+        <textarea bind:this={box} rows="1" placeholder="Message" aria-label="Message" value={text} readonly={shell.away} oninput={typed} onkeydown={enter}></textarea>
+        <div class="bar">
+          <button class="btn quiet" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
+            <span class="who"><span>{who.name}</span><small>{who.model}</small></span><Icon name="down" />
+          </button>
+          <button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+  {#if column}
+    <aside class="did" aria-label="What it did">
+      <header><h2>What it did</h2><button class="btn quiet" aria-label="Close What it did" title="Close" onclick={() => shell.toggleDid()}><Icon name="close" /></button></header>
+      <Did run={didRun} steps={didSteps} />
+    </aside>
+  {/if}
+</div>
+
+<style>
+  .chat { position: absolute; inset: 0; display: flex; gap: var(--gap); left: calc((100% - var(--frame)) / 2); right: calc((100% - var(--frame)) / 2); }
+  .conv { flex: 1; display: flex; flex-direction: column; position: relative; min-height: 0; }
+  .chead { display: flex; align-items: center; gap: 16px; height: var(--line-h); margin: var(--top) 0 24px; flex: none; }
+  .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
+  :global(.lm.mac) .chead .btn { height: 36px; }
+  .foot { padding-bottom: var(--bottom); position: relative; }
+  .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
+  .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }
+  .box:focus-within { box-shadow: 0 0 0 1px var(--lamp); }
+  textarea { display: block; width: 100%; resize: none; padding: 14px 16px 4px; font-size: 16px; line-height: 24px; color: var(--l1); max-height: 168px; outline: 0; }
+  textarea::placeholder { color: var(--l4); }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px; }
+  .who { display: flex; gap: 8px; align-items: baseline; overflow: hidden; }
+  .status { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--edge); font-size: 14px; color: var(--l2); }
+  .newchat { display: grid; gap: 16px; }
+  .newchat h2 + .sub { margin-top: -4px; }
+  :global(.lm.mac) .newchat .btn { height: auto; min-height: 48px; margin: 0 0 0 -12px; justify-content: flex-start; padding: 8px 12px; white-space: normal; text-align: left; font-size: 16px; justify-self: stretch; }
+  :global(.lm.mac) .newchat .folder { justify-self: start; min-height: 32px; font-size: 14px; }
+  .did { width: calc(300px + 24px + 2 * var(--sb, 0px)); flex: none; margin-top: var(--body); padding-bottom: var(--bottom); align-self: stretch; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; }
+  .did header { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; margin-bottom: 12px; }
+  :global(.lm.mac) .did header .btn { margin-right: -8px; height: 32px; padding: 0 8px; }
+</style>

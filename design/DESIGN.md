@@ -1,0 +1,51 @@
+# Lemnos design guide
+
+The written form of the approved prototype, `design/reference/index.html` (Mac and Android side by side). Where the two differ, the prototype wins. Colours live in `design/reference/app/theme.css`. Approved 31 December 2026.
+
+## Character
+
+A workshop with one lamp. The lamp is your attention: a slim amber caret and a brighter surface mark where you are, and glide there. Character comes from that light, exact alignment, quick motion and few, sure words ("Paused, needs another AI"). Never a mascot, illustration, gradient, glass or loud colour.
+
+- Everything is fully readable. Text never fades with distance.
+- Amber is for where you are, the main action and live work. Red only for trouble, green only for good news. One colour per AI, in charts only.
+- The AI stays quiet: never in Home's rows, softly beside the input.
+- Clear before clever: every action has a visible way. Keys show on the selected item, and everywhere while Option is held.
+
+## One frame (Mac)
+
+| Rule | Value |
+|---|---|
+| Side margin | 4% of the window, 24 to 72 px |
+| Content width | up to 1520 px, centred, the same on every page |
+| Title | text top at 28 px, 28/36 px, weight 600; the page's tools at its right end |
+| Content starts | 88 px |
+| List column | 280 px, 220 to 440 by dragging, shared by Chat, Activity and Settings; then a 40 px gap |
+| Reading width | 70 characters; Settings rows 760 px |
+
+- Text shares one left edge on every page. Highlights grow outwards by 12 px, so text never moves.
+- Wide windows add a column, they do not stretch lines: Home the latest words, Chat "What it did", Activity every step beside the findings, Analysis the comparison beside the chart.
+- Hiding the chat list removes only the list. The header and the conversation stay where they are.
+
+## One frame (Android)
+
+20 px margins, title text top at 24 px, content at 88 px, inner pages with one 64 px bar (back, title at 64 px, menu). Rows 56 px for one line, 72 px for two. Targets at least 48 px. Scrolling is always native; gestures lock to an axis, follow the finger and have a visible twin. No swiping between modules.
+
+## Type, space, motion
+
+- Hanken Grotesk; JetBrains Mono for code only. Sizes 28, 20, 16, 14, 13, plus Home's input (32 on the Mac, 24 on the phone).
+- Multiples of 8 px, 4 only inside controls. Section gap 40, heading to content 12.
+- Radii 8, 12, 18. Motion 160 to 260 ms, sheets 320, transforms and opacity only, off under reduced motion.
+- Words: plain short English, sentence case, no em dashes.
+
+## Screens
+
+- **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words, time. Click or Return opens the chat, Escape comes back to the same row.
+- **Chat**: your words in a bubble, long answers as open text. Live step with seconds, Stop beside the message box.
+- **Activity**: what really happened first, then files, every step (thinking folded), facts. One Filter button.
+- **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.
+- **Settings**: sections that show their state. AI lists profiles.
+- **Modules**: a floating dock, or a labelled rail by choice; a bottom bar on Android.
+
+## Keyboard and right click (Mac)
+
+Type anywhere on Home to find or ask. `@` chooses profile and model. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.

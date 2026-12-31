@@ -19,6 +19,17 @@ const does = () => ({
 });
 
 describe('chatItems', () => {
+  it('names no model for a profile with no list of them', () => {
+    const d = does();
+    const bare = [{ ...profiles[1]!, models: [] }];
+    const give = chatItems(row(), { away: false, profiles: bare, shown: true }, d)[0];
+    const only = give && give !== '-' ? give.sub?.[0] : undefined;
+    const item = only && only !== '-' ? only.sub?.[0] : undefined;
+    if (!item || item === '-') throw new Error('no item');
+    expect(item.label).toBe('Its own default');
+    item.run!();
+    expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: undefined });
+  });
   it('gives an idle chat to another profile with giveTo', () => {
     const d = does();
     const items = chatItems(row(), { away: false, profiles, shown: true }, d);

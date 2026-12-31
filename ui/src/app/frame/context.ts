@@ -13,7 +13,9 @@ export function itemsFor(
   const only = (items: MenuItem[], title = '') => ({ items, title });
   const ask = (text: string) => {
     if (shell.place !== 'chat') shell.fresh();
-    shell.store.draft(shell.openId ?? 'new', text);
+    const key = shell.openId ?? 'new';
+    const held = shell.store.drafts[key];
+    shell.store.draft(key, held ? `${held}\n${text}` : text);
   };
   const about = (t: string) => `About "${plain(t).slice(0, 80)}": `;
   const sel = String(getSelection() ?? '').trim();
@@ -23,6 +25,16 @@ export function itemsFor(
       { label: 'Ask about this', off: shell.away, run: () => ask(about(sel)) },
     ]);
   if (target.closest('[role=dialog]')) return null;
+  // A phone has no hover: a long press on a link is where its address is read.
+  const link = shell.phone ? target.closest<HTMLAnchorElement>('.md a') : null;
+  if (link)
+    return only(
+      [
+        { label: link.href, run: () => link.click() },
+        { label: 'Copy address', run: () => shell.copy(link.href) },
+      ],
+      'Link',
+    );
   const dock = target.closest<HTMLElement>('[data-dock]');
   if (dock) {
     const id = dock.dataset.dock as Place;

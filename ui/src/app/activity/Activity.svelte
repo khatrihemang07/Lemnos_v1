@@ -69,6 +69,13 @@
   let scroller = $state<HTMLDivElement>();
   let listTop = 0;
   let asked = 0;
+  /** Grows with each new filter or search: older pages asked before are not wanted. */
+  let narrowing = 0;
+  let paging = -1;
+
+  const byId = <T,>(held: T[], page: T[], id: (x: T) => unknown): T[] => [
+    ...new Map([...held, ...page].map((x) => [id(x), x])).values(),
+  ];
 
   const events = $derived(eventsOf(entries));
   const shownRuns = $derived(filter === 'app' ? [] : runs);
@@ -139,20 +146,27 @@
     if (mine === asked) loaded = true;
   }
   async function older() {
+    const mine = narrowing;
+    if (paging === mine) return;
+    paging = mine;
     try {
       if (filter !== 'app' && more) {
         const before = runs.at(-1)?.began;
         const answer = await client.query('activity', { filter: asChat(), search: q || undefined, before });
-        runs = [...runs, ...answer.runs];
+        if (mine !== narrowing) return;
+        runs = byId(runs, answer.runs, (r) => r.id);
         more = answer.more;
         if (more) await loadEvents(asked, runs.at(-1)?.began ?? 0);
       } else if (engine && next) {
         const page = await engine.call('activity_page', { words: q || undefined, before: next });
-        entries = [...entries, ...page.entries];
+        if (mine !== narrowing) return;
+        entries = byId(entries, page.entries, (e) => e.id);
         next = page.next;
       }
     } catch {
-      toast('Could not read older activity');
+      if (mine === narrowing) toast('Could not read older activity');
+    } finally {
+      if (paging === mine) paging = -1;
     }
   }
   async function read(id: string) {
@@ -209,6 +223,7 @@
   function narrow(to: { filter?: Filter; q?: string }) {
     filter = to.filter ?? filter;
     q = to.q ?? q;
+    narrowing += 1;
     opened = {};
     runs = [];
     entries = [];

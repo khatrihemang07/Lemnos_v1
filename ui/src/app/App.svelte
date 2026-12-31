@@ -108,6 +108,9 @@
 
   onMount(() => {
     const work = shell.store.start();
+    // The phone's keyboard shrinks what is visible; the frame follows it.
+    const fit = () => app?.style.setProperty('--vh', `${window.visualViewport!.height}px`);
+    if (isPhone) window.visualViewport?.addEventListener('resize', fit);
     const off = isPhone ? undefined : keyboard(shell, () => places);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.
     const probe = document.body.appendChild(document.createElement('div'));
@@ -117,6 +120,7 @@
     return () => {
       work.stop();
       off?.();
+      window.visualViewport?.removeEventListener('resize', fit);
     };
   });
 </script>

@@ -113,7 +113,7 @@
   .conv { flex: 1; display: flex; flex-direction: column; position: relative; min-height: 0; }
   .chead { display: flex; align-items: center; gap: 16px; height: var(--line-h); margin: var(--top) 0 24px; flex: none; }
   .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; }
+  .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
   :global(.lm.mac) .chead .btn { height: 36px; }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }

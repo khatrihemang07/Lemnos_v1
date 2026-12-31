@@ -184,7 +184,9 @@ export function fakeTransport(options: Options = {}) {
   const changing = new Set<() => void>();
   /** The device's side of notices, and what the interface has said to it. */
   const notices = {
-    status: { on: false, permission: 'prompt', restricted: false } as NoticeStatus,
+    status: { on: false, permission: 'prompt', restricted: false, exempt: false } as NoticeStatus,
+    /** How often Android's question about the background was opened. It is answered yes. */
+    asked: 0,
     /** What the person answers when asked. */
     answer: 'granted' as NoticeStatus['permission'],
     set: [] as boolean[],
@@ -220,6 +222,10 @@ export function fakeTransport(options: Options = {}) {
     },
     async openSettings(background) {
       notices.opens.push(background);
+    },
+    async askExemption() {
+      notices.asked++;
+      notices.status = { ...notices.status, exempt: true };
     },
     onOpen(listener) {
       opening.add(listener);

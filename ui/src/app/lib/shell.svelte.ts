@@ -72,7 +72,6 @@ export class Shell {
   openId = $state<string | null>(null);
   /** The selected row on Home. */
   sel = $state<string | null>(null);
-  find = $state('');
   chosen = $state<Record<string, Choice>>({});
   folder = $state('~/Lemnos');
   nolist = $state(false);
@@ -124,6 +123,14 @@ export class Shell {
       }
       this.say(`Not sent. ${why}`, undefined, true);
     };
+  }
+
+  /** Home's line, kept over a quit like a chat's draft. */
+  get find(): string {
+    return this.store.drafts.home ?? '';
+  }
+  set find(text: string) {
+    this.store.draft('home', text);
   }
 
   get nav(): 'dock' | 'rail' {
@@ -199,10 +206,10 @@ export class Shell {
     this.#seen(id);
   }
 
-  /** The chat of a tapped notice, from anywhere. Back then leads home. */
+  /** The chat of a tapped notice, from anywhere; Home alone for `''`. Back then leads home. */
   openByNotice(id: string): void {
     this.go('home');
-    this.open(id);
+    if (id) this.open(id);
   }
 
   /** A new chat. */
@@ -337,7 +344,7 @@ export class Shell {
   get unsaved(): boolean {
     if (keeps(this.store.device)) return false;
     const { drafts, outbox } = this.store;
-    return !!(Object.keys(drafts).length || outbox.list.length || this.find.trim());
+    return !!(Object.keys(drafts).length || outbox.list.length);
   }
 
   /** A first message has made its chat: it is opened where the new one is on screen. */

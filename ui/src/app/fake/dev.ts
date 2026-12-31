@@ -23,6 +23,7 @@ const fake = fakeTransport({
   settings: {
     theme: (q.get('theme') as 'light') ?? 'dark',
     navigation: (q.get('nav') as 'rail') ?? 'dock',
+    textSize: (q.get('text') as 'large') ?? 'standard',
   },
 });
 if (q.get('mode') === 'away') fake.state.silent = false;
@@ -30,9 +31,19 @@ if (q.get('mode') === 'away') fake.state.silent = false;
 fake.state.models = Number(q.get('models') ?? 0);
 if (q.get('notices') === 'denied') fake.notices.answer = 'denied';
 if (q.get('notices') === 'denied')
-  fake.notices.status = { on: true, permission: 'denied', restricted: false };
+  fake.notices.status = { on: true, permission: 'denied', restricted: false, exempt: false };
 if (q.get('notices') === 'restricted')
-  fake.notices.status = { on: true, permission: 'granted', restricted: true };
+  fake.notices.status = { on: true, permission: 'granted', restricted: true, exempt: false };
+// &notices=asleep|exempt: on, with a pause noticed.
+if (q.get('notices') === 'asleep' || q.get('notices') === 'exempt')
+  fake.notices.status = {
+    on: true,
+    permission: 'granted',
+    restricted: false,
+    exempt: q.get('notices') === 'exempt',
+    pausedSeconds: 720,
+    pausedAt: new Date().setHours(14, 58),
+  };
 fake.chats.play();
 Object.assign(window, { fake });
 mount(Root, {

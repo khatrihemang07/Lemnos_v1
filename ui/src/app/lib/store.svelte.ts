@@ -13,6 +13,7 @@ import {
 } from './contract';
 import { earlier, merge } from './conversation';
 import { type Kept, type Kind, Outbox } from './outbox.svelte';
+import { onSeen, unseen } from './unseen';
 
 /** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
 const WHOLE_EVERY = 20_000;
@@ -79,7 +80,8 @@ export class Store {
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
     this.outbox = new Outbox(client, saves(client) ? localStorage : sessionStorage);
     // A box that was kept belongs to a chat that was there.
-    for (const key of Object.keys(this.drafts)) if (key !== 'new') this.#known.add(key);
+    for (const key of Object.keys(this.drafts))
+      if (key !== 'new' && key !== 'home') this.#known.add(key);
   }
 
   /** How it stands with the Mac: asked of the session each time, never kept here. */
@@ -110,19 +112,27 @@ export class Store {
       this.#told++;
       void this.refresh();
     });
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    // The clock that times what is at work runs only while it can be seen.
+    const clock = () => {
+      clearInterval(timer);
+      if (unseen()) return;
       this.now = this.#time();
-    }, 1000);
-    // Leaving the app is the moment to keep what a working chat holds.
-    const away = () => {
-      if (document.visibilityState !== 'hidden' || !this.client.device().companion) return;
+      timer = setInterval(() => {
+        this.now = this.#time();
+      }, 1000);
+    };
+    clock();
+    const seen = onSeen((hidden) => {
+      clock();
+      // Leaving the app is the moment to keep what a working chat holds.
+      if (!hidden || !this.client.device().companion) return;
       this.#whole = {};
       void this.refresh();
-    };
-    document.addEventListener('visibilitychange', away);
+    });
     return Object.assign(this.refresh(), {
       stop: () => {
-        document.removeEventListener('visibilitychange', away);
+        seen();
         off();
         clearInterval(timer);
         clearTimeout(this.#later);

@@ -1,5 +1,6 @@
 <!-- This device's own switch first, then what every device is told. -->
 <script lang="ts">
+  import { clock } from '../lib/words';
   import type { Model } from './model.svelte';
   import Switch from './Switch.svelte';
 
@@ -11,6 +12,15 @@
   const s = $derived(model.settings!);
 
   const open = (background: boolean) => void model.attempt(() => controls!.openSettings(background));
+  const paused = $derived.by(() => {
+    if (!status?.pausedSeconds || !status.pausedAt) return '';
+    const n = Math.max(1, Math.round(status.pausedSeconds / 60));
+    return `This phone paused Lemnos for ${n} minute${n === 1 ? '' : 's'}, last at ${clock(status.pausedAt)}.`;
+  });
+  const allow = () =>
+    void model
+      .attempt(() => controls!.askExemption())
+      .then(() => model.setNotices());
 </script>
 
 {#snippet held(text: string, button: string, run: () => void)}
@@ -36,6 +46,14 @@
       {/if}
       {#if status.restricted}
         {@render held('The system holds notices back while Lemnos is not in front. Allow it to run in the background, under Battery.', 'Open app settings', () => open(true))}
+      {/if}
+      {#if status.on && !mac}
+        {#if paused}<p class="se-note">{paused}</p>{/if}
+        {#if status.exempt}
+          <p class="se-note">This phone lets Lemnos run in the background. Some phones still pause apps and have a setting of their own for it.</p>
+        {:else}
+          {@render held('This phone may pause Lemnos while its screen is off, so news can come late.', 'Let Lemnos run in the background', allow)}
+        {/if}
       {/if}
     {/if}
   </section>

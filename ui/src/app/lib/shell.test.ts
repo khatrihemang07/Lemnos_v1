@@ -148,3 +148,17 @@ describe('words typed', () => {
     expect(shell.unsaved).toBe(false);
   });
 });
+
+describe('Home’s line', () => {
+  it('keeps what is typed over a quit, and is taken for no chat’s box', async () => {
+    const { shell, client } = await paired();
+    shell.find = 'half a question';
+    const later = new Shell(client, false, prefs);
+    expect(later.find).toBe('half a question');
+    await later.store.refresh();
+    expect(later.find).toBe('half a question');
+    expect(later.store.drafts.new).toBeUndefined();
+    later.find = '';
+    expect(new Shell(client, false, prefs).find).toBe('');
+  });
+});

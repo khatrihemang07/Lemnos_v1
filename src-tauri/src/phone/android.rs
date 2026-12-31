@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::jboolean;
@@ -126,9 +126,6 @@ static POKE: OnceLock<Sender<()>> = OnceLock::new();
 /// `Notices.kt`, once it has said it is there.
 static NOTICES: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
 
-/// Between two looks, in front and behind.
-const PACE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(5));
-
 /// The one link to the Mac, opened by whichever comes first, the app or the service.
 fn companion(data_dir: &Path, vault: Keys) -> Arc<Companion> {
     Arc::clone(COMPANION.get_or_init(|| {
@@ -184,7 +181,11 @@ fn watch_runs(companion: &Arc<Companion>, data_dir: PathBuf) {
                 open: open.as_deref(),
             };
             watch.look(&link, &android, notices::on(), &now);
-            if front { PACE.0 } else { PACE.1 }
+            if front {
+                notices::PACE.0
+            } else {
+                notices::PACE.1
+            }
         });
     });
     poke();

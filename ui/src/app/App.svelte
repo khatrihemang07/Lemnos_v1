@@ -99,10 +99,17 @@
     measure();
   });
 
-  // A run that ends while its chat is on screen has been read.
+  let visible = $state(document.visibilityState !== 'hidden');
+
+  // A run that ends while its chat is on screen has been read: seen, so not while the page is
+  // hidden, and coming back to it counts anew.
   let unread = new Set<string>();
   $effect(() => {
     const row = shell.chat;
+    if (!visible) {
+      unread.clear();
+      return;
+    }
     if (!row?.unread) {
       if (row) unread.delete(row.id);
       return;
@@ -114,7 +121,12 @@
   });
 
   // The app is told which chat can be seen, so that no notice is shown for it.
-  let visible = $state(document.visibilityState !== 'hidden');
+  // Nothing moves on a page that cannot be seen.
+  $effect(() => {
+    if (visible) delete document.documentElement.dataset.unseen;
+    else document.documentElement.dataset.unseen = '';
+  });
+
   $effect(() => {
     const place = shell.place;
     const chat = visible && place === 'chat' ? shell.openId : null;
@@ -149,16 +161,22 @@
     shell.show(found.items, r.left + 24, r.top + r.height / 2, found.title);
   }
 
+  /** A tapped notice says where to be, so the last chat is not opened over it. */
+  function byNotice(chat: string) {
+    opened = true;
+    shell.openByNotice(chat);
+  }
+
   onMount(() => {
     const work = shell.store.start();
     const notices = client.notices;
     const tapped = notices?.onOpen((chat) => {
       // Taken, so that a later start of the frame does not open it again.
       void notices.opened();
-      shell.openByNotice(chat);
+      byNotice(chat);
     });
     // One that started the app, or came before anything listened.
-    void notices?.opened().then((chat) => chat && shell.openByNotice(chat));
+    void notices?.opened().then((chat) => chat != null && byNotice(chat));
 
     const off = isPhone ? undefined : keyboard(shell, () => places);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.

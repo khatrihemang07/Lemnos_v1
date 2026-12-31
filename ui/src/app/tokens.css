@@ -421,3 +421,10 @@ textarea,
   z-index: 8;
   pointer-events: none;
 }
+
+/* A page that cannot be seen draws nothing. */
+:root[data-unseen] *,
+:root[data-unseen] *::before,
+:root[data-unseen] *::after {
+  animation-play-state: paused !important;
+}

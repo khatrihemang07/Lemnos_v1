@@ -32,6 +32,12 @@ export type NoticeStatus = {
   permission: 'granted' | 'denied' | 'prompt' | 'unavailable';
   /** The system holds Lemnos back in the background. */
   restricted: boolean;
+  /** The system leaves Lemnos out of battery optimisation. Always so on a Mac. */
+  exempt: boolean;
+  /** How long the phone was last found to have paused Lemnos while it was to listen. */
+  pausedSeconds?: number;
+  /** When that was found, in Unix milliseconds. */
+  pausedAt?: number;
 };
 
 /** Notices, which only the Mac and phone apps have. */
@@ -44,6 +50,9 @@ export type Notices = {
   opened(): Promise<string | null>;
   /** The system's page where notices are allowed, or with `background`, running behind. */
   openSettings(background: boolean): Promise<void>;
+  /** Opens Android's own question whether Lemnos may run in the background: on a tap only. */
+  askExemption(): Promise<void>;
+  /** The chat is `''` where the one of the notice is not there. */
   onOpen(listener: (chat: string) => void): () => void;
   /** The status may have changed: read it again. */
   onChanged(listener: () => void): () => void;
@@ -81,6 +90,7 @@ const tauriNotices: Notices = {
   shown: (chat) => void invoke('chat_shown', { chat }),
   opened: () => invoke('opened_by_notice'),
   openSettings: (background) => invoke('open_notice_settings', { background }),
+  askExemption: () => invoke('ask_notice_exemption'),
   onOpen: (listener) => on<string>('open-chat', listener),
   onChanged(listener) {
     const stop = on('notices-changed', listener);

@@ -400,3 +400,26 @@ fn the_mac_settings_page_is_at_this_app() {
         "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.example.app"
     );
 }
+
+#[test]
+fn a_stream_of_changes_behind_costs_a_look_every_few_seconds() {
+    assert!(PACE.1 >= Duration::from_secs(5));
+    let (poke, pokes) = mpsc::channel();
+    let (looked, looks) = mpsc::channel();
+    let rest = Duration::from_millis(300);
+    let watching = std::thread::spawn(move || {
+        watch(&pokes, move || {
+            let _ = looked.send(());
+            rest
+        });
+    });
+    poke.send(()).unwrap();
+    looks.recv_timeout(PATIENCE).expect("the first look");
+    // Changes without end while it rests: one more look takes them all.
+    for _ in 0..1000 {
+        poke.send(()).unwrap();
+    }
+    drop(poke);
+    watching.join().unwrap();
+    assert_eq!(looks.try_iter().count(), 1);
+}

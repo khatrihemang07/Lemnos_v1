@@ -36,7 +36,7 @@ describe('notices', () => {
   });
   it('show their state in the list', () => {
     const s = { notifyDone: true, notifyNeeds: true, notifyFailed: true, quietHours: false };
-    const at = { on: true, permission: 'granted', restricted: false } as const;
+    const at = { on: true, permission: 'granted', restricted: false, exempt: false } as const;
     expect(noticeSummary('browser', null, s)).toBe('Mac and phone apps');
     expect(noticeSummary('mac', null, s)).toBe('');
     expect(noticeSummary('mac', { ...at, on: false }, s)).toBe('Off on this Mac');
@@ -45,7 +45,7 @@ describe('notices', () => {
     expect(noticeSummary('android', { ...at, permission: 'denied' }, s)).toBe(
       'Held back by the system',
     );
-    expect(noticeSummary('android', { ...at, restricted: true }, s)).toBe(
+    expect(noticeSummary('android', { ...at, restricted: true, exempt: false }, s)).toBe(
       'Held back by the system',
     );
     expect(noticeSummary('mac', { ...at, permission: 'prompt' }, s)).toBe('Not allowed yet');

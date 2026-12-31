@@ -264,6 +264,11 @@ pub fn look_at(
     Some((rules.observe(&page, &settings, now), settings))
 }
 
+/// Between two looks of a phone, in front and behind. Behind, streaming steps would otherwise
+/// have it ask the Mac all the time.
+#[cfg(any(target_os = "android", test))]
+pub const PACE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(5));
+
 /// Looks once for each burst of pokes, then rests as long as the look asks, so that a stream of
 /// changes costs a bounded number of looks and its last change is still seen.
 pub fn watch(pokes: &Receiver<()>, mut look: impl FnMut() -> Duration) {

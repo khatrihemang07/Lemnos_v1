@@ -13,6 +13,7 @@ import { EngineClient, type Native, type Standing } from './engine';
 import { applyLook } from './look';
 import { updateLine } from './outdated';
 import { forgetDrafts } from './store.svelte';
+import { onSeen, unseen } from './unseen';
 
 /** What stands where the app would, or `app` itself. */
 export type Phase = 'loading' | 'connect' | 'noengine' | 'outdated' | 'error' | 'app';
@@ -161,6 +162,7 @@ export class Session implements Standing {
     void this.refresh();
     const stops = [
       this.link.subscribe((modules) => {
+        if (unseen()) return;
         if (!modules || !this.away) void this.refresh();
         this.client.changed(modules);
       }),
@@ -169,34 +171,43 @@ export class Session implements Standing {
       }),
       // Silence means not answering, until a read says otherwise.
       this.link.onSilence(() => {
+        if (unseen()) return;
         if (this.engineInfo) this.lost();
         void this.refresh();
       }),
     ];
-    const recheck = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (this.away || this.phase === 'error')
-        void this.refresh().then(() => this.client.changed());
-    }, RECHECK);
     const dev = !this.host;
-    const poll = setInterval(() => {
-      if (
-        dev &&
-        this.info.role === 'engine' &&
-        this.phase === 'app' &&
-        !this.away &&
-        document.visibilityState === 'visible'
-      )
-        this.client.changed();
-    }, POLL);
+    let timers: ReturnType<typeof setInterval>[] = [];
+    // Nothing is asked again and again for a page that cannot be seen.
+    const clocks = () => {
+      for (const t of timers) clearInterval(t);
+      timers = [];
+      if (unseen()) return;
+      timers = [
+        setInterval(() => {
+          if (this.away || this.phase === 'error')
+            void this.refresh().then(() => this.client.changed());
+        }, RECHECK),
+        setInterval(() => {
+          if (dev && this.info.role === 'engine' && this.phase === 'app' && !this.away)
+            this.client.changed();
+        }, POLL),
+      ];
+    };
+    clocks();
+    // Shown again: read once what changed meanwhile, which was not listened to.
+    const seen = onSeen((hidden) => {
+      clocks();
+      if (!hidden) void this.refresh().then(() => this.client.changed());
+    });
     // With no network at all there is no point in waiting for silence.
     const offline = () => {
-      if (!this.companion() || this.phase !== 'app') return;
+      if (unseen() || !this.companion() || this.phase !== 'app') return;
       this.lost();
       // Also learns when the Mac was last heard from.
       void this.refresh();
     };
-    const online = () => void this.refresh();
+    const online = () => void (unseen() || this.refresh());
     window.addEventListener('offline', offline);
     window.addEventListener('online', online);
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -204,8 +215,8 @@ export class Session implements Standing {
     scheme?.addEventListener?.('change', look);
     return () => {
       for (const stop of stops) stop();
-      clearInterval(recheck);
-      clearInterval(poll);
+      for (const t of timers) clearInterval(t);
+      seen();
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
       scheme?.removeEventListener?.('change', look);

@@ -12,6 +12,7 @@ import {
   type Profile,
   type Queries,
 } from './contract';
+import { unseen } from './unseen';
 
 /** How the device stands with its engine, as the session knows it. */
 export type Standing = {
@@ -64,6 +65,8 @@ export class EngineClient implements Client {
 
   /** The engine said something changed: in these modules, or anywhere. */
   changed(modules: string[] | null = null): void {
+    // Unheard while unseen: the session says it once when the page is shown.
+    if (unseen()) return;
     if (modules && !modules.includes('chat') && !modules.includes('ai')) return;
     for (const listener of this.#listeners) listener();
   }

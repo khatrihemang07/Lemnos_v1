@@ -885,6 +885,7 @@ impl Core {
             None => handover::prompt(db, chat, &ask, skill, handover_chars)?,
         };
         Ok(RunRequest {
+            chat: String::new(),
             profile: profile.access.clone(),
             model: row.model.or_else(|| profile.model.clone()),
             folder: row.folder,
@@ -1064,6 +1065,7 @@ impl Core {
                     active.missing = true;
                     false
                 }
+                RunEvent::Took { .. } | RunEvent::Asked { .. } | RunEvent::AskEnded { .. } => false,
                 RunEvent::Ended { .. } => false,
             })
         })?;

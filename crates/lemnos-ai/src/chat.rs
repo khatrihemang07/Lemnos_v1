@@ -34,10 +34,32 @@ impl Runner for Chats {
         self.tools.end_left_over(processes);
     }
 
+    fn open(&self) -> Vec<String> {
+        self.tools.open()
+    }
+
+    fn close(&self, chat: &str) {
+        self.tools.close(chat);
+    }
+
+    fn close_all(&self) {
+        self.tools.close_all();
+    }
+
+    fn watch_open(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        self.tools.watch_open(changed);
+    }
+
+    fn open_processes(&self) -> Vec<Vec<ProcessId>> {
+        self.tools.open_processes()
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         if request.profile.harness != Harness::Address {
             return self.tools.start(request, events);
         }
+        // An own address never stays open; a tool the chat had before is of no use now.
+        self.tools.close(&request.chat);
         let stop = AiStop::default();
         let (config, asked) = (self.config.clone(), stop.clone());
         let events = Arc::new(events);

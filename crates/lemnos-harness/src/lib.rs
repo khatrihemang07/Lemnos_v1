@@ -36,12 +36,44 @@ pub trait Runner: Send + Sync {
     /// `processes` that still started when it says, and their children. The tool comes first.
     /// Returns once they are gone.
     fn end_left_over(&self, processes: &[ProcessId]);
+
+    /// The chats whose tool is open.
+    fn open(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Closes a chat's tool, with every process it started; a turn under way ends as stopped.
+    /// Returns at once.
+    fn close(&self, _chat: &str) {}
+
+    /// Closes every open tool and returns when they are gone, for quitting.
+    fn close_all(&self) {}
+
+    /// Calls `changed` whenever [`Self::open`] or [`Self::open_processes`] answers differently.
+    /// It is called on a runner's thread and may ask either.
+    fn watch_open(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
+
+    /// The processes of each open tool, the tool first, to be kept and given to
+    /// [`Self::end_left_over`] after a crash: an idle tool belongs to no run.
+    fn open_processes(&self) -> Vec<Vec<ProcessId>> {
+        Vec::new()
+    }
 }
 
 /// A started run. Dropping it leaves the run going.
 pub trait RunHandle: Send + Sync {
     /// Asks the run to end, with every process it started. Returns at once; `Ended` follows.
     fn stop(&self);
+    /// Gives a message to the turn under way. True: the tool may take it in, and says so with
+    /// [`RunEvent::Took`]; the run does not end before the turn that holds it has. False: not
+    /// possible, keep it waiting.
+    fn say(&self, _text: &str, _id: &str) -> bool {
+        false
+    }
+    /// Answers what [`RunEvent::Asked`] asked. False: no longer open.
+    fn answer(&self, _question_id: &str, _answers: Answers) -> bool {
+        false
+    }
     /// Blocks until `Ended` has been delivered and the processes are gone. Does nothing when
     /// called from the event callback.
     fn wait(&self) {}

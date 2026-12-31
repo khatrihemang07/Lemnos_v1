@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Lemnos has its own dark theme: extensions that recolour pages are asked to leave it alone. -->
+<meta name="darkreader-lock">
+<title>Lemnos</title>
+<!-- The page colour before any stylesheet or script, so nothing flashes. These repeat --ground from
+     src/app/tokens.css, which is not loaded yet. The app sets data-theme before this is read. -->
+<style>
+  html { background: #f1ede7; }
+  html[data-theme="dark"] { background: #15110f; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]), html:not([data-theme]) body { background: #15110f; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

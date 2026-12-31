@@ -1,0 +1,57 @@
+[package]
+name = "lemnos-app"
+description = "The Mac and Android hosts: window, menus, menu bar icon, the link and its commands."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# `_lib` suffix avoids a name clash between the lib and bin outputs.
+name = "lemnos_lib"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The Sandbox app: sample modules and invented data. Off, none of it is in the binary.
+sandbox = ["dep:lemnos-sandbox", "dep:objc2-core-graphics"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+lemnos-core.workspace = true
+lemnos-ai.workspace = true
+lemnos-harness.workspace = true
+lemnos-link = { path = "../crates/lemnos-link" }
+lemnos-sandbox = { path = "../crates/lemnos-sandbox", optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "=2.13.1", default-features = false, features = ["wry", "compression", "tray-icon", "image-png"] }
+chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The modules run on the engine, which a phone never is.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.lemnos-chat-module]
+workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The version Tauri uses.
+jni = "=0.21.1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-autostart = "=2.7.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSView", "NSWindow"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSValue"] }
+objc2 = "=0.6.5"
+# Sandbox only: finding the built-in display.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration"], optional = true }
+whoami = "=2.1.3"
+
+[lints]
+workspace = true

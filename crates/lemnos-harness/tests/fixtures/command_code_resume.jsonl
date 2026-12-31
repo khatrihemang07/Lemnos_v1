@@ -1,0 +1,10 @@
+{"type":"event","event":{"type":"run_start","sessionId":"session-1"}}
+{"type":"event","event":{"type":"turn_start"}}
+{"type":"event","event":{"type":"message_start"}}
+{"type":"event","event":{"type":"model_request_start","model":"deepseek/deepseek-v4.1-flash"}}
+{"type":"event","event":{"type":"text_delta","delta":"heron"}}
+{"type":"event","event":{"type":"model_request_end","model":"deepseek/deepseek-v4.1-flash","usage":{"inputTokens":20667,"outputTokens":4,"cacheReadTokens":2560,"cacheWriteTokens":0},"stopReason":"stop"}}
+{"type":"event","event":{"type":"message_end","content":[{"type":"text","text":"heron"}]}}
+{"type":"event","event":{"type":"turn_end","turnNumber":1,"usage":{"inputTokens":20667,"outputTokens":4,"cacheReadTokens":2560,"cacheWriteTokens":0}}}
+{"type":"event","event":{"type":"run_end","result":{"stopReason":"end_turn"}}}
+{"type":"result","subtype":"success","stopReason":"end_turn","usage":{"inputTokens":20667,"outputTokens":4,"cacheReadTokens":2560,"cacheWriteTokens":0},"durationMs":14636,"finalText":"heron","sessionId":"session-1"}

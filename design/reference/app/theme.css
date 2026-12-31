@@ -1,0 +1,25 @@
+/* PROTOTYPE. Lamplight: the caret is the lamp. Text strength follows distance from it. Shared by Mac and Android. */
+@import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+:root,:root[data-theme=dark]{color-scheme:dark;
+ --ground:#15110f;--plane:#1e1815;--lit:#2a211c;--raised:#322822;--line:#ffffff0f;--edge:#ffffff1c;
+ --l1:#fff3e2;--l2:#dccfbf;--l3:#b5a797;--l4:#94877a; /* lit, near, far, hints */
+ --lamp:#ffb257;--lamp-ink:#23150a;--lamp-soft:#ffb25724;
+ --need:#ff8a6b;--need-soft:#ff8a6b1f;--good:#b5c78a;--add:#b5c78a;--del:#ff9a80;--add-bg:#b5c78a17;--del-bg:#ff8a6b17;
+ --shadow:0 1px 0 #ffffff0a inset,0 18px 50px #0009;--scrim:#0b0807b3}
+:root[data-theme=light]{color-scheme:light;
+ --ground:#ebe7e1;--plane:#f4f1ec;--lit:#fffdf9;--raised:#fffdf9;--line:#3a26120f;--edge:#3a261226;
+ --l1:#1f1510;--l2:#443830;--l3:#5f5248;--l4:#6d6056;
+ --lamp:#ad4e00;--lamp-ink:#fffaf3;--lamp-soft:#ad4e0017;
+ --need:#b5361a;--need-soft:#b5361a12;--good:#52661f;--add:#48601a;--del:#a83218;--add-bg:#5f7a2417;--del-bg:#b5361a12;
+ --shadow:0 0 0 1px #3a261212,0 14px 40px #3a261224;--scrim:#2a1d1452}
+:root{--font:"Hanken Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--r1:8px;--r2:12px;--r3:18px;
+ --glide:200ms cubic-bezier(.22,.8,.24,1);--fade:220ms ease-out;--sheet:320ms cubic-bezier(.2,.85,.25,1)}
+*{box-sizing:border-box;margin:0;min-width:0}html,body{height:100%}[hidden]{display:none!important}
+body{background:var(--ground);color:var(--l2);font:15px/1.55 var(--font);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow:hidden;transition:background-color 300ms}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;padding:0;border-radius:0}button{text-align:inherit;cursor:pointer}ul{padding:0;list-style:none}
+:focus{outline:0}:focus-visible{outline:2px solid var(--lamp);outline-offset:2px;border-radius:var(--r1)}::selection{background:color-mix(in srgb,var(--lamp) 32%,transparent)}
+code,pre{font-family:var(--mono);font-size:.88em}*{scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:1ms!important}}
+/* Round 2: everything readable; the lamp is a surface and a caret, never faded text. One colour per AI, for charts and small marks. */
+:root,:root[data-theme=dark]{--l2:#e6dacb;--l3:#c0b3a4;--l4:#a4978a;--claude:#d97f35;--codex:#1fa88f;--command:#6a8de4;--warn:#ffc46b}
+:root[data-theme=light]{--ground:#f1ede7;--plane:#f8f5f0;--l3:#574b41;--l4:#665a50;--claude:#c2651a;--codex:#00836e;--command:#4468c4;--warn:#8a5a00}

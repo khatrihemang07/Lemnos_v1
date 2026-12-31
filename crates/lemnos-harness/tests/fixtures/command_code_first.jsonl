@@ -1,0 +1,38 @@
+{"type":"event","event":{"type":"run_start","sessionId":"session-1"}}
+{"type":"event","event":{"type":"turn_start"}}
+{"type":"event","event":{"type":"message_start"}}
+{"type":"event","event":{"type":"model_request_start","model":"deepseek/deepseek-v4.1-flash"}}
+{"type":"event","event":{"type":"thinking_start"}}
+{"type":"event","event":{"type":"thinking_end","text":"Thinking it through."}}
+{"type":"event","event":{"type":"model_request_end","model":"deepseek/deepseek-v4.1-flash","usage":{"inputTokens":20303,"outputTokens":172,"cacheReadTokens":0,"cacheWriteTokens":0},"stopReason":"tool_calls"}}
+{"type":"event","event":{"type":"message_end","content":[]}}
+{"type":"event","event":{"type":"tool_queued","toolCallId":"call-1","toolName":"write_file","input":{"file_path":"/work/note.txt"}}}
+{"type":"event","event":{"type":"tool_running","toolCallId":"call-1","toolName":"write_file","description":null}}
+{"type":"event","event":{"type":"tool_completed","toolCallId":"call-1","toolName":"write_file","result":[{"type":"text","text":"File created successfully at: /work/note.txt"}]}}
+{"type":"event","event":{"type":"turn_end","turnNumber":1,"usage":{"inputTokens":20303,"outputTokens":172,"cacheReadTokens":0,"cacheWriteTokens":0}}}
+{"type":"event","event":{"type":"turn_start"}}
+{"type":"event","event":{"type":"message_start"}}
+{"type":"event","event":{"type":"model_request_start","model":"deepseek/deepseek-v4.1-flash"}}
+{"type":"event","event":{"type":"thinking_start"}}
+{"type":"event","event":{"type":"thinking_end","text":"Thinking it through."}}
+{"type":"event","event":{"type":"model_request_end","model":"deepseek/deepseek-v4.1-flash","usage":{"inputTokens":20508,"outputTokens":97,"cacheReadTokens":20224,"cacheWriteTokens":0},"stopReason":"tool_calls"}}
+{"type":"event","event":{"type":"message_end","content":[]}}
+{"type":"event","event":{"type":"tool_queued","toolCallId":"call-2","toolName":"shell_command","input":{"command":"cat note.txt","description":"Print contents of note.txt"}}}
+{"type":"event","event":{"type":"tool_running","toolCallId":"call-2","toolName":"shell_command","description":null}}
+{"type":"event","event":{"type":"tool_update","toolCallId":"call-2","toolName":"shell_command"}}
+{"type":"event","event":{"type":"tool_completed","toolCallId":"call-2","toolName":"shell_command","result":[{"type":"text","text":"heron\n"}]}}
+{"type":"event","event":{"type":"turn_end","turnNumber":2,"usage":{"inputTokens":20508,"outputTokens":97,"cacheReadTokens":20224,"cacheWriteTokens":0}}}
+{"type":"event","event":{"type":"turn_start"}}
+{"type":"event","event":{"type":"message_start"}}
+{"type":"event","event":{"type":"model_request_start","model":"deepseek/deepseek-v4.1-flash"}}
+{"type":"event","event":{"type":"text_delta","delta":"Created note"}}
+{"type":"event","event":{"type":"text_delta","delta":".txt containing \""}}
+{"type":"event","event":{"type":"text_delta","delta":"heron\" and confirmed"}}
+{"type":"event","event":{"type":"text_delta","delta":" `cat note"}}
+{"type":"event","event":{"type":"text_delta","delta":".txt` outputs `heron"}}
+{"type":"event","event":{"type":"text_delta","delta":"`."}}
+{"type":"event","event":{"type":"model_request_end","model":"deepseek/deepseek-v4.1-flash","usage":{"inputTokens":20619,"outputTokens":22,"cacheReadTokens":20480,"cacheWriteTokens":0},"stopReason":"stop"}}
+{"type":"event","event":{"type":"message_end","content":[{"type":"text","text":"Created note.txt containing \"heron\" and confirmed `cat note.txt` outputs `heron`."}]}}
+{"type":"event","event":{"type":"turn_end","turnNumber":3,"usage":{"inputTokens":20619,"outputTokens":22,"cacheReadTokens":20480,"cacheWriteTokens":0}}}
+{"type":"event","event":{"type":"run_end","result":{"stopReason":"end_turn"}}}
+{"type":"result","subtype":"success","stopReason":"end_turn","usage":{"inputTokens":61430,"outputTokens":291,"cacheReadTokens":40704,"cacheWriteTokens":0},"durationMs":23384,"finalText":"Created note.txt containing \"heron\" and confirmed `cat note.txt` outputs `heron`.","sessionId":"session-1"}

@@ -466,6 +466,9 @@ while read -r line; do
     *earlier*) set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$(dirname "$0")/kept"; set +m
       echo '{"method":"item/started","params":{"threadId":"'$t'","item":{"id":"bg","type":"commandExecution","command":"serve","status":"inProgress"}}}'
       sleep 1; done_ $t started completed;;
+    *hosted*) echo '{"method":"item/started","params":{"threadId":"'$t'","item":{"id":"h","type":"commandExecution","command":"echo","status":"inProgress"}}}'
+      sleep 0.5; host="$(dirname "$0")/codex-code-mode-host"; ln -sf /bin/sleep "$host"
+      set -m; "$host" 30 >/dev/null 2>&1 & set +m; sleep 1; done_ $t hosted completed;;
     *sleeps*) echo '{"method":"item/started","params":{"threadId":"'$t'","item":{"id":"c","type":"commandExecution","command":"sleep 92","status":"inProgress"}}}'
       sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$(dirname "$0")/slept"; set +m;;
     *forever*) ;;
@@ -524,6 +527,18 @@ fn each_chat_has_a_codex_server_of_its_own_and_one_idle_one_stays() {
     assert_eq!(ended(&drain(&events)).0, Ending::Done);
     assert!(read(&world.path("bin/reply")).contains(r#""answers":["Yes"]"#));
     until("the longer idle one closed", || runner.open() == ["c"]);
+    runner.close_all();
+}
+
+#[test]
+fn the_helper_codex_starts_with_its_first_command_is_not_work() {
+    let world = codex_world();
+    let runner = world.harnesses();
+    for chat in ["a", "b"] {
+        let (_handle, events) = start(&runner, codex(&world, chat, "hosted"));
+        assert_eq!(ended(&drain(&events)).0, Ending::Done);
+    }
+    until("one idle server", || runner.open() == ["b"]);
     runner.close_all();
 }
 

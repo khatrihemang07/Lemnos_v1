@@ -22,12 +22,14 @@ struct Process {
     group: i32,
     zombie: bool,
     began: String,
+    /// Its program, as `ps` names it.
+    program: String,
 }
 
 /// Every process on the machine, from `ps`, which needs no `unsafe`.
 fn table() -> Vec<Process> {
     let Ok(out) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,pgid=,stat=,lstart="])
+        .args(["-axo", "pid=,ppid=,pgid=,stat=,lstart=,comm="])
         .env("LC_ALL", "C")
         // Start times are kept and compared later, so a change of time zone must not move them.
         .env("TZ", "UTC0")
@@ -44,7 +46,8 @@ fn table() -> Vec<Process> {
                 parent: words.next()?.parse().ok()?,
                 group: words.next()?.parse().ok()?,
                 zombie: words.next()?.starts_with('Z'),
-                began: words.collect::<Vec<_>>().join(" "),
+                began: words.by_ref().take(5).collect::<Vec<_>>().join(" "),
+                program: words.collect::<Vec<_>>().join(" "),
             })
         })
         .collect()
@@ -103,6 +106,18 @@ impl Tree {
             known,
             late: false,
         }
+    }
+
+    /// The descendants alive now that are helpers of Codex itself, by their program's name. It
+    /// starts one only with its first command, so when it began does not tell.
+    pub fn helpers(&self) -> Vec<i32> {
+        table()
+            .into_iter()
+            .filter(|p| {
+                self.known.contains_key(&p.pid) && p.program.ends_with("/codex-code-mode-host")
+            })
+            .map(|p| p.pid)
+            .collect()
     }
 
     /// The descendants alive now, noting new ones.

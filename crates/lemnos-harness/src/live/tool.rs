@@ -448,6 +448,9 @@ impl Running<'_> {
                 self.own.insert(pid);
             }
         }
+        if self.tool.profile.harness == Harness::Codex {
+            self.own.extend(open.tree.helpers());
+        }
         self.own.retain(|pid| pids.contains(pid));
         // A child of its own group is work it started, unless it is a server of the tool's.
         let work = alive.iter().any(|&(pid, group)| {

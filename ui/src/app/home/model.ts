@@ -17,7 +17,7 @@ const bare = (text: string) => text.toLowerCase().replace(/[\s.!?…]+$/, '');
 
 /** What the opened row says below the title: nothing of it twice. */
 export function opened(c: ChatRow, view: ChatView | undefined, account: string): Opened {
-  const messages = view?.messages.toSorted((a, b) => a.at - b.at);
+  const messages = view && [...view.messages].sort((a, b) => a.at - b.at);
   const from = findLast(messages, (m) => m.from === 'user');
   const asked = from ? messages!.indexOf(from) : -1;
   const ask = plain(from?.text ?? '');

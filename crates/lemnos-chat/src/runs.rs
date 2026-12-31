@@ -9,8 +9,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profiles, Result, Retention,
-    RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, handover, queries,
+    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profile, Profiles, Result,
+    Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, handover,
+    queries,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -23,6 +24,8 @@ const DAY: i64 = 24 * HOUR;
 struct Limit(Option<i64>);
 
 /// A run that is working in this process.
+// Separate facts, not one state.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Active {
     pub(crate) chat: String,
     handle: Option<Arc<dyn RunHandle>>,
@@ -38,6 +41,13 @@ pub(crate) struct Active {
     harness: Harness,
     /// Whether the tool has said anything: until then its messages are still waiting.
     taken: bool,
+    /// Which start of this run is working: a second one follows a session that was not there.
+    attempt: u8,
+    /// Whether it was asked to resume a session, and was told there is none.
+    resumed: bool,
+    missing: bool,
+    /// Whose the session is that it begins: see [`session_of`].
+    session_for: String,
 }
 
 pub(crate) struct State {
@@ -76,7 +86,14 @@ pub(crate) struct Core {
 struct Job {
     run: String,
     chat: String,
+    attempt: u8,
     request: RunRequest,
+}
+
+/// What a session belongs to: another profile, harness or account folder cannot resume it.
+fn session_of(profile: &Profile) -> String {
+    let access = &profile.access;
+    serde_json::json!([profile.id, access.harness, access.home]).to_string()
 }
 
 /// The next number of a counter in `meta`.
@@ -450,28 +467,38 @@ impl Core {
                     Next::Start(job) => job,
                 }
             };
-            let sink = Self::sink(Arc::downgrade(self), job.run.clone());
-            let handle: Arc<dyn RunHandle> = Arc::from(self.runner.start(job.request, sink));
-            let stop = {
-                let mut state = self.state();
-                let closed = state.closed;
-                if let Some(active) = state.active.get_mut(&job.run) {
+            self.start(*job);
+        }
+    }
+
+    /// Hands a stored run to the runner. Called without the lock.
+    fn start(self: &Arc<Self>, job: Job) {
+        let sink = Self::sink(Arc::downgrade(self), job.run.clone(), job.attempt);
+        let handle: Arc<dyn RunHandle> = Arc::from(self.runner.start(job.request, sink));
+        let stop = {
+            let mut state = self.state();
+            let closed = state.closed;
+            if let Some(active) = state.active.get_mut(&job.run) {
+                // A later start of the same run has its own handle.
+                if active.attempt == job.attempt {
                     active.handle = Some(Arc::clone(&handle));
                     active.stop_asked || closed
-                } else if handle.left() {
-                    // It ended before its handle got here.
-                    let gone = queries::chat_record(&state.db, &job.chat).is_err();
-                    if !gone {
-                        state.left.push((job.chat.clone(), Arc::clone(&handle)));
-                    }
-                    gone || closed
                 } else {
                     false
                 }
-            };
-            if stop {
-                handle.stop();
+            } else if handle.left() {
+                // It ended before its handle got here.
+                let gone = queries::chat_record(&state.db, &job.chat).is_err();
+                if !gone {
+                    state.left.push((job.chat.clone(), Arc::clone(&handle)));
+                }
+                gone || closed
+            } else {
+                false
             }
+        };
+        if stop {
+            handle.stop();
         }
     }
 
@@ -492,30 +519,29 @@ impl Core {
         let db = &state.db;
         let now = self.clock.now();
         let limit = state.config.handover_chars;
-        let (run, request, harness) = Self::change(db, || {
+        let (run, request, harness, session_for) = Self::change(db, || {
             let mut row = queries::chat_record(db, &chat)?;
-            // A profile edited to another harness cannot resume the old session.
-            let now_is = self
-                .profiles
-                .profile(&row.profile)
-                .map(|p| p.access.harness);
-            if let Some(harness) = now_is.filter(|h| *h != row.harness) {
-                db.execute(
-                    "UPDATE chat SET harness = ?2, session = NULL, model = NULL WHERE id = ?1",
-                    params![chat, word(harness)],
-                )?;
-                (row.harness, row.session, row.model) = (harness, None, None);
+            let profile = self.profiles.profile(&row.profile);
+            // A profile edited to another harness cannot keep its model, and a session is
+            // resumed only by what began it.
+            if let Some(profile) = &profile {
+                let harness = profile.access.harness;
+                if harness != row.harness {
+                    db.execute(
+                        "UPDATE chat SET harness = ?2, model = NULL WHERE id = ?1",
+                        params![chat, word(harness)],
+                    )?;
+                    (row.harness, row.model) = (harness, None);
+                }
+                if row.session_for.as_deref() != Some(session_of(profile).as_str()) {
+                    db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
+                }
             }
             let asked: Vec<String> = db
                 .prepare("SELECT text FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq")?
                 .query_map([&chat], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             let ask = asked.join("\n\n");
-            // Without a session the profile knows nothing of what came before.
-            let prompt = match &row.session {
-                Some(_) => ask.clone(),
-                None => handover::prompt(db, &chat, &ask, limit)?,
-            };
             let run = format!("r{}", next(db, "id")?);
             db.execute(
                 "INSERT INTO run (id, chat, profile, harness, model, ask, outcome, began)
@@ -530,6 +556,10 @@ impl Core {
                     now
                 ],
             )?;
+            let request = profile
+                .as_ref()
+                .map(|profile| Self::request(db, &chat, profile, &ask, limit))
+                .transpose()?;
             db.execute(
                 "UPDATE message SET run = ?2, harness = ?3, rev = ?4 WHERE chat = ?1 AND pending = 1",
                 params![chat, run, word(row.harness), next(db, "rev")?],
@@ -539,17 +569,8 @@ impl Core {
                      at = ?2 WHERE id = ?1",
                 params![chat, now],
             )?;
-            let request = self
-                .profiles
-                .profile(&row.profile)
-                .map(|profile| RunRequest {
-                    profile: profile.access,
-                    model: row.model.or(profile.model),
-                    folder: row.folder,
-                    session: row.session,
-                    prompt,
-                });
-            Ok((run, request, row.harness))
+            let session_for = profile.as_ref().map(session_of).unwrap_or_default();
+            Ok((run, request, row.harness, session_for))
         })?;
         state.active.insert(
             run.clone(),
@@ -564,11 +585,20 @@ impl Core {
                 limit: None,
                 harness,
                 taken: false,
+                attempt: 0,
+                resumed: request.as_ref().is_some_and(|r| r.session.is_some()),
+                missing: false,
+                session_for,
             },
         );
         self.bell.ring(&chat, true);
         if let Some(request) = request {
-            Ok(Next::Start(Box::new(Job { run, chat, request })))
+            Ok(Next::Start(Box::new(Job {
+                run,
+                chat,
+                attempt: 0,
+                request,
+            })))
         } else {
             let reason = "That AI profile is no longer set up.".to_owned();
             self.finish(state, &run, Ending::Failed, Some(reason))?;
@@ -576,30 +606,100 @@ impl Core {
         }
     }
 
-    fn sink(core: Weak<Self>, run: String) -> EventSink {
+    /// What the runner is asked: without a session the profile knows nothing of what came
+    /// before, so the earlier work goes along as text.
+    fn request(
+        db: &Connection,
+        chat: &str,
+        profile: &Profile,
+        ask: &str,
+        handover_chars: usize,
+    ) -> Result<RunRequest> {
+        let row = queries::chat_record(db, chat)?;
+        let prompt = match &row.session {
+            Some(_) => ask.to_owned(),
+            None => handover::prompt(db, chat, ask, handover_chars)?,
+        };
+        Ok(RunRequest {
+            profile: profile.access.clone(),
+            model: row.model.or_else(|| profile.model.clone()),
+            folder: row.folder,
+            session: row.session,
+            prompt,
+        })
+    }
+
+    /// The same run once more, without the session the tool does not have.
+    fn start_again(&self, state: &mut State, run: &str) -> Result<Option<Job>> {
+        let limit = state.config.handover_chars;
+        let State { db, active, .. } = state;
+        let Some(active) = active.get_mut(run) else {
+            return Ok(None);
+        };
+        let chat = active.chat.clone();
+        let request = Self::change(db, || {
+            db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
+            let (ask, id): (String, String) =
+                db.query_row("SELECT ask, profile FROM run WHERE id = ?1", [run], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            self.profiles
+                .profile(&id)
+                .map(|profile| Self::request(db, &chat, &profile, &ask, limit))
+                .transpose()
+        })?;
+        (active.resumed, active.missing) = (false, false);
+        active.attempt += 1;
+        active.handle = None;
+        Ok(request.map(|request| Job {
+            run: run.to_owned(),
+            chat,
+            attempt: active.attempt,
+            request,
+        }))
+    }
+
+    fn sink(core: Weak<Self>, run: String, attempt: u8) -> EventSink {
         Box::new(move |event| {
             if let Some(core) = core.upgrade() {
                 // A report that cannot be stored is lost; the next query says what is wrong.
-                let _ = core.event(&run, event);
+                let _ = core.event(&run, attempt, event);
             }
         })
     }
 
-    fn event(self: &Arc<Self>, run: &str, event: RunEvent) -> Result<()> {
+    fn event(self: &Arc<Self>, run: &str, attempt: u8, event: RunEvent) -> Result<()> {
         let ended = matches!(event, RunEvent::Ended { .. });
-        {
+        let again = {
             let mut state = self.state();
-            if state.closed {
+            if state.closed || state.active.get(run).is_none_or(|a| a.attempt != attempt) {
                 return Ok(());
             }
             match event {
                 RunEvent::Ended { outcome, reason } => {
-                    self.finish(&mut state, run, outcome, reason)?;
+                    let retry = state
+                        .active
+                        .get(run)
+                        .is_some_and(|a| a.missing && a.resumed && !a.stop_asked && !a.deleted);
+                    let again = if retry {
+                        self.start_again(&mut state, run)?
+                    } else {
+                        None
+                    };
+                    if again.is_none() {
+                        self.finish(&mut state, run, outcome, reason)?;
+                    }
+                    again
                 }
-                other => self.report(&mut state, run, other)?,
+                other => {
+                    self.report(&mut state, run, other)?;
+                    None
+                }
             }
-        }
-        if ended {
+        };
+        if let Some(job) = again {
+            self.start(job);
+        } else if ended {
             self.dispatch()?;
         }
         Ok(())
@@ -613,14 +713,19 @@ impl Core {
         };
         let chat = active.chat.clone();
         let now = self.clock.now();
-        let takes = !active.taken && !matches!(event, RunEvent::Limit { .. });
+        let takes =
+            !active.taken && !matches!(event, RunEvent::Limit { .. } | RunEvent::SessionMissing);
+        let session_for = active.session_for.clone();
         let told = Self::change(db, || {
             if takes {
                 take_up(db, run)?;
             }
             Ok(match event {
                 RunEvent::Session { id } => {
-                    db.execute("UPDATE chat SET session = ?2 WHERE id = ?1", [&chat, &id])?;
+                    db.execute(
+                        "UPDATE chat SET session = ?2, session_for = ?3 WHERE id = ?1",
+                        [&chat, &id, &session_for],
+                    )?;
                     false
                 }
                 RunEvent::Model { model } => {
@@ -647,6 +752,10 @@ impl Core {
                 }
                 RunEvent::Limit { resets_at } => {
                     active.limit = Some(Limit(resets_at));
+                    false
+                }
+                RunEvent::SessionMissing => {
+                    active.missing = true;
                     false
                 }
                 RunEvent::Ended { .. } => false,

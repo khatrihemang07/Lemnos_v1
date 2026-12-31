@@ -35,6 +35,7 @@ pub(crate) struct ChatRecord {
     pub(crate) model: Option<String>,
     pub(crate) folder: String,
     pub(crate) session: Option<String>,
+    pub(crate) session_for: Option<String>,
     pub(crate) rest: ChatState,
     pub(crate) resets_at: Option<i64>,
     pub(crate) queued: bool,
@@ -48,7 +49,7 @@ pub(crate) struct ChatRecord {
 }
 
 const CHAT: &str = "SELECT profile, harness, model, folder, session, rest, resets_at, queued, id,
-    title, reason, unread, pinned, archived, at FROM chat";
+    title, reason, unread, pinned, archived, at, session_for FROM chat";
 
 fn record(row: &Row) -> rusqlite::Result<ChatRecord> {
     Ok(ChatRecord {
@@ -67,6 +68,7 @@ fn record(row: &Row) -> rusqlite::Result<ChatRecord> {
         pinned: row.get(12)?,
         archived: row.get(13)?,
         at: row.get(14)?,
+        session_for: row.get(15)?,
     })
 }
 

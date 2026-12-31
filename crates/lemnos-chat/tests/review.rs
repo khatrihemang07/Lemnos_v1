@@ -102,3 +102,54 @@ fn a_chat_that_finished_as_it_was_stopped_can_still_run_what_it_held() {
     world.lib().carry_on(&chat).unwrap();
     assert!(world.runner.last().request.prompt.contains("queued one"));
 }
+
+#[test]
+fn a_session_is_dropped_when_the_account_folder_is_no_longer_its_own() {
+    let world = World::new();
+    let chat = world.start("first");
+    session(&world, "s1");
+    world.runner.last().done();
+    *world.home.lock().unwrap() = Some("~/other-account".into());
+    world.say(&chat, "second");
+    let run = world.runner.last();
+    assert_eq!(run.request.session, None);
+    assert!(run.request.prompt.contains("User: first"));
+    session(&world, "s2");
+    run.done();
+    world.say(&chat, "third");
+    assert_eq!(world.runner.last().request.session.as_deref(), Some("s2"));
+}
+
+fn gone(world: &World) {
+    let run = world.runner.last();
+    run.emit(RunEvent::SessionMissing);
+    run.emit(RunEvent::Ended {
+        outcome: Ending::Failed,
+        reason: Some("No conversation found.".into()),
+    });
+}
+
+#[test]
+fn a_session_the_harness_no_longer_has_is_started_again_once_as_text() {
+    let world = World::new();
+    let chat = world.start("first");
+    session(&world, "s1");
+    world.runner.last().done();
+    world.say(&chat, "second");
+    gone(&world);
+    assert_eq!(world.runner.count(), 3);
+    let again = world.runner.last();
+    assert_eq!(again.request.session, None);
+    assert!(again.request.prompt.contains("User: first"));
+    assert!(again.request.prompt.ends_with("second"));
+    assert_eq!(world.state(&chat), ChatState::Working);
+    // Nothing more can be missing from a run without a session.
+    gone(&world);
+    assert_eq!(world.runner.count(), 3);
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.chat.state, ChatState::Failed);
+    assert_eq!(view.runs.len(), 2);
+    assert_eq!(view.messages.last().unwrap().state, MessageState::Sent);
+    world.say(&chat, "third");
+    assert_eq!(world.runner.last().request.session, None);
+}

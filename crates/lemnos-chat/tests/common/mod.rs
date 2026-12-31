@@ -115,7 +115,11 @@ impl Clock for FakeClock {
     }
 }
 
-pub struct FakeProfiles;
+/// Profiles whose account folder a test can change.
+#[derive(Default)]
+pub struct FakeProfiles {
+    pub home: Arc<Mutex<Option<String>>>,
+}
 
 impl Profiles for FakeProfiles {
     fn profile(&self, id: &str) -> Option<Profile> {
@@ -131,7 +135,7 @@ impl Profiles for FakeProfiles {
             model: None,
             access: ProfileAccess {
                 harness,
-                home: None,
+                home: self.home.lock().unwrap().clone(),
                 token_file: None,
                 url: None,
                 key: None,
@@ -148,6 +152,7 @@ pub struct World {
     pub dir: tempfile::TempDir,
     pub runner: Arc<FakeRunner>,
     pub clock: Arc<FakeClock>,
+    pub home: Arc<Mutex<Option<String>>>,
     pub changes: Arc<Mutex<Vec<Change>>>,
     pub library: Option<Arc<ChatLibrary>>,
 }
@@ -161,6 +166,7 @@ impl World {
                 now: AtomicI64::new(NOW),
                 offset: AtomicI64::new(0),
             }),
+            home: Arc::default(),
             changes: Arc::default(),
             library: None,
         };
@@ -180,7 +186,9 @@ impl World {
         let library = ChatLibrary::open(
             Self::config(self.dir.path()),
             self.runner.clone(),
-            Arc::new(FakeProfiles),
+            Arc::new(FakeProfiles {
+                home: self.home.clone(),
+            }),
             self.clock.clone(),
             move |change| changes.lock().unwrap().push(change),
         )

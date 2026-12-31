@@ -21,6 +21,7 @@ type ProfileAccess = { harness: Harness; home?: string; tokenFile?: string; url?
 type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
 type RunEvent =
   | { type: 'session'; id: string }
+  | { type: 'sessionMissing' }                          // the session to resume is not there; `ended` follows
   | { type: 'model'; model: string }
   | { type: 'text'; text: string }                       // added words of the answer
   | { type: 'answer'; text: string }                     // a finished message, replaces its added words
@@ -69,6 +70,8 @@ type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpric
   harnesses: { harness: Harness; runs: number; finished: number; medianMs?: number; usdPerRun?: number }[]
   failures: { reason: string; runs: number; last: string; byHarness: Partial<Record<Harness, number>> }[]; longest: RunRow[] }
 ```
+
+A session is resumed only by the profile, harness and account folder that began it. When the harness no longer has it, the same run starts once more by itself with the conversation as text.
 
 `rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
 

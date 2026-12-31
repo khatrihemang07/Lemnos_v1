@@ -53,6 +53,20 @@ pub(super) fn of(harness: Harness, log: &Log, end: &End, stderr: &str) -> Closin
     }
 }
 
+/// Whether the tool's words are its refusal to resume a session it does not have. Claude also
+/// says so in a field of its result, which its reader takes.
+pub(super) fn missing_session(harness: Harness, log: &Log, stderr: &str) -> bool {
+    let said = match harness {
+        Harness::Claude => "No conversation found with session ID",
+        // 0.167, on standard error.
+        Harness::Codex => "no rollout found for thread id",
+        // 1.100, the error of its result.
+        Harness::CommandCode => "is neither an existing .jsonl transcript nor a known session-id",
+        Harness::Address => return false,
+    };
+    stderr.contains(said) || log.errors.iter().any(|error| error.contains(said))
+}
+
 fn has(words: &str, any: &[&str]) -> bool {
     any.iter().any(|w| words.contains(w))
 }

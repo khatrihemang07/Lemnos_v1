@@ -290,7 +290,7 @@ fn the_system_knows_the_local_day_when_the_clock_does_not() {
     let library = ChatLibrary::open(
         World::config(dir.path()),
         std::sync::Arc::new(common::FakeRunner::default()),
-        std::sync::Arc::new(common::FakeProfiles),
+        std::sync::Arc::new(common::FakeProfiles::default()),
         std::sync::Arc::new(Real),
         |_| {},
     )
@@ -411,7 +411,7 @@ fn an_unreadable_database_is_set_aside() {
     let library = ChatLibrary::open(
         World::config(dir.path()),
         std::sync::Arc::new(common::FakeRunner::default()),
-        std::sync::Arc::new(common::FakeProfiles),
+        std::sync::Arc::new(common::FakeProfiles::default()),
         std::sync::Arc::new(lemnos_chat::SystemClock),
         |_| {},
     )

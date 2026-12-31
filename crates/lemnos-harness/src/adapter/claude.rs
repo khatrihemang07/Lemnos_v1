@@ -181,7 +181,12 @@ impl Claude {
     }
 
     pub fn read(&mut self, event: &Value, log: &mut Log) {
-        log.session(str_of(event, "session_id"));
+        // A refused resume still names the session that was asked for.
+        if str_of(event, "startup_failure_reason") == Some("resume_target_not_found") {
+            log.missing = true;
+        } else {
+            log.session(str_of(event, "session_id"));
+        }
         let parent = str_of(event, "parent_tool_use_id");
         match str_of(event, "type") {
             Some("system") => match str_of(event, "subtype") {

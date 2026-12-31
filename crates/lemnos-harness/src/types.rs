@@ -101,6 +101,8 @@ pub enum RunEvent {
         /// The harness's id.
         id: String,
     },
+    /// The session to resume is not there, so nothing was done; `Ended` follows.
+    SessionMissing,
     /// The model in use.
     Model {
         /// Its name.

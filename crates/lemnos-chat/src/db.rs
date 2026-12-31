@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS chat (
     unread INTEGER NOT NULL DEFAULT 0,
     pinned INTEGER NOT NULL DEFAULT 0,
     archived INTEGER NOT NULL DEFAULT 0,
-    at INTEGER NOT NULL
+    at INTEGER NOT NULL,
+    session_for TEXT
 );
 CREATE TABLE IF NOT EXISTS message (
     seq INTEGER PRIMARY KEY,
@@ -79,7 +80,10 @@ PRAGMA user_version = 1;
 ";
 
 /// Columns added since the tables were first written.
-const ADDED: &[(&str, &str, &str)] = &[("run", "started", "INTEGER NOT NULL DEFAULT 0")];
+const ADDED: &[(&str, &str, &str)] = &[
+    ("run", "started", "INTEGER NOT NULL DEFAULT 0"),
+    ("chat", "session_for", "TEXT"),
+];
 
 fn add_columns(db: &Connection) -> rusqlite::Result<()> {
     for (table, column, kind) in ADDED {
@@ -97,7 +101,7 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
 
 /// Every column that is used.
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
-    c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, m.seq, m.chat,
+    c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, c.session_for, m.seq, m.chat,
     m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
     r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value

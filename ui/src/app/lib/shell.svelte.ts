@@ -70,6 +70,8 @@ export class Shell {
   nolist = $state(false);
   /** The phone's new chat page. */
   composing = $state(false);
+  /** The section Settings opens on, when something led there. */
+  section = $state<'ai' | undefined>();
   /** Where the phone's open chat goes back to. */
   from: Place = 'chat';
   nodid = $state(get('lemnos-nodid') === '1');
@@ -105,8 +107,9 @@ export class Shell {
     return this.store.row(this.openId);
   }
 
-  go(place: Place): void {
+  go(place: Place, section?: 'ai'): void {
     this.close();
+    this.section = section;
     this.composing = false;
     // The phone's Chat tab is the list; its chats open over it.
     if (this.phone) this.openId = null;

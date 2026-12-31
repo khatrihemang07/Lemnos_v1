@@ -21,6 +21,7 @@
     toast = () => {},
     onsettings = () => {},
     onconnect,
+    start,
   }: {
     client: Client;
     engine: Engine;
@@ -30,6 +31,8 @@
     onsettings?: (s: CoreSettings) => void;
     /** A phone with its own samples is offered a Mac. */
     onconnect?: () => void;
+    /** The section to open on. */
+    start?: SectionId;
   } = $props();
 
   const model = untrack(() => new Model(engine, client, (t, u) => toast(t, u), (s) => onsettings(s)));
@@ -54,7 +57,7 @@
   const THEMES: [Theme, string, string][] = [['dark', 'Dark', 'Dark'], ['light', 'Light', 'Light'], ['system', 'Match the device', 'Matches device']];
   const SIZES: [TextSize, string][] = [['small', 'Small'], ['standard', 'Default'], ['large', 'Large']];
 
-  let section = $state<SectionId | null>(untrack(() => (phone ? null : 'general')));
+  let section = $state<SectionId | null>(untrack(() => start ?? (phone ? null : 'general')));
   let q = $state('');
   let lit = $state<string | null>(null);
   let slide = $state('');
@@ -334,7 +337,7 @@
                 {@render access('')}
               {:else if sec === 'devices'}
                 <h2>How pairing works</h2>
-                <ol class="se-steps"><li>Open Lemnos on the other device.</li><li>Choose Pair with a Mac.</li><li>Scan the code, or type the digits.</li></ol>
+                <ol class="se-steps"><li>Choose Pair a device here.</li><li>On a phone, open Lemnos and tap Scan the code, or Type it instead.</li><li>A browser opens the address shown and takes the digits.</li></ol>
               {:else if s}
                 <h2>Preview</h2>
                 <div class="se-mini se-mini-{s.textSize === 'small' ? 's' : s.textSize === 'large' ? 'l' : 'm'}" class:se-mini-rail={s.navigation === 'rail'} aria-hidden="true"><nav><i class="on"></i><i></i><i></i><i></i><i></i></nav><div><b></b><em></em><i></i><i></i><i></i><i></i></div></div>

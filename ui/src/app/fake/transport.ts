@@ -56,6 +56,8 @@ export function fakeTransport(options: Options = {}) {
     holding: false,
     /** The Mac has removed this device and says so at the next call. */
     removing: false,
+    /** No AI is set up. */
+    noProfiles: false,
   };
   const checkers = new Set<() => void>();
   let answerLost = () => {};
@@ -113,7 +115,9 @@ export function fakeTransport(options: Options = {}) {
       return ['activity', 'run', 'analysis'].includes(name)
         ? others.client.query(name as 'activity', input)
         : name === 'profiles'
-          ? chats.profiles()
+          ? state.noProfiles
+            ? []
+            : chats.profiles()
           : chats.query(name as 'list', input);
     }
     if (method === 'module_act') {

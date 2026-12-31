@@ -21,6 +21,8 @@ export class Store {
   views = $state<Record<string, ChatView>>({});
   profiles = $state<Profile[]>([]);
   folders = $state<string[]>([]);
+  /** The profiles have been read, so that none means there is none. */
+  profilesRead = $state(false);
   drafts = $state<Record<string, string>>(read());
   device = $state<Device>({ kind: 'mac', away: false });
   now = $state(Date.now());
@@ -98,7 +100,10 @@ export class Store {
       const old = archived.status === 'fulfilled' ? archived.value : this.archived;
       this.rows = rows.filter((r) => !r.archived);
       this.archived = old.filter((r) => r.archived);
-      if (profiles.status === 'fulfilled') this.profiles = profiles.value;
+      if (profiles.status === 'fulfilled') {
+        this.profiles = profiles.value;
+        this.profilesRead = true;
+      }
       if (folders.status === 'fulfilled') this.folders = folders.value;
       for (const id of [...this.#watched]) {
         if (![...rows, ...this.archived].some((r) => r.id === id)) {

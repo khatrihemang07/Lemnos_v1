@@ -79,7 +79,7 @@
     {:else}
       <ol>
         {#if kind === 'android'}
-          <li>Open Lemnos on the other device.</li><li>Choose Pair with a Mac.</li><li>Scan this code, or type the digits.</li>
+          <li>Open Lemnos on your phone.</li><li>Tap Scan the code and point it at this one.</li><li>Or tap Type it instead, and enter the address and digits below.</li>
         {:else}
           <li>Open the address in the other browser.</li><li>Type the digits, or scan this code.</li>
         {/if}

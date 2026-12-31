@@ -2,6 +2,7 @@
   import { modelName } from '../lib/models';
   import { useShell } from '../lib/shell.svelte';
   import AwayNote from '../states/AwayNote.svelte';
+  import NoProfile from '../states/NoProfile.svelte';
   import { groups, headline } from '../lib/words';
   import PhoneScreen from './PhoneScreen.svelte';
   import Row from './Row.svelte';
@@ -22,6 +23,7 @@
     <div class="note" role="alert">{shell.store.error}<button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
   {/if}
   <AwayNote />
+  <NoProfile />
   <div class="askline">
     <button class="line" disabled={shell.away} onclick={() => shell.fresh()}>Find or ask anything</button>
     <button class="who" data-who="home" onclick={(e) => shell.pickProfile('home', e.currentTarget)}><span>{who.name}</span><span>{modelName(who.model)}</span></button>

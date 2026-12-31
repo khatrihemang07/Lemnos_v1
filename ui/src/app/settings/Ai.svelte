@@ -292,7 +292,7 @@
 {#if picked}
   {@const c = picked}
   <Sheet title="Model for {c.name}" {phone} onclose={() => (picking = null)}>
-    <ModelList models={modelsOf(c)} value={modelOf(c)} onpick={(m) => { picking = null; void save(c, { model: m }); }} />
+    <ModelList models={modelsOf(c)} value={modelOf(c)} onpick={(m) => { void save(c, { model: m }); picking = null; }} />
   </Sheet>
 {/if}
 {#if renamed}

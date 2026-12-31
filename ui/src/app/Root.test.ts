@@ -241,6 +241,22 @@ describe('back', () => {
   });
 });
 
+describe('a Mac with no AI set up', () => {
+  it('says so on Home, and leads to where one is added', async () => {
+    const fake = fakeTransport({ mode: 'empty' });
+    fake.state.noProfiles = true;
+    render(Root, { client: createClient(fake.transport) });
+    expect(await screen.findByText('No AI is set up yet.')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+    expect(await screen.findByRole('button', { name: 'Add your own address' })).toBeTruthy();
+  });
+  it('says nothing of it where there is one', async () => {
+    open();
+    await ready();
+    expect(screen.queryByText('No AI is set up yet.')).toBeNull();
+  });
+});
+
 describe('links', () => {
   it('leave the app instead of replacing it', async () => {
     const opened = vi.fn();

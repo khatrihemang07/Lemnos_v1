@@ -407,3 +407,17 @@ textarea,
 :root[data-text-size="extra_large"] {
   --read: 20px;
 }
+
+/* What scrolls never runs under the phone's clock: the status bar keeps the ground behind it. */
+.lm.phone::before,
+.gate::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--safe-top);
+  background: var(--ground);
+  z-index: 8;
+  pointer-events: none;
+}

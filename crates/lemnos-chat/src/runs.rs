@@ -10,13 +10,16 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::notify::{Bell, GROUP};
 use crate::{
     ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profile, Profiles, Result,
-    Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, handover,
-    queries,
+    Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, bounds,
+    handover, queries,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
 const QUIT: &str = "Lemnos quit before this finished.";
 const HOUR: i64 = 3_600_000;
+/// The most file names a run's row keeps.
+const FILES: usize = 200;
+const FILE_PATH: usize = 256;
 const DAY: i64 = 24 * HOUR;
 
 /// A limit was reported, with when it resets if that is known.
@@ -300,15 +303,24 @@ fn merge(old: StepReport, new: StepReport) -> StepReport {
     }
 }
 
-fn store_step(db: &Connection, run: &str, chat: &str, report: StepReport, now: i64) -> Result<()> {
-    let old: Option<String> = db
+fn store_step(
+    db: &Connection,
+    run: &str,
+    chat: &str,
+    mut report: StepReport,
+    now: i64,
+) -> Result<()> {
+    bounds::keep(&mut report);
+    let old: Option<StepReport> = db
         .query_row(
             "SELECT report FROM step WHERE run = ?1 AND key = ?2",
             [run, &report.key],
-            |row| row.get(0),
+            |row| row.get::<_, String>(0),
         )
-        .optional()?;
-    let report = match old.and_then(|json| serde_json::from_str(&json).ok()) {
+        .optional()?
+        .and_then(|json| serde_json::from_str(&json).ok());
+    add_to_totals(db, run, old.as_ref(), &report)?;
+    let report = match old {
         Some(old) => merge(old, report),
         None => report,
     };
@@ -327,6 +339,39 @@ fn store_step(db: &Connection, run: &str, chat: &str, report: StepReport, now: i
     Ok(())
 }
 
+/// Keeps what a run's row says of its steps, so that no list has to read them.
+fn add_to_totals(
+    db: &Connection,
+    run: &str,
+    old: Option<&StepReport>,
+    new: &StepReport,
+) -> Result<()> {
+    let blocked = |report: &StepReport| i64::from(report.state == StepState::Blocked);
+    db.execute(
+        "UPDATE run SET steps = steps + ?2, blocked = blocked + ?3 WHERE id = ?1",
+        params![
+            run,
+            i64::from(old.is_none()),
+            blocked(new) - old.map_or(0, blocked)
+        ],
+    )?;
+    if new.files.iter().flatten().next().is_none() {
+        return Ok(());
+    }
+    let json: String = db.query_row("SELECT files FROM run WHERE id = ?1", [run], |r| r.get(0))?;
+    let mut files: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
+    for file in new.files.iter().flatten() {
+        let mut path = file.path.clone();
+        bounds::ends(&mut path, FILE_PATH);
+        if files.len() < FILES && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    let json = serde_json::to_string(&files).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    db.execute("UPDATE run SET files = ?2 WHERE id = ?1", [run, &json])?;
+    Ok(())
+}
+
 /// Closes the steps of a run that ended without saying how they did.
 fn close_steps(
     db: &Connection,
@@ -335,14 +380,23 @@ fn close_steps(
     state: &str,
     reason: Option<&str>,
 ) -> rusqlite::Result<()> {
-    let rev = next(db, "rev")?;
-    db.execute(
-        "UPDATE step SET rev = ?2, ended = ?3,
-             report = CASE WHEN ?5 IS NULL THEN json_set(report, '$.state', ?4)
-                      ELSE json_set(report, '$.state', ?4, '$.reason', ?5) END
-         WHERE run = ?1 AND json_extract(report, '$.state') = 'working'",
-        params![run, rev, now, state, reason],
-    )?;
+    let working: Vec<i64> = db
+        .prepare(
+            "SELECT seq FROM step WHERE run = ?1 AND json_extract(report, '$.state') = 'working'
+             ORDER BY seq",
+        )?
+        .query_map([run], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    // A `rev` each, so that a page of changes can end between any two.
+    for seq in working {
+        db.execute(
+            "UPDATE step SET rev = ?2, ended = ?3,
+                 report = CASE WHEN ?5 IS NULL THEN json_set(report, '$.state', ?4)
+                          ELSE json_set(report, '$.state', ?4, '$.reason', ?5) END
+             WHERE seq = ?1",
+            params![seq, next(db, "rev")?, now, state, reason],
+        )?;
+    }
     Ok(())
 }
 

@@ -53,6 +53,8 @@ export type ChatView = {
 	messages: Message[],
 	runs: RunRow[],
 	steps: Step[],
+	older: boolean,
+	more: boolean,
 };
 
 export type Day = {
@@ -136,6 +138,8 @@ export type RunView = {
 	answer: string,
 	rev: number,
 	steps: Step[],
+	older: boolean,
+	more: boolean,
 };
 
 export type Sender = "user" | "ai";
@@ -147,6 +151,7 @@ export type Step = {
 	began: number,
 	ended?: number | null,
 	trimmed: boolean,
+	cut: boolean,
 } & StepReport;
 
 export type StepKind = "think" | "read" | "change" | "run" | "web" | "helper" | "plan" | "other";
@@ -180,9 +185,10 @@ export type Usage = {
 /** `module_query` names, inputs and results. */
 export type ChatQueries = {
 	list: { input: { archived?: boolean }; result: ChatRow[] };
-	chat: { input: { id: string; after?: number }; result: ChatView };
+	chat: { input: { id: string; after?: number; before?: string }; result: ChatView };
 	activity: { input: ActivityQuery; result: ActivityPage };
-	run: { input: { id: string; after?: number }; result: RunView };
+	run: { input: { id: string; after?: number; before?: string }; result: RunView };
+	step: { input: { id: string }; result: Step };
 	analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; result: Analysis };
 	folders: { input: Record<string, never>; result: string[] };
 	profiles: { input: Record<string, never>; result: Profile[] };
@@ -206,4 +212,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "7649bb27d7d5";
+export const CONTRACT = "9003c1382585";

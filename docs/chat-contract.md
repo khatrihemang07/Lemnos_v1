@@ -45,9 +45,10 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | Name | Input | Answer |
 |---|---|---|
 | `list` | `{ archived?: boolean }` | `ChatRow[]`, newest first |
-| `chat` | `{ id, after?: number }` | `ChatView`; with `after`, only messages and steps whose `rev` is greater |
+| `chat` | `{ id, after?: number, before?: string }` | `ChatView`; see "Long chats" |
 | `activity` | `{ filter?, search?, before?: number }` | `{ runs: RunRow[], counts: Record<ActivityFilter, number>, more: boolean }` |
-| `run` | `{ id, after?: number }` | `RunView` |
+| `run` | `{ id, after?: number, before?: string }` | `RunView`; see "Long chats" |
+| `step` | `{ id }` | `Step`, whole |
 | `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
@@ -57,13 +58,13 @@ type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
   profile: string; harness: Harness; model?: string; folder: string; latest: string; at: number; began?: number
   step?: string; queuePlace?: number; resetsAt?: number; reason?: string }
-type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[] }
+type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[]; older: boolean; more: boolean }
 type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done' }
-type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean }
+type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean; cut: boolean }
 type RunRow = { id: string; chat: string; title: string; ask: string; profile: string; harness: Harness; model?: string
   outcome: 'working' | 'done' | 'failed' | 'stopped' | 'limited' | 'interrupted'; reason?: string
   began: number; ended?: number; usage?: Usage; blocked: number; files: string[]; steps: number }
-type RunView = { run: RunRow; answer: string; rev: number; steps: Step[] }
+type RunView = { run: RunRow; answer: string; rev: number; steps: Step[]; older: boolean; more: boolean }
 type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
 type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpriced: number
   days: { day: string; runs: number; byHarness: Partial<Record<Harness, number>> }[]
@@ -73,7 +74,17 @@ type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpric
 
 A session is resumed only by the profile, harness and account folder that began it. When the harness no longer has it, the same run starts once more by itself with the conversation as text.
 
-`rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
+`rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing; only the answer's own `rev` counts, not a step's or a message's.
+
+### Long chats
+
+An answer of `chat` or `run` holds at most 200 steps, fewer when they are large, in the order made.
+
+- Without `after` or `before`: the newest steps, and every message. `older: true` says there are earlier ones.
+- With `before` (the id of the first step held): the steps made before it, and `older` again. It has no messages and `rev` is 0.
+- With `after`: what changed since that `rev`, longest changed first. `more: true` says to ask again at once with `after` the `rev` answered.
+
+In these answers a step's output, thinking and diffs are its beginning and end, a few KiB together, and long commands, file lists and links are shortened; `cut: true` says so, and `step` gives the whole of what is kept. What is kept of one step is bounded too: 32 KiB of output and of thinking, 64 KiB of diffs, 200 files. A run row lists at most 200 files.
 
 `Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 

@@ -59,7 +59,10 @@ CREATE TABLE IF NOT EXISTS run (
     began INTEGER NOT NULL,
     ended INTEGER,
     usage TEXT,
-    started INTEGER NOT NULL DEFAULT 0
+    started INTEGER NOT NULL DEFAULT 0,
+    steps INTEGER NOT NULL DEFAULT 0,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    files TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
@@ -76,6 +79,10 @@ CREATE TABLE IF NOT EXISTS step (
     UNIQUE (run, key)
 );
 CREATE INDEX IF NOT EXISTS step_chat ON step (chat, rev);
+CREATE INDEX IF NOT EXISTS step_made ON step (chat);
+CREATE INDEX IF NOT EXISTS step_run ON step (run);
+CREATE INDEX IF NOT EXISTS step_working ON step (chat)
+    WHERE json_extract(report, '$.state') = 'working';
 PRAGMA user_version = 1;
 ";
 
@@ -83,7 +90,19 @@ PRAGMA user_version = 1;
 const ADDED: &[(&str, &str, &str)] = &[
     ("run", "started", "INTEGER NOT NULL DEFAULT 0"),
     ("chat", "session_for", "TEXT"),
+    ("run", "steps", "INTEGER NOT NULL DEFAULT 0"),
+    ("run", "blocked", "INTEGER NOT NULL DEFAULT 0"),
+    ("run", "files", "TEXT NOT NULL DEFAULT '[]'"),
 ];
+
+/// The totals of runs stored before their rows kept them.
+const TOTALS: &str = "UPDATE run SET
+    steps = (SELECT count(*) FROM step s WHERE s.run = run.id),
+    blocked = (SELECT count(*) FROM step s WHERE s.run = run.id
+        AND json_extract(s.report, '$.state') = 'blocked'),
+    files = (SELECT json_group_array(path) FROM (
+        SELECT DISTINCT json_extract(f.value, '$.path') AS path
+        FROM step s, json_each(s.report, '$.files') f WHERE s.run = run.id LIMIT 200))";
 
 fn add_columns(db: &Connection) -> rusqlite::Result<()> {
     for (table, column, kind) in ADDED {
@@ -94,6 +113,10 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
         )?;
         if !there {
             db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+            // The last of the three, so that all are there to be filled.
+            if *column == "files" {
+                db.execute_batch(TOTALS)?;
+            }
         }
     }
     Ok(())
@@ -103,7 +126,7 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
     c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, c.session_for, m.seq, m.chat,
     m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
-    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, s.seq, s.run,
+    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value
     FROM chat c, message m, run r, step s, meta x LIMIT 0";
 

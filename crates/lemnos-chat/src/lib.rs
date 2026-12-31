@@ -5,6 +5,7 @@
 //! change callback is called.
 
 mod acts;
+mod bounds;
 mod db;
 mod handover;
 mod notify;
@@ -191,6 +192,30 @@ struct Since {
     id: String,
     #[serde(default)]
     after: Option<i64>,
+    #[serde(default)]
+    before: Option<String>,
+}
+
+impl Since {
+    fn steps(&self) -> Result<queries::Steps> {
+        let seq = |id: &String| id.strip_prefix('s').and_then(|seq| seq.parse().ok());
+        match (&self.before, self.after) {
+            (Some(before), _) => seq(before)
+                .map(|seq| queries::Steps::Newest(Some(seq)))
+                .ok_or_else(|| Error::Invalid("That is not a step.".to_owned())),
+            (None, Some(after)) => Ok(queries::Steps::After(after)),
+            (None, None) => Ok(queries::Steps::Newest(None)),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct OfStep {
+    id: String,
+}
+
+fn since(after: Option<i64>) -> queries::Steps {
+    after.map_or(queries::Steps::Newest(None), queries::Steps::After)
 }
 
 #[derive(Deserialize)]
@@ -265,9 +290,14 @@ impl ChatLibrary {
         self.core.list(archived)
     }
 
-    /// `chat`: with `after`, only messages and steps with a greater `rev`.
+    /// `chat`: the newest steps, or with `after` the messages and steps with a greater `rev`.
     pub fn chat(&self, id: &str, after: Option<i64>) -> Result<ChatView> {
-        self.core.chat(id, after)
+        self.core.chat(id, since(after))
+    }
+
+    /// `step`: one step whole.
+    pub fn step(&self, id: &str) -> Result<Step> {
+        self.core.step(id)
     }
 
     /// `activity`.
@@ -277,7 +307,7 @@ impl ChatLibrary {
 
     /// `run`.
     pub fn run(&self, id: &str, after: Option<i64>) -> Result<RunView> {
-        self.core.run(id, after)
+        self.core.run(id, since(after))
     }
 
     /// `analysis` of the last `days` local days, today included. With a `day`, the
@@ -372,17 +402,18 @@ impl ChatLibrary {
             "list" => answer(self.list(input::<List>(value)?.archived)?),
             "chat" => {
                 let of: Since = input(value)?;
-                answer(self.chat(&of.id, of.after)?)
+                answer(self.core.chat(&of.id, of.steps()?)?)
             }
             "activity" => answer(self.activity(&input(value)?)?),
             "run" => {
                 let of: Since = input(value)?;
-                answer(self.run(&of.id, of.after)?)
+                answer(self.core.run(&of.id, of.steps()?)?)
             }
             "analysis" => {
                 let of: Span = input(value)?;
                 answer(self.analysis(of.days, of.harness, of.day.as_deref())?)
             }
+            "step" => answer(self.step(&input::<OfStep>(value)?.id)?),
             "folders" => answer(self.folders()?),
             _ => Err(Error::Invalid(format!("No query is called {name}."))),
         }

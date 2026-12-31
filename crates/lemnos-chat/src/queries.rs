@@ -9,7 +9,7 @@ use crate::runs::{Core, State, word};
 use crate::{
     ActivityFilter, ActivityPage, ActivityQuery, Analysis, ChatRow, ChatState, ChatView, Clock,
     Day, Error, Export, Failure, Harness, HarnessSummary, Message, Outcome, Result, RunRow,
-    RunView, Step, StepReport, StepState,
+    RunView, Step, bounds,
 };
 
 const PAGE: usize = 50;
@@ -17,6 +17,9 @@ const LATEST: usize = 200;
 const FOLDERS: u32 = 8;
 const LONGEST: usize = 5;
 const DAY: i64 = 86_400_000;
+/// The most steps one answer holds, and the most they take as JSON.
+const STEPS: usize = 200;
+const STEP_BYTES: usize = 3 << 20;
 
 fn parse<T: DeserializeOwned>(word: String) -> rusqlite::Result<T> {
     serde_json::from_value(serde_json::Value::String(word))
@@ -172,32 +175,85 @@ fn messages(db: &Connection, chat: &str, after: i64) -> rusqlite::Result<Vec<Mes
     .collect()
 }
 
-/// Steps of a chat or a run, `column` being which.
-fn steps(db: &Connection, column: &str, id: &str, after: i64) -> rusqlite::Result<Vec<Step>> {
-    db.prepare(&format!(
-        "SELECT seq, run, rev, began, ended, trimmed, report FROM step
-         WHERE {column} = ?1 AND rev > ?2 ORDER BY seq"
-    ))?
-    .query_map(params![id, after], |row| {
-        let json: String = row.get(6)?;
-        Ok(Step {
-            report: serde_json::from_str(&json)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
-            id: format!("s{}", row.get::<_, i64>(0)?),
-            run: row.get(1)?,
-            rev: row.get(2)?,
-            began: row.get(3)?,
-            ended: row.get(4)?,
-            trimmed: row.get(5)?,
-        })
-    })?
-    .collect()
+/// Which steps an answer is about.
+#[derive(Clone, Copy)]
+pub(crate) enum Steps {
+    /// The newest, or the newest made before a step.
+    Newest(Option<i64>),
+    /// Those changed since a `rev`, the longest changed first, so that none is passed over.
+    After(i64),
+    /// Every one, whole.
+    All,
+}
+
+struct Page {
+    steps: Vec<Step>,
+    older: bool,
+    more: bool,
+    /// The `rev` the whole answer may claim, when not the latest.
+    rev: Option<i64>,
+}
+
+fn step(row: &Row) -> rusqlite::Result<Step> {
+    let json: String = row.get(6)?;
+    Ok(Step {
+        report: serde_json::from_str(&json)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
+        id: format!("s{}", row.get::<_, i64>(0)?),
+        run: row.get(1)?,
+        rev: row.get(2)?,
+        began: row.get(3)?,
+        ended: row.get(4)?,
+        trimmed: row.get(5)?,
+        cut: false,
+    })
+}
+
+const STEP: &str = "SELECT seq, run, rev, began, ended, trimmed, report FROM step";
+
+/// Steps of a chat or a run, `column` being which, in the order made.
+fn steps(db: &Connection, column: &str, id: &str, which: Steps) -> rusqlite::Result<Page> {
+    let (bound, clause) = match which {
+        Steps::Newest(before) => (before.unwrap_or(i64::MAX), "seq < ?2 ORDER BY seq DESC"),
+        Steps::After(rev) => (rev, "rev > ?2 ORDER BY rev, seq"),
+        Steps::All => (0, "seq > ?2 ORDER BY seq"),
+    };
+    let mut statement = db.prepare(&format!("{STEP} WHERE {column} = ?1 AND {clause}"))?;
+    let mut rows = statement.query(params![id, bound])?;
+    let mut steps: Vec<Step> = Vec::new();
+    let mut bytes = 0;
+    let mut left = false;
+    while let Some(row) = rows.next()? {
+        let mut step = step(row)?;
+        if !matches!(which, Steps::All) {
+            step.cut = bounds::shorten(&mut step.report);
+            bytes += serde_json::to_string(&step).map_or(0, |json| json.len());
+            let full = steps.len() >= STEPS || bytes > STEP_BYTES;
+            // Those that changed together stay together, or `after` would pass some over.
+            let tied = matches!(which, Steps::After(_))
+                && steps.last().is_some_and(|last| last.rev == step.rev);
+            if full && !tied && !steps.is_empty() {
+                left = true;
+                break;
+            }
+        }
+        steps.push(step);
+    }
+    let after = matches!(which, Steps::After(_));
+    let rev = steps.last().filter(|_| after && left).map(|step| step.rev);
+    steps.sort_by_key(|step| step.id[1..].parse::<i64>().unwrap_or_default());
+    Ok(Page {
+        steps,
+        older: left && !after,
+        more: left && after,
+        rev,
+    })
 }
 
 fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
-    let mut row = db.query_row(
+    db.query_row(
         "SELECT r.chat, c.title, r.ask, r.profile, r.harness, r.model, r.outcome, r.reason,
-             r.began, r.ended, r.usage
+             r.began, r.ended, r.usage, r.blocked, r.files, r.steps
          FROM run r JOIN chat c ON c.id = r.chat WHERE r.id = ?1",
         [id],
         |row| {
@@ -216,28 +272,12 @@ fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
                 usage: row
                     .get::<_, Option<String>>(10)?
                     .and_then(|json| serde_json::from_str(&json).ok()),
-                blocked: 0,
-                files: Vec::new(),
-                steps: 0,
+                blocked: row.get(11)?,
+                files: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
+                steps: row.get(13)?,
             })
         },
-    )?;
-    let mut statement = db.prepare("SELECT report FROM step WHERE run = ?1 ORDER BY seq")?;
-    let mut rows = statement.query([id])?;
-    while let Some(step) = rows.next()? {
-        let json: String = step.get(0)?;
-        let Ok(report) = serde_json::from_str::<StepReport>(&json) else {
-            continue;
-        };
-        row.steps += 1;
-        row.blocked += u32::from(report.state == StepState::Blocked);
-        for file in report.files.into_iter().flatten() {
-            if !row.files.contains(&file.path) {
-                row.files.push(file.path);
-            }
-        }
-    }
-    Ok(row)
+    )
 }
 
 fn run_ids(db: &Connection, chat: &str) -> rusqlite::Result<Vec<String>> {
@@ -246,17 +286,26 @@ fn run_ids(db: &Connection, chat: &str) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-fn view(state: &State, id: &str, after: i64) -> Result<ChatView> {
+fn view(state: &State, id: &str, which: Steps) -> Result<ChatView> {
     let db = &state.db;
+    let page = steps(db, "chat", id, which)?;
+    let (messages, latest) = match which {
+        // A page of older steps has no `rev` to go on from.
+        Steps::Newest(Some(_)) => (Vec::new(), 0),
+        Steps::Newest(None) | Steps::All => (messages(db, id, 0)?, rev_of(db)?),
+        Steps::After(after) => (messages(db, id, after)?, rev_of(db)?),
+    };
     Ok(ChatView {
         chat: chat_row(state, chat_record(db, id)?)?,
-        rev: rev_of(db)?,
-        messages: messages(db, id, after)?,
+        rev: page.rev.unwrap_or(latest),
+        messages,
         runs: run_ids(db, id)?
             .iter()
             .map(|run| run_row(db, run))
             .collect::<rusqlite::Result<_>>()?,
-        steps: steps(db, "chat", id, after)?,
+        steps: page.steps,
+        older: page.older,
+        more: page.more,
     })
 }
 
@@ -480,11 +529,24 @@ impl Core {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub(crate) fn chat(&self, id: &str, after: Option<i64>) -> Result<ChatView> {
-        view(&self.state(), id, after.unwrap_or(0))
+    pub(crate) fn chat(&self, id: &str, which: Steps) -> Result<ChatView> {
+        view(&self.state(), id, which)
     }
 
-    pub(crate) fn run(&self, id: &str, after: Option<i64>) -> Result<RunView> {
+    pub(crate) fn step(&self, id: &str) -> Result<Step> {
+        let seq: i64 = id
+            .strip_prefix('s')
+            .and_then(|seq| seq.parse().ok())
+            .ok_or(Error::NotFound)?;
+        let state = self.state();
+        let mut found = state
+            .db
+            .query_row(&format!("{STEP} WHERE seq = ?1"), [seq], step)?;
+        bounds::keep(&mut found.report);
+        Ok(found)
+    }
+
+    pub(crate) fn run(&self, id: &str, which: Steps) -> Result<RunView> {
         let state = self.state();
         let db = &state.db;
         let answer: Vec<String> = db
@@ -495,11 +557,19 @@ impl Core {
             )?
             .query_map([id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        let run = run_row(db, id)?;
+        let page = steps(db, "run", id, which)?;
+        let latest = match which {
+            Steps::Newest(Some(_)) => 0,
+            _ => rev_of(db)?,
+        };
         Ok(RunView {
-            run: run_row(db, id)?,
+            run,
             answer: answer.join("\n\n"),
-            rev: rev_of(db)?,
-            steps: steps(db, "run", id, after.unwrap_or(0))?,
+            rev: page.rev.unwrap_or(latest),
+            steps: page.steps,
+            older: page.older,
+            more: page.more,
         })
     }
 
@@ -627,7 +697,7 @@ impl Core {
             .collect::<rusqlite::Result<_>>()?;
         let chats = ids
             .iter()
-            .map(|id| view(&state, id, 0))
+            .map(|id| view(&state, id, Steps::All))
             .collect::<Result<_>>()?;
         Ok(Export {
             version: 1,

@@ -93,6 +93,8 @@
   .box { display: flex; align-items: flex-end; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); }
   /* That the AI has not got a skill is said on a line of its own, above the box's. */
   .box { flex-wrap: wrap; }
+  .box:focus-within { box-shadow: inset 0 0 0 1px var(--lamp); }
+  textarea:focus-visible { outline: 0; }
   .box :global(.missing) { order: -1; flex: 0 0 100%; margin: 0; padding: 12px 8px 4px 16px; }
   textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: calc((48px - 1.5rem) / 2) 8px calc((48px - 1.5rem) / 2) 16px; font-size: 16px; line-height: 24px; color: var(--l1); }
   .ainame { flex: none; max-width: 112px; height: 48px; padding: 0 8px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; font-size: 13px; line-height: 16px; color: var(--l3); }

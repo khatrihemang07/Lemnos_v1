@@ -72,6 +72,12 @@
   let shown: string | null | undefined;
 
   const atEnd = () => !box || box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+  function toLatest() {
+    // On a phone a box that kept the focus without its keyboard would bring the keyboard back.
+    if (shell.phone && !('keyboard' in document.documentElement.dataset))
+      (document.activeElement as HTMLElement | null)?.blur();
+    if (box) glide(box.scrollHeight);
+  }
   export const latest = () => {
     if (box) box.scrollTop = box.scrollHeight;
     end = true;
@@ -171,7 +177,7 @@
     {/if}
   </div>
 </div>
-<button class="latest" class:show={!end} class:news inert={end} aria-label="Go to the latest" title="{news ? 'New below. ' : ''}Go to the latest" onpointerdown={(e) => e.preventDefault()} onclick={() => box && glide(box.scrollHeight)}><Icon name="arrowDown" /></button>
+<button class="latest" class:show={!end} class:news inert={end} aria-label="Go to the latest" title="{news ? 'New below. ' : ''}Go to the latest" onpointerdown={(e) => e.preventDefault()} onclick={toLatest}><Icon name="arrowDown" /></button>
 </div>
 
 <style>

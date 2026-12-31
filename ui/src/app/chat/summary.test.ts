@@ -22,6 +22,16 @@ describe('the work line', () => {
     const steps = ['Read a', 'Read b', 'Read c', 'Read d'].map((l) => step(l));
     expect(summary(run(4), steps).did).toBe('Read a, read b and 2 more');
   });
+  it('says of the step a stop ended that it was stopped, not that it failed', () => {
+    const steps = [
+      step('Ran the tests', { state: 'failed', ended: 1000 }),
+      step('Ran the server', { state: 'failed', ended: 5900 }),
+    ];
+    expect(summary(run(2, { outcome: 'stopped' }), steps).bad).toBe(
+      'Ran the tests failed, ran the server stopped',
+    );
+    expect(summary(run(2), steps).bad).toBe('Ran the tests failed, ran the server failed');
+  });
   it('names what failed or was blocked', () => {
     const steps = [
       step('Read a'),

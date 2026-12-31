@@ -2,6 +2,13 @@
 import type { RunRow, Step } from '../lib/contract';
 import { steps as counted, duration } from '../lib/words';
 
+/** What the person stopped did not fail: the step a stop ended says so. */
+export const stopped = (run: RunRow | undefined, s: Step): boolean =>
+  run?.outcome === 'stopped' &&
+  s.state === 'failed' &&
+  !!run.ended &&
+  (s.ended ?? run.ended) >= run.ended - 2000;
+
 const bad = (s: Step) => s.state === 'failed' || s.state === 'blocked';
 /** A label after the first one goes on in lower case, unless it begins with a name. */
 const after = (label: string) =>
@@ -19,7 +26,9 @@ export function summary(run: RunRow, steps: Step[]): { did: string; bad: string;
   const ok = steps.filter((s) => !bad(s));
   // A thought is named only where there is nothing else.
   const told = ok.some((s) => s.kind !== 'think') ? ok.filter((s) => s.kind !== 'think') : ok;
-  const trouble = steps.filter(bad).map((s) => `${s.label} ${s.state}`);
+  const trouble = steps
+    .filter(bad)
+    .map((s) => `${s.label} ${stopped(run, s) ? 'stopped' : s.state}`);
   const usd = run.usage?.usd;
   return {
     // Where not all of them are held, the first are unknown: only their number is said.

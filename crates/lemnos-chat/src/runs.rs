@@ -1,6 +1,7 @@
 //! The queue and the running runs: starting them, taking their reports and ending them.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -97,6 +98,16 @@ struct Job {
 fn session_of(profile: &Profile) -> String {
     let access = &profile.access;
     serde_json::json!([profile.id, access.harness, access.home]).to_string()
+}
+
+/// Why a run cannot start in `folder`. The default one is made again if it was deleted.
+fn missing_folder(folder: &str, default: &Path) -> Option<String> {
+    let path = Path::new(folder);
+    if path == default {
+        // A failure shows as the folder not being there.
+        let _ = std::fs::create_dir_all(path);
+    }
+    (!path.is_dir()).then(|| format!("The folder {folder} is not there."))
 }
 
 /// The next number of a counter in `meta`.
@@ -670,18 +681,33 @@ impl Core {
             },
         );
         self.bell.ring(&chat, true);
-        if let Some(request) = request {
-            Ok(Next::Start(Box::new(Job {
-                run,
-                chat,
-                attempt: 0,
-                request,
-            })))
-        } else {
-            let reason = "That AI profile is no longer set up.".to_owned();
-            self.finish(state, &run, Ending::Failed, Some(reason))?;
-            Ok(Next::Settled)
-        }
+        self.startable(state, run, chat, request)
+    }
+
+    /// A run just stored goes to the runner, unless it cannot.
+    fn startable(
+        &self,
+        state: &mut State,
+        run: String,
+        chat: String,
+        request: Option<RunRequest>,
+    ) -> Result<Next> {
+        let reason = match request {
+            Some(request) => match missing_folder(&request.folder, &state.config.default_folder) {
+                None => {
+                    return Ok(Next::Start(Box::new(Job {
+                        run,
+                        chat,
+                        attempt: 0,
+                        request,
+                    })));
+                }
+                Some(reason) => reason,
+            },
+            None => "That AI profile is no longer set up.".to_owned(),
+        };
+        self.finish(state, &run, Ending::Failed, Some(reason))?;
+        Ok(Next::Settled)
     }
 
     /// What the runner is asked: without a session the profile knows nothing of what came

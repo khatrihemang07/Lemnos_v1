@@ -88,14 +88,19 @@ impl Core {
                             .and_then(|id| self.profiles.profile(&id))
                             .ok_or_else(|| refused("No AI profile is set up."))?,
                     };
+                    let default = &state.config.default_folder;
+                    // The default one is named by the interface before it exists.
                     let folder = match &send.folder {
-                        Some(folder) if Path::new(folder).is_dir() => folder.clone(),
-                        Some(_) => return Err(refused("That folder is not there.")),
-                        None => {
-                            let folder = &state.config.default_folder;
-                            std::fs::create_dir_all(folder)
+                        Some(folder) if Path::new(folder) != default => {
+                            if !Path::new(folder).is_dir() {
+                                return Err(refused("That folder is not there."));
+                            }
+                            folder.clone()
+                        }
+                        _ => {
+                            std::fs::create_dir_all(default)
                                 .map_err(|e| Error::Refused(format!("No work folder: {e}.")))?;
-                            folder.to_string_lossy().into_owned()
+                            default.to_string_lossy().into_owned()
                         }
                     };
                     let chat = format!("c{}", next(db, "id")?);

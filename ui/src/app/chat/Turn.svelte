@@ -1,19 +1,21 @@
 <!-- One turn: your words in a bubble, or the answer with its live steps, files and what is next. -->
 <script lang="ts">
   import { findLast } from '../lib/last';
-  import { canCarryOn, taker } from '../lib/actions';
+  import { busy, canCarryOn, taker } from '../lib/actions';
   import type { ChatRow, Step } from '../lib/contract';
   import { isShort, liveStep, type Turn } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, counting, duration } from '../lib/words';
+  import { clock, counting, duration, status, steps } from '../lib/words';
   import Files from './Files.svelte';
   import Markdown from './Markdown.svelte';
 
-  let { turn, chat, tail, queued, column, beside, held = false }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string; /** A message below still waits, with its own Carry on. */ held?: boolean } = $props();
+  let { turn, chat, tail, column, beside, held = false }: { turn: Turn; chat: ChatRow; tail: boolean; column: boolean; beside?: string; /** A message below still waits, with its own Carry on. */ held?: boolean } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
   /** Something is already on its way here: no second button for it. */
   const asked = $derived([...shell.store.outbox.list, ...shell.store.outbox.sent].some((e) => e.input.chat === chat.id));
+  // The run at work holds it and its harness has not started: the header's "Working" says it all.
+  const starting = $derived(chat.state === 'working' && !!turn.message?.run);
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
   const running = $derived(liveStep(turn.steps));
   const now = $derived(running?.step);
@@ -41,10 +43,10 @@
 {#if turn.message?.from === 'user'}
   <div class="you" data-turn={turn.key}>{turn.message.text}</div>
   {#if turn.message.cut}{@render rest(turn.message.id)}{/if}
-  {#if turn.message.state === 'sent'}
+  {#if turn.message.state === 'sent' && !starting}
     <p class="queued">
-      {#if queued}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
-      {#if !queued && !shell.away && !asked}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
+      {#if chat.state === 'queued'}{status(chat, shell.away).text}{:else if chat.state === 'working'}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
+      {#if !busy(chat) && !shell.away && !asked}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
     </p>
   {/if}
 {:else}
@@ -61,7 +63,7 @@
       <div class="liveb">
         <b>{running?.label ?? chat.step ?? 'Working'}</b>
         <small>{#if now}{took(now)} on this step,{' '}{/if}{counting(shell.store.now - run!.began)} in all</small>
-        <div class="segs" role="img" aria-label="{before.length} steps done">
+        <div class="segs" role="img" aria-label="{steps(before.length)} done">
           {#each { length: Math.min(10, count) } as _, i (i)}<i></i>{/each}
         </div>
       </div>

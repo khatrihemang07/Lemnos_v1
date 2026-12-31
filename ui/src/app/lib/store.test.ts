@@ -74,6 +74,37 @@ describe('Store', () => {
     expect(store.views.a?.rev).toBe(6);
     expect(store.views.a?.steps.map((s) => s.id)).toEqual(['s0', 's9']);
   });
+  it('has a phone read a working chat whole now and then, and when it is put away', async () => {
+    vi.useFakeTimers();
+    const { c } = client();
+    const asked: unknown[] = [];
+    const query = c.query;
+    c.device = () => ({ kind: 'android', away: false, companion: true });
+    c.query = (async (name: 'chat', input: { id: string; after?: number }) => {
+      if (name === 'list') return [row({ state: 'working' })];
+      if (name !== 'chat') return query(name as 'list', input as never);
+      asked.push(input);
+      return view({ chat: row({ state: 'working' }), rev: (input.after ?? 0) + 1 });
+    }) as never;
+    const store = new Store(c);
+    const work = store.start();
+    await work;
+    await store.watch('a');
+    await store.refresh();
+    expect(asked.at(-1)).toEqual({ id: 'a', after: 1 });
+    vi.setSystemTime(Date.now() + 25_000);
+    await store.refresh();
+    expect(asked.at(-1)).toEqual({ id: 'a' });
+    await store.refresh();
+    expect(asked.at(-1)).toHaveProperty('after');
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await store.idle();
+    expect(asked.at(-1)).toEqual({ id: 'a' });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    work.stop();
+    vi.useRealTimers();
+  });
   it('says what went wrong and can try again', async () => {
     const { c, state } = client();
     state.fail = true;

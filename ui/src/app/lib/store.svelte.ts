@@ -5,6 +5,8 @@ import { busy } from './actions';
 import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
 import { earlier, merge } from './conversation';
 
+/** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
+const WHOLE_EVERY = 20_000;
 const DRAFTS = 'lemnos-drafts';
 const read = (): Record<string, string> => {
   try {
@@ -31,6 +33,8 @@ export class Store {
   error = $state('');
 
   #watched: string[] = [];
+  /** When each chat was last read whole. */
+  #whole: Record<string, number> = {};
   #running: Promise<void> | undefined;
   #again = false;
 
@@ -44,8 +48,16 @@ export class Store {
     const timer = setInterval(() => {
       this.now = this.#time();
     }, 1000);
+    // Leaving the app is the moment to keep what a working chat holds.
+    const away = () => {
+      if (document.visibilityState !== 'hidden' || !this.client.device().companion) return;
+      this.#whole = {};
+      void this.refresh();
+    };
+    document.addEventListener('visibilitychange', away);
     return Object.assign(this.refresh(), {
       stop: () => {
+        document.removeEventListener('visibilitychange', away);
         off();
         clearInterval(timer);
       },
@@ -113,9 +125,13 @@ export class Store {
         }
         const held = this.views[id];
         const row = rows.find((r) => r.id === id);
-        // A phone keeps only whole answers, so it reads one whole again once a run has ended.
-        const ended = client.device().companion && !!held && busy(held.chat) && !!row && !busy(row);
-        const after = held && !ended ? held.rev : undefined;
+        // A phone keeps only whole answers: it reads one whole again once a run has ended, now
+        // and then while one goes on, and when the app is left.
+        const companion = client.device().companion;
+        const stale = Date.now() - (this.#whole[id] ?? 0) >= WHOLE_EVERY;
+        const again = companion && !!held && !!row && (busy(row) ? stale : busy(held.chat));
+        const after = held && !again ? held.rev : undefined;
+        if (after === undefined) this.#whole[id] = Date.now();
         let next = await client.query('chat', after === undefined ? { id } : { id, after });
         let now = held ? merge(held, next, after === undefined) : next;
         // What did not fit in one answer is asked for at once.

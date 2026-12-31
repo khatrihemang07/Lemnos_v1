@@ -20,12 +20,12 @@
   const took = (s: Step) => (s.ended ? duration(s.ended - s.began) : counting(shell.store.now - s.began));
   const ICONS: Record<string, IconName> = { think: 'think', read: 'read', change: 'edit', run: 'run', web: 'web' };
   const more = (s: Step) => s.command || s.output || s.reason || s.thinking || s.links?.length || s.cut;
-  const note = (s: Step) => (stopped(run, s) ? ', stopped' : s.state === 'failed' ? ', failed' : s.state === 'blocked' ? ', blocked' : '');
+  const note = (s: Step) => (s.state === 'failed' ? ', failed' : s.state === 'blocked' ? ', blocked' : '');
   const tail = (text: string) => text.trimEnd().split('\n').slice(-4).join('\n');
 </script>
 
 {#snippet line(s: Step)}
-  <span class="label">{#if shell.phone && !inline}<Icon name={ICONS[s.kind] ?? 'read'} />{/if}<span>{s.label}{#if note(s)}<b class="del">{note(s)}</b>{/if}</span></span><span class="when">{took(s)}</span>
+  <span class="label">{#if shell.phone && !inline}<Icon name={ICONS[s.kind] ?? 'read'} />{/if}<span>{s.label}{#if stopped(run, s)}, stopped{:else if note(s)}<b class="del">{note(s)}</b>{/if}</span></span><span class="when">{took(s)}</span>
 {/snippet}
 
 {#if steps.length < count}<p class="sub">Reading {count - steps.length} earlier {count - steps.length === 1 ? 'step' : 'steps'}</p>{/if}

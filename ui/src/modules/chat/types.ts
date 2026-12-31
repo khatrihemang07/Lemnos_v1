@@ -147,6 +147,7 @@ export type RunRow = {
 	chat: string,
 	title: string,
 	ask: string,
+	why?: string | null,
 	profile: string,
 	harness: Harness,
 	model?: string | null,
@@ -249,4 +250,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "e2bccafa1ff7";
+export const CONTRACT = "171f09f0f991";

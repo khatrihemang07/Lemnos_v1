@@ -21,10 +21,10 @@
     <!-- On the Mac the message box says how long it has been. -->
     {#if shell.phone && !part}<p class="quiet">{counting(shell.store.now - run.began)} in all</p>{/if}
   </div>
-{:else if line.did || line.bad}
+{:else if line.did || line.bad || line.halted}
   <div class="work">
     <button class="line" aria-expanded={open} onclick={() => (open = !open)}>
-      <span class="chev" class:open><Icon name="down" /></span><span class="names">{line.did}{#if line.bad}{#if line.did}{' · '}{/if}<b class="del">{line.bad}</b>{/if}</span>{#if line.meta}<span class="meta">{line.meta}</span>{/if}
+      <span class="chev" class:open><Icon name="down" /></span><span class="names">{line.did}{#if line.halted}{#if line.did}{' · '}{/if}{line.halted}{/if}{#if line.bad}{#if line.did || line.halted}{' · '}{/if}<b class="del">{line.bad}</b>{/if}</span>{#if line.meta}<span class="meta">{line.meta}</span>{/if}
     </button>
     {#if open}<Steps {run} {steps} inline />{/if}
   </div>

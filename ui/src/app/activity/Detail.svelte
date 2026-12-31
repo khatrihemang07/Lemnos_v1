@@ -155,7 +155,7 @@
   <header class="ac-h">
     {#if phone}<h2><Marked text={run.title} {q} /></h2>{/if}
     <p class="ac-sub"><Marked text={profile} {q} />, {run.model || 'model not given'}</p>
-    <p class="ac-ask"><span class="ac-sub">{'You asked: '}</span><Marked text={run.ask} {q} /></p>
+    <p class="ac-ask">{#if !run.why}<span class="ac-sub">{'You asked: '}</span>{/if}<Marked text={run.ask} {q} /></p>
     {#if found.length || clean}
       <section class="ac-sec">
         <h3>Worth knowing</h3>

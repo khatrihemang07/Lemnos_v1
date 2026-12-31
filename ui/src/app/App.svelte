@@ -10,7 +10,7 @@
   import PhoneChat from './chat/PhoneChat.svelte';
   import PhoneList from './chat/PhoneList.svelte';
   import Actions from './frame/Actions.svelte';
-  import { itemsFor } from './frame/context';
+  import { itemsFor, keepSelection, selectionHolder } from './frame/context';
   import Dialog from './frame/Dialog.svelte';
   import Dock from './frame/Dock.svelte';
   import { keyboard } from './frame/keys';
@@ -141,7 +141,7 @@
   }
   function menuKey(e: KeyboardEvent) {
     if (!(e.shiftKey && e.key === 'F10') && e.key !== 'ContextMenu') return;
-    const at = document.querySelector('.row.sel') ?? (e.target as Element);
+    const at = selectionHolder() ?? document.querySelector('.row.sel') ?? (e.target as Element);
     const found = itemsFor(shell, at);
     if (!found) return;
     e.preventDefault();
@@ -161,6 +161,7 @@
     void notices?.opened().then((chat) => chat && shell.openByNotice(chat));
 
     const off = isPhone ? undefined : keyboard(shell, () => places);
+    const unpick = keepSelection(window);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.
     const probe = document.body.appendChild(document.createElement('div'));
     probe.style.cssText = 'position:absolute;width:99px;overflow:scroll;scrollbar-width:thin';
@@ -169,6 +170,7 @@
     return () => {
       work.stop();
       off?.();
+      unpick();
       tapped?.();
       notices?.shown(null);
     };

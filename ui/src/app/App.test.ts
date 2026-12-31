@@ -294,3 +294,53 @@ describe('a profile whose models are not known', () => {
     );
   });
 });
+
+describe('the Mac’s keys', () => {
+  /** Down from Home's line to the first row whose chat is as asked. */
+  async function select(client: FakeClient, fits: (state: string) => boolean) {
+    const rows = await client.query('list', {});
+    screen.getByRole('textbox', { name: 'Find or ask anything' }).focus();
+    for (let i = 0; i < 12; i++) {
+      await press('ArrowDown');
+      const id = document.querySelector<HTMLElement>('.row.sel')?.dataset.chat;
+      const found = rows.find((r) => r.id === id);
+      if (found && fits(found.state)) return found;
+    }
+    throw new Error('no such row');
+  }
+  it('shows the key hints while Option is held', async () => {
+    await open();
+    const root = document.documentElement;
+    await press('Alt', { altKey: true });
+    await vi.waitFor(() => expect(root.classList.contains('opt')).toBe(true));
+    await fireEvent.keyUp(document.body, { key: 'Alt' });
+    expect(root.classList.contains('opt')).toBe(false);
+  });
+  it('stops the selected task with Option and the full stop, after asking', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'working');
+    await press('≥', { code: 'Period', altKey: true });
+    await vi.waitFor(() => expect(act).toHaveBeenCalledWith('stop', { chat: row.id }));
+  });
+  it('waits for the limit, or cancels the wait, with Option W', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'limited' || s === 'waiting');
+    await press('∑', { code: 'KeyW', altKey: true });
+    await vi.waitFor(() =>
+      expect(act).toHaveBeenCalledWith(row.state === 'waiting' ? 'cancelWait' : 'wait', {
+        chat: row.id,
+      }),
+    );
+  });
+  it('gives a stuck task to another AI with Command Return', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'limited' || s === 'waiting');
+    await press('Enter', { metaKey: true });
+    await vi.waitFor(() =>
+      expect(act).toHaveBeenCalledWith('giveTo', expect.objectContaining({ chat: row.id })),
+    );
+  });
+});

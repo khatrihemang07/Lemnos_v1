@@ -65,6 +65,14 @@ describe('words', () => {
     ).toEqual({ lead: 'Two working.', need: 'One needs you.', calm: '' });
     expect(headline([], true)).toEqual({ lead: 'Your Mac is away.', need: '', calm: '' });
   });
+  it('sums up shorter on a phone', () => {
+    expect(headline([row({ unread: true }), row({ id: 'b', unread: true })], false, true)).toEqual({
+      lead: 'All quiet.',
+      need: '2 need you.',
+      calm: '',
+    });
+    expect(headline([row({ state: 'working' })], false, true).lead).toBe('1 working.');
+  });
   it('strips markdown for one-line places', () => {
     expect(plain('**Big** `x`\n\n```\ncode\n```\n- one')).toBe('Big x one');
     expect(firstSentence('All done. Nothing else.')).toBe('All done.');

@@ -86,15 +86,17 @@ const count = (n: number): string => NUMBERS[n] ?? String(n);
 export function headline(
   rows: ChatRow[],
   away: boolean,
+  short = false,
 ): { lead: string; need: string; calm: string } {
   if (away) return { lead: 'Your Mac is away.', need: '', calm: '' };
   const g = groups(rows);
   const working = g.working.filter((r) => r.state === 'working').length;
   const needs = g.needs.length;
+  const say = short ? String : count;
   return {
-    lead: working ? `${count(working)} working.` : 'Nothing is running.',
-    need: needs ? `${count(needs)} ${needs > 1 ? 'need' : 'needs'} you.` : '',
-    calm: needs ? '' : 'Nothing needs you.',
+    lead: working ? `${say(working)} working.` : short ? 'All quiet.' : 'Nothing is running.',
+    need: needs ? `${say(needs)} ${needs > 1 ? 'need' : 'needs'} you.` : '',
+    calm: needs || short ? '' : 'Nothing needs you.',
   };
 }
 

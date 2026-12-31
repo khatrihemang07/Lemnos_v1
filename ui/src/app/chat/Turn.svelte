@@ -9,7 +9,7 @@
   import Files from './Files.svelte';
   import Markdown from './Markdown.svelte';
 
-  let { turn, chat, tail, queued, column }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean } = $props();
+  let { turn, chat, tail, queued, column, beside }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
   const live = $derived(run?.outcome === 'working' && chat.state === 'working');
@@ -20,7 +20,8 @@
   const reason = $derived((tail ? chat.reason : undefined) ?? (run?.outcome === 'working' ? undefined : run?.reason));
   const bad = $derived(run?.outcome === 'failed' || run?.outcome === 'limited' || run?.outcome === 'interrupted' || (tail && (chat.state === 'failed' || chat.state === 'limited')));
   const to = $derived(taker(chat, shell.store.profiles));
-  const column_ = $derived(column && shell.did === run?.id);
+  // Its steps already stand in the column beside the chat.
+  const inColumn = $derived(!!beside && beside === run?.id);
   const count = $derived(turn.steps.length);
   function showDid() {
     shell.did = run!.id;
@@ -45,7 +46,7 @@
     {#if live && shell.phone}
       <div class="liveb">
         <b>{now?.label ?? chat.step ?? 'Working'}</b>
-        <small>{#if now}{took(now)} on this step, {/if}{duration(shell.store.now - run!.began)} in all</small>
+        <small>{#if now}{took(now)} on this step,{' '}{/if}{duration(shell.store.now - run!.began)} in all</small>
         <div class="segs" role="img" aria-label="{before.length} steps done">
           {#each { length: Math.min(10, count) } as _, i (i)}<i></i>{/each}
         </div>
@@ -55,9 +56,9 @@
       <p class="why" class:bad>{reason}{#if tail && chat.state === 'waiting' && chat.resetsAt}{' '}It will try again at {clock(chat.resetsAt)}.{/if}</p>
     {/if}
     {#if turn.files.length}<Files files={turn.files} />{/if}
-    {#if count && (!live || shell.phone) && !column_}
+    {#if count && (!live || shell.phone) && !inColumn}
       <div class="chips">
-        <button class={shell.phone ? 'did' : 'btn'} onclick={showDid}>See what it did{#if shell.phone} ({count} {count === 1 ? 'step' : 'steps'}){/if}</button>
+        <button class={shell.phone ? 'did' : 'btn'} onclick={showDid}>See what it did{#if shell.phone}{' '}({count} {count === 1 ? 'step' : 'steps'}){/if}</button>
       </div>
     {/if}
     {#if tail && !shell.away}

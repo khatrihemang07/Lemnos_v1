@@ -69,7 +69,7 @@
     {#if shell.away && shell.store.device.savedAt}<p class="saved">Saved {clock(shell.store.device.savedAt)}</p>{/if}
     <div class="box">
       <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
-      <button class="send" disabled={shell.away || (!stopping && !text.trim())} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
+      <button class="send" disabled={shell.away} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
         {#if stopping}<i></i>{:else}<Icon name="send" />{/if}
       </button>
     </div>

@@ -6,7 +6,7 @@
   import { useShell } from '../lib/shell.svelte';
   import Turn from './Turn.svelte';
 
-  let { id, column = false, end = $bindable(true), newchat }: { id: string | null; column?: boolean; end?: boolean; newchat?: import('svelte').Snippet } = $props();
+  let { id, column = false, beside, end = $bindable(true), newchat }: { id: string | null; column?: boolean; beside?: string; end?: boolean; newchat?: import('svelte').Snippet } = $props();
   const shell = useShell();
   const view = $derived(id ? shell.store.views[id] : undefined);
   const chat = $derived(shell.store.row(id));
@@ -64,6 +64,7 @@
           {turn}
           {chat}
           {column}
+          {beside}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
           queued={!!running && busy(chat) && turn.message?.from === 'user' && turn.message.at > running.began}
         />

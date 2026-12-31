@@ -45,10 +45,11 @@
   .copy { position: absolute; right: 8px; top: 8px; }
   :global(.lm.mac) .copy { height: 32px; font-size: 13px; }
   :global(.lm.phone) .md > :global(* + *) { margin-top: 12px; }
+  :global(.lm.phone) ul { padding-left: 4px; }
   :global(.lm.phone) li::before { background: var(--l3); }
   :global(.lm.phone) .md :global(code) { background: var(--plane); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
   :global(.lm.phone) .code { margin-inline: 0; border-radius: var(--r2); display: flex; flex-direction: column; }
   :global(.lm.phone) .copy { position: static; margin-left: auto; background: none; box-shadow: none; color: var(--lamp); }
   :global(.lm.phone) pre { padding: 0 16px 16px; overscroll-behavior-x: contain; font-size: 13px; }
-  :global(.lm.phone) pre code { background: none; padding: 0; }
+  :global(.lm.phone) .md pre :global(code) { background: none; padding: 0; }
 </style>

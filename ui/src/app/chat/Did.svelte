@@ -27,7 +27,7 @@
 {/snippet}
 
 <p class="sub">
-  {#if total && run}{HARNESS[run.harness]} · {/if}{steps.length} {steps.length === 1 ? 'step' : 'steps'}{#if total}{' '}· {duration(ms)}{/if} · {cost}
+  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{steps.length} {steps.length === 1 ? 'step' : 'steps'}{#if total}{' '}· {duration(ms)}{/if} · {cost}
 </p>
 <h3>Steps</h3>
 {#if steps.length}

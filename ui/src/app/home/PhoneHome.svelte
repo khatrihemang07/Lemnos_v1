@@ -8,7 +8,7 @@
   const who = $derived(shell.who('home'));
   const g = $derived(groups(shell.store.rows));
   const lists = $derived([g.needs, g.working, g.rest].filter((l) => l.length));
-  const head = $derived(headline(shell.store.rows, shell.away));
+  const head = $derived(headline(shell.store.rows, shell.away, true));
   const quiet = $derived(!shell.store.loaded || shell.store.error);
 </script>
 

@@ -481,7 +481,7 @@ export class FakeClient implements Client {
     files: Script['files'] = [],
   ): void {
     const at = Date.now() - ago;
-    this.#say(c, 'user', ask, { at: at - 200_000 });
+    this.#say(c, 'user', ask, { at: at - 20_000 });
     const id = `r${++this.#n}`;
     const secs = plan.reduce((a, s) => a + s[2], 0) || 2;
     let began = at - secs * 1000;

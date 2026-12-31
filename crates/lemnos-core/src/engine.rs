@@ -130,7 +130,14 @@ impl Engine {
         let listener = Arc::new(Listener::new());
         let store = Arc::new(Mutex::new(store));
         let record = Record::open(&data_dir);
-        let hub = Arc::new(Hub::new(runner, store.clone(), record, listener.clone()));
+        let models = data_dir.join("ai-models.json");
+        let hub = Arc::new(Hub::new(
+            runner,
+            store.clone(),
+            record,
+            listener.clone(),
+            models,
+        ));
         let slots = manifests
             .into_iter()
             .map(|(manifest, module)| Slot {
@@ -179,6 +186,7 @@ impl Engine {
             let _finishing = self.launch.finishing();
             self.start_enabled();
             last();
+            self.ai_learn();
         }
         self.changed(Touched::Everything);
     }

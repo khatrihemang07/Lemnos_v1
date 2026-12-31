@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lemnos_core::{
-    AiAccess, AiAnswer, AiBounds, AiFate, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget,
-    AiTool, AiTrigger, AiUsage, AppError, Caller, Change, Device, Engine, ErrorCode, ItemRef,
-    Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef, api,
+    AiAbout, AiAccess, AiAnswer, AiBounds, AiFate, AiFound, AiReport, AiRequest, AiRunner, AiStop,
+    AiTarget, AiTool, AiTrigger, AiUsage, AppError, Caller, Change, Device, Engine, ErrorCode,
+    ItemRef, Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef, api,
 };
 use serde_json::{Value, json};
 
@@ -44,6 +44,10 @@ struct FakeAi {
     on_key: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// What is installed, when not the usual Codex alone.
     tools: Vec<AiTool>,
+    /// What a tool lists when asked; nothing is how asking fails.
+    lists: Mutex<Vec<String>>,
+    /// While set, the next listing waits for it.
+    slow: Mutex<Option<Receiver<()>>>,
 }
 
 impl AiRunner for FakeAi {
@@ -59,6 +63,20 @@ impl AiRunner for FakeAi {
                 signed_in: Some(true),
             })
             .collect()
+    }
+
+    fn about(&self, _: &str, target: &AiTarget) -> AiAbout {
+        if !matches!(target, AiTarget::Tool { .. }) {
+            return AiAbout::default();
+        }
+        let slow = self.slow.lock().unwrap().take();
+        if let Some(slow) = slow {
+            let _ = slow.recv_timeout(WAIT);
+        }
+        AiAbout {
+            account: None,
+            models: self.lists.lock().unwrap().clone(),
+        }
     }
 
     fn check(&self, target: &AiTarget) -> Result<AiTarget, AppError> {
@@ -285,6 +303,8 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
             refuse_keys: AtomicBool::new(false),
             on_key: Mutex::default(),
             tools: vec![AiTool::Codex],
+            lists: Mutex::default(),
+            slow: Mutex::default(),
         })
     };
     let (answered, answers) = channel();
@@ -1851,6 +1871,8 @@ fn open_with_tools(dir: &std::path::Path, tools: &[AiTool]) -> Engine {
         refuse_keys: AtomicBool::new(false),
         on_key: Mutex::default(),
         tools: tools.to_vec(),
+        lists: Mutex::default(),
+        slow: Mutex::default(),
     });
     Engine::with_ai(dir, Vec::new(), device(&[]), ai).unwrap()
 }
@@ -1922,4 +1944,76 @@ fn without_claude_the_first_found_is_the_default_and_finding_nothing_looks_again
         names(&engine),
         [named("Codex", true), named("Command Code", false)]
     );
+}
+
+impl World {
+    fn lists(&self, models: &[&str]) {
+        *self.ai.lists.lock().unwrap() = models.iter().map(|m| (*m).to_owned()).collect();
+    }
+
+    /// What the `@` picker is given: asking it looks nothing up.
+    fn picker(&self) -> Vec<String> {
+        self.ctx().ai().profiles().remove(0).models
+    }
+
+    fn until_picker(&self, models: &[&str]) {
+        let end = std::time::Instant::now() + WAIT;
+        while self.picker() != models {
+            assert!(std::time::Instant::now() < end, "{:?}", self.picker());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Holds back the next listing until the sender is used or dropped.
+    fn hold_listing(&self) -> Sender<()> {
+        let (release, gate) = channel();
+        *self.ai.slow.lock().unwrap() = Some(gate);
+        release
+    }
+}
+
+#[test]
+fn model_lists_are_looked_up_at_launch_and_are_there_at_once_the_next_time() {
+    let w = world();
+    w.lists(&["one"]);
+    w.save(tool("Codex", "codex", None));
+    w.turn("writer", true).unwrap();
+    w.until_picker(&["one"]);
+
+    // A tool that fails keeps the old list, which is there at once.
+    w.lists(&[]);
+    let w = w.restart();
+    assert_eq!(w.picker(), ["one"]);
+    assert_eq!(w.view()["connections"][0]["models"], json!(["one"]));
+    let id = w.view()["connections"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.call("ai_connection_test", json!({ "id": id }));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(w.picker(), ["one"]);
+
+    // Looked up at launch with nothing asking for it, and the interface is told.
+    w.lists(&["two"]);
+    let release = w.hold_listing();
+    let w = w.restart();
+    assert_eq!(w.picker(), ["one"], "a slow tool held the list back");
+    while w.changes.try_recv().is_ok() {}
+    release.send(()).unwrap();
+    w.until_picker(&["two"]);
+    w.changes.recv_timeout(WAIT).unwrap();
+    assert_eq!(w.view()["connections"][0]["models"], json!(["two"]));
+
+    // And the new one is what is kept.
+    w.lists(&[]);
+    assert_eq!(w.restart().picker(), ["two"]);
+}
+
+#[test]
+fn the_profiles_made_at_first_launch_have_their_models_too() {
+    let w = world();
+    w.lists(&["one"]);
+    w.engine.ai_find_profiles().unwrap().join().unwrap();
+    w.turn("writer", true).unwrap();
+    w.until_picker(&["one"]);
 }

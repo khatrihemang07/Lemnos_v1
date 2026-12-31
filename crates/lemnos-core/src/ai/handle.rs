@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::connections::models;
 use super::hub::{Hub, Job, Runs};
+use super::known;
 use super::runner::{AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiStop};
 use super::store::{Book, Saved};
 use super::types::{AiProfile, AiTarget};
@@ -54,7 +55,7 @@ impl Ai {
         if self.default_profile().is_none() {
             return Vec::new();
         }
-        let mut runs = self.hub.runs();
+        let runs = self.hub.runs();
         let store = lock(&self.hub.store);
         Book::read(&store)
             .connections
@@ -64,7 +65,10 @@ impl Ai {
                 name: c.name.clone(),
                 target: c.target.clone(),
                 key: None,
-                models: models(&c.target, runs.peek_about(&c.id)),
+                models: models(
+                    &c.target,
+                    runs.peek_about(&c.id, &known::service(&c.target)),
+                ),
             })
             .collect()
     }

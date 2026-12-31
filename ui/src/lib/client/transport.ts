@@ -10,6 +10,8 @@ export type DeviceInfo = {
   engineName: string | null;
   removed: boolean;
   canPair: boolean;
+  /** When a companion last heard from its engine, in Unix milliseconds. */
+  heardAt?: number | null;
 };
 
 /**

@@ -12,6 +12,8 @@ export class Model {
   storage = $state.raw<StorageInfo | null>(null);
   profiles = $state.raw<Profile[]>([]);
   failed = $state(false);
+  /** The read under way, so that an older one ending late says nothing. */
+  #asked = 0;
 
   constructor(
     readonly engine: Engine,
@@ -21,9 +23,11 @@ export class Model {
   ) {}
 
   async load() {
+    const mine = ++this.#asked;
     const read = async <T>(run: () => Promise<T>, take: (v: T) => void) => {
       try {
-        take(await run());
+        const value = await run();
+        if (mine === this.#asked) take(value);
         return true;
       } catch {
         return false;
@@ -51,6 +55,7 @@ export class Model {
         (v) => (this.profiles = v),
       ),
     ]);
+    if (mine !== this.#asked) return;
     this.failed = results.includes(false);
     // What is stored is one section's detail: without it the rest still stands.
     await read(

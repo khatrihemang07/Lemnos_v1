@@ -61,6 +61,8 @@ export function fakeTransport(options: Options = {}) {
     removing: false,
     /** Acts arrive and are run, and their answers are lost. */
     swallow: false,
+    /** The connection goes as soon as an act is answered: what follows fails, or never ends. */
+    after: '' as '' | 'silent' | 'hang',
     /** No AI is set up. */
     noProfiles: false,
     /** When set, Command Code offers this many models. */
@@ -182,6 +184,12 @@ export function fakeTransport(options: Options = {}) {
       // A phone or browser keeps its own look, whether or not the Mac answers.
       if (ownLook(method, params)) return answer(method, params);
       if (state.silent) throw unreachable;
+      if (
+        state.after === 'hang' &&
+        method !== 'module_act' &&
+        calls.some((c) => c[0] === 'module_act')
+      )
+        return new Promise(() => {});
       if (state.removing) {
         Object.assign(device, { role: 'none', removed: true, canPair: true });
         throw { code: 'not_paired', message: 'This device is not paired with your Mac.' };
@@ -198,6 +206,7 @@ export function fakeTransport(options: Options = {}) {
           };
         });
       const value = await answer(method, params);
+      if (state.after === 'silent' && method === 'module_act') state.silent = true;
       if (state.swallow && method === 'module_act')
         throw {
           code: 'unconfirmed',

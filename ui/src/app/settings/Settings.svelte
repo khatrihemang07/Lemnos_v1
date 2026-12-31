@@ -280,8 +280,8 @@
     <section class="se-group">
       <h2>Reading</h2>
       <div class="se-card">
-        <Choice {phone} id="textSize" name="Text size" help="For messages and answers" lit={lit === 'textSize'} options={SIZES} value={s.textSize} onchange={(v) => void model.set({ textSize: v as TextSize })} />
-        <p class="se-sample se-size-{s.textSize === 'small' ? 's' : s.textSize === 'large' ? 'l' : 'm'}">The lamp is lit. Your notes are ready to read.</p>
+        <Choice {phone} id="textSize" name="Text size" help="On every screen" lit={lit === 'textSize'} options={SIZES} value={s.textSize} onchange={(v) => void model.set({ textSize: v as TextSize })} />
+        <p class="se-sample">The lamp is lit. Your notes are ready to read.</p>
         <Switch {phone} id="reduceMotion" name="Reduce motion" help="Things appear without sliding" lit={lit === 'reduceMotion'} checked={s.reduceMotion} onchange={(v) => void model.set({ reduceMotion: v })} />
       </div>
     </section>

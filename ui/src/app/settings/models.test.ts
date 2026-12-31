@@ -44,3 +44,33 @@ describe('a profile’s models', () => {
     await vi.waitFor(() => expect(JSON.stringify(saved)).toContain('maker/Model-5-long'));
   });
 });
+
+describe('a page read again while an older read is still under way', () => {
+  it('keeps what the newer read found, not the older one’s failure', async () => {
+    const fake = fakeEngine();
+    const call = fake.engine.call.bind(fake.engine);
+    let drop = () => {};
+    let first = true;
+    fake.engine.call = (async (method: never, params: never) => {
+      if (method === 'ai_view' && first) {
+        first = false;
+        await new Promise<void>((_, reject) => {
+          drop = () => reject(new Error('lost'));
+        });
+      }
+      return call(method, params);
+    }) as typeof fake.engine.call;
+    const { client } = fakeClient();
+    let changed = () => {};
+    client.onChange = (l) => {
+      changed = l;
+      return () => {};
+    };
+    render(Settings, { client, engine: fake.engine, phone: false });
+    changed();
+    await screen.findAllByText(/is the default/);
+    drop();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Could not reach the engine.')).toBeNull();
+  });
+});

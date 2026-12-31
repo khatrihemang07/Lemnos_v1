@@ -116,6 +116,22 @@ describe('Store', () => {
     expect(store.error).toBe('');
     expect(store.rows).toHaveLength(1);
   });
+  it('takes how it stands with the Mac from the session at once, a read under way or not', async () => {
+    const { c, state, fire } = client();
+    const store = new Store(c);
+    await store.start();
+    state.away = true;
+    fire();
+    await store.idle();
+    // A read that does not end: a connection that died without a word.
+    c.query = (() => new Promise(() => {})) as Client['query'];
+    state.away = false;
+    fire();
+    expect(store.device.away).toBe(false);
+    state.away = true;
+    fire();
+    expect(store.device.away).toBe(true);
+  });
   it('keeps drafts across a restart', () => {
     const { c } = client();
     new Store(c).draft('a', 'half a thought');

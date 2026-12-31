@@ -21,6 +21,8 @@ mod tests;
 pub trait EngineLink: Send + Sync {
     /// Where it stands.
     fn status(&self) -> CompanionStatus;
+    /// When it last heard from the Mac.
+    fn heard_at(&self) -> Option<u64>;
     /// Asks the engine.
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError>;
     /// The last answer to the same call.
@@ -36,6 +38,9 @@ pub trait EngineLink: Send + Sync {
 impl EngineLink for Arc<Companion> {
     fn status(&self) -> CompanionStatus {
         Companion::status(self)
+    }
+    fn heard_at(&self) -> Option<u64> {
+        Companion::heard_at(self)
     }
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
         Companion::call(self, method, params)
@@ -176,6 +181,7 @@ impl<L: EngineLink> Host for Phone<L> {
             engine_name: status.engine_name,
             removed: status.removed,
             can_pair: true,
+            heard_at: self.link.heard_at(),
         }
     }
 

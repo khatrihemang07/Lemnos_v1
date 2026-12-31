@@ -5,6 +5,7 @@
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
+  import Unsent from '../chat/Unsent.svelte';
   import AwayNote from '../states/AwayNote.svelte';
   import NewWaiting from '../states/NewWaiting.svelte';
   import NoProfile from '../states/NoProfile.svelte';
@@ -58,6 +59,7 @@
       (e.currentTarget as HTMLInputElement).value = value;
     }
     shell.find = value;
+    delete shell.store.unsent.home;
     shell.sel = value.trim() ? (homeList(groups(shell.store.rows), value, shell.away)[0]?.id ?? null) : null;
     if (at) shell.pickProfile('home', input!.parentElement!);
   }
@@ -80,6 +82,7 @@
         <span>{who.name}</span><small>{modelName(who.model)}</small>
       </button>
     </div>
+    <Unsent box="home" />
     <div class="list" bind:this={list}>
       <div class="c" style="opacity: {caret.on ? 1 : 0}; transform: translateY({caret.top}px); height: {caret.height}px"></div>
       {#each rows as x, i (x.id)}

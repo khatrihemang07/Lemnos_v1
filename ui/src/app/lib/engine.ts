@@ -19,8 +19,6 @@ export type Standing = {
   refusal(): string | null;
   /** Reads come from the saved copy without asking the engine first. */
   savedFirst(): boolean;
-  /** The engine is being asked and has not answered yet. */
-  checking(): boolean;
   /** A saved copy read at `at` is being shown. */
   saw(at: number): void;
   companion(): boolean;
@@ -34,22 +32,6 @@ export type Standing = {
 /** What a device kind has that a browser does not. */
 export type Native = Pick<Client, 'contextMenu' | 'pickFolder'>;
 
-/** When this device last changed something on the Mac: a copy older than that is no longer so. */
-export const CHANGED = 'lemnos.changed';
-const changedAt = () => {
-  try {
-    return Number(localStorage.getItem(CHANGED) ?? 0);
-  } catch {
-    return 0;
-  }
-};
-const noteChange = () => {
-  try {
-    localStorage.setItem(CHANGED, String(Date.now()));
-  } catch {
-    // Without storage it is known only while the app is open, which the Mac answers anyway.
-  }
-};
 const NOT_SENT = 'Your Mac did not answer, so nothing was changed.';
 
 const code = (e: unknown) => (e instanceof ApiError ? e.code : null);
@@ -103,14 +85,8 @@ export class EngineClient implements Client {
     // Only a whole answer is saved: a part since a `rev` has no copy of its own.
     const { after: _, ...whole } = input as { after?: number };
     const copy = await this.link.saved('module_query', { ...params, input: whole });
-    // While the Mac is asked, only a copy that is still so may stand in for it. Once it is known
-    // to be away, an old one is shown too, under the time it was read.
-    const past =
-      this.standing.checking() && (copy?.current === false || (copy?.at ?? 0) <= changedAt());
-    if (!past && (!copy || copy.contract !== CONTRACT))
-      throw new ApiError('unreachable', NOT_SAVED);
-    if (!copy || copy.contract !== CONTRACT || past)
-      throw new ApiError('unreachable', 'Could not reach your Mac.');
+    // An old one is shown too, also while the Mac is asked: under the time it was read.
+    if (!copy || copy.contract !== CONTRACT) throw new ApiError('unreachable', NOT_SAVED);
     this.standing.saw(copy.at);
     return copy.value as Queries[N]['answer'];
   }
@@ -130,15 +106,11 @@ export class EngineClient implements Client {
         ...(request ? { request } : {}),
       });
       this.standing.reached();
-      noteChange();
       // `send` answers with the chat's id and `export` with where it went, in the message.
       return (name === 'send' || name === 'export' ? outcome.message : undefined) as never;
     } catch (error) {
       // It may or may not have happened: read what is there now.
-      if (code(error) === 'unconfirmed') {
-        noteChange();
-        this.changed();
-      }
+      if (code(error) === 'unconfirmed') this.changed();
       if (code(error) !== 'unreachable') throw error;
       this.standing.lost();
       throw this.standing.companion() ? new ApiError('unreachable', NOT_SENT) : error;

@@ -12,6 +12,8 @@
   let { turn, chat, tail, queued, column, beside, held = false }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string; /** A message below still waits, with its own Carry on. */ held?: boolean } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
+  /** Something is already on its way here: no second button for it. */
+  const asked = $derived([...shell.store.outbox.list, ...shell.store.outbox.sent].some((e) => e.input.chat === chat.id));
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
   const running = $derived(liveStep(turn.steps));
   const now = $derived(running?.step);
@@ -37,7 +39,7 @@
   {#if turn.message.state === 'sent'}
     <p class="queued">
       {#if queued}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
-      {#if !queued && !shell.away}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
+      {#if !queued && !shell.away && !asked}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
     </p>
   {/if}
 {:else}
@@ -67,7 +69,7 @@
         <button class={shell.phone ? 'did' : 'btn'} onclick={showDid}>See what it did{#if shell.phone}{' '}({count} {count === 1 ? 'step' : 'steps'}){/if}</button>
       </div>
     {/if}
-    {#if tail && !shell.away && !shell.store.outbox.list.some((e) => e.input.chat === chat.id)}
+    {#if tail && !shell.away && !asked}
       {#if stuck}
         <div class="acts">
           {#if to}<button class="btn main" onclick={() => shell.give(chat.id)}>Give it to {to.name}</button>{/if}

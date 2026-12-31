@@ -70,7 +70,7 @@
     if (at) shell.pickProfile('home', input!.parentElement!);
   }
   const steps = (c: ChatRow) => shell.store.views[c.id]?.steps.filter((s) => s.run === shell.store.views[c.id]?.runs.at(-1)?.id && s.state === 'done').length ?? 0;
-  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile)}${c.model ? `, ${modelName(c.model)}` : ''}`;
+  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile, c.harness)}${c.model ? `, ${modelName(c.model)}` : ''}`;
 </script>
 
 <div class="scroll">

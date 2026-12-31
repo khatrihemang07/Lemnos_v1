@@ -1,6 +1,7 @@
 // What the screens know of the engine. It asks again after each change, and for a chat it
 // already holds it asks only for what is newer than its `rev`.
 
+import { ApiError } from '../../lib/client/client';
 import { busy } from './actions';
 import {
   type Acts,
@@ -294,17 +295,22 @@ export class Store {
     }
     if (folders.status === 'fulfilled') this.folders = folders.value;
     // Only two whole lists from the Mac itself can say that a chat has gone.
-    if (archived.status === 'fulfilled' && !this.device.away) this.#sweep([...rows, ...old]);
+    if (archived.status === 'fulfilled' && !this.device.away) await this.#sweep([...rows, ...old]);
     return rows;
   }
 
-  #sweep(rows: ChatRow[]): void {
+  async #sweep(rows: ChatRow[]): Promise<void> {
     const there = new Set(rows.map((r) => r.id));
     for (const id of this.#known) {
       // Kept as known: something may yet be put in its box.
-      if (there.has(id)) continue;
-      const text = this.drafts[id];
-      if (text) this.adrift(id, text);
+      if (there.has(id) || !this.drafts[id]) continue;
+      // The two lists are not one moment: only the chat itself can say that it has gone.
+      try {
+        await this.client.query('chat', { id });
+      } catch (e) {
+        const text = this.drafts[id];
+        if (text && e instanceof ApiError && e.code === 'not_found') this.adrift(id, text);
+      }
     }
     for (const id of there) this.#known.add(id);
   }

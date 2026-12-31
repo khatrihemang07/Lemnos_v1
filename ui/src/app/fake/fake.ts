@@ -1,6 +1,7 @@
 // A pretend engine with invented chats. It plays live steps, keeps the queue and answers the
 // contract's queries and acts, so the screens can be built and tested without the real one.
 
+import { ApiError } from '../../lib/client/client';
 import type {
   Acts,
   ChatRow,
@@ -281,7 +282,7 @@ export class FakeClient implements Client {
   }
   #get(id: string): Chat {
     const chat = this.#chats.find((c) => c.row.id === id);
-    if (!chat) throw new Error('This chat is gone.');
+    if (!chat) throw new ApiError('not_found', 'This chat is gone.');
     return chat;
   }
 

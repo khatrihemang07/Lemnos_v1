@@ -67,15 +67,16 @@ export class Outbox {
   }
 
   /**
-   * Asks under a new number. Not done while the outcome is unknown, or while the same sent
-   * before is still open; throws where it is known that nothing happened.
+   * Asks under a new number. A Carry on or Give it to that is still open is not asked again;
+   * the same message is, once the first is settled. Not done while the outcome is unknown, or
+   * while it waits; throws where it is known that nothing happened.
    */
   async send(
     name: Kind,
     input: Kept['input'],
   ): Promise<{ done: true; answer: unknown } | { done: false }> {
     const twin = [...this.list].reverse().find((e) => same(e, name, input));
-    if (twin && Date.now() - twin.at < REPEAT) return { done: false };
+    if (twin && (name !== 'send' || Date.now() - twin.at < REPEAT)) return { done: false };
     const state = twin ? 'waiting' : 'sending';
     const entry: Entry = { request: number(), name, input, at: Date.now(), state };
     this.list.push(entry);

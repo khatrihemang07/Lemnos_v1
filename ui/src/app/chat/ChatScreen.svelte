@@ -21,6 +21,8 @@
   const who = $derived(shell.who('chat'));
   const text = $derived(shell.store.drafts[key] ?? '');
   const running = $derived(!!chat && busy(chat));
+  const gone = $derived(!shell.away && shell.gone);
+  const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
   let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
@@ -82,6 +84,9 @@
       <Unsent box={shell.openId ?? 'new'} />
       {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
       <div class="box">
+        {#if gone && chat}
+          <div class="status"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(chat.id)}>Give it to {heir.name}</button>{/if}</div>
+        {/if}
         {#if shell.away}
           <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
@@ -96,7 +101,7 @@
           <button class="btn quiet" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
             <span class="who"><span>{who.name}</span><small>{modelName(who.model)}</small></span><Icon name="down" />
           </button>
-          <button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
+          <button class="btn main" disabled={shell.away || gone || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
         </div>
       </div>
     </div>

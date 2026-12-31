@@ -120,6 +120,23 @@ describe('Outbox', () => {
     expect(client.act).toHaveBeenCalledTimes(6);
     expect(new Set(numbers(client)).size).toBe(6);
   });
+  it('ignores a second Carry on or Give it to while one is open, however late', async () => {
+    vi.useFakeTimers();
+    const { client, box } = setup(async () => {
+      throw lost();
+    });
+    for (const [name, input] of [
+      ['carryOn', { chat: 'a' }],
+      ['giveTo', { chat: 'b', profile: 'p' }],
+    ] as const) {
+      await box.send(name, input);
+      vi.advanceTimersByTime(60_000);
+      expect(await box.send(name, input)).toEqual({ done: false });
+    }
+    expect(box.list.map((e) => e.name)).toEqual(['carryOn', 'giveTo']);
+    expect(client.act).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
   it('holds the same message, sent again later, behind the first under its own number', async () => {
     vi.useFakeTimers();
     let open = true;

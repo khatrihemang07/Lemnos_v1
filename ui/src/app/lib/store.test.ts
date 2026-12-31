@@ -106,6 +106,21 @@ describe('Store', () => {
     work.stop();
     vi.useRealTimers();
   });
+  it('keeps the draft of a chat that only moved between the two lists', async () => {
+    localStorage.clear();
+    const { c } = client();
+    const query = c.query;
+    let archiving = false;
+    // Archived after the archive was read and before the list was: in neither.
+    c.query = (async (name: 'list', input: never) =>
+      name === 'list' && archiving ? [] : query(name, input)) as never;
+    const store = new Store(c);
+    await store.start();
+    store.draft('a', 'half a thought');
+    archiving = true;
+    await store.refresh();
+    expect(store.drafts).toEqual({ a: 'half a thought' });
+  });
   it('says what went wrong and can try again', async () => {
     const { c, state } = client();
     state.fail = true;

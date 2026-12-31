@@ -120,5 +120,6 @@ export const plain = (text: string): string =>
 
 export const firstSentence = (text: string): string => plain(text).split(/(?<=[.?!])\s/)[0] ?? '';
 
-export const profileName = (profiles: Profile[], id: string): string =>
-  profiles.find((p) => p.id === id)?.name ?? id;
+/** A removed profile is named after its harness. */
+export const profileName = (profiles: Profile[], id: string, harness?: Harness): string =>
+  profiles.find((p) => p.id === id)?.name ?? (harness ? HARNESS[harness] : id);

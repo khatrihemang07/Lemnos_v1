@@ -15,6 +15,7 @@ import {
 import { haptic } from './host';
 import { named } from './models';
 import { Store } from './store.svelte';
+import { profileName } from './words';
 
 export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';
 export const PLACES: [Place, string][] = [
@@ -274,9 +275,21 @@ export class Shell {
     const profile = this.store.profiles.find((p) => p.id === id);
     return {
       id,
-      name: profile?.name ?? id,
+      name: profileName(this.store.profiles, id, chat?.harness),
       model: choice?.model ?? chat?.model ?? profile?.models[0] ?? '',
     };
+  }
+
+  /** Whether the AI that would answer in the open chat has been removed. */
+  get gone(): boolean {
+    const { profiles, profilesRead } = this.store;
+    return !!this.chat && profilesRead && !profiles.some((p) => p.id === this.who('chat').id);
+  }
+
+  /** Who a chat is offered to; where its own AI was removed, one of the same harness will do. */
+  heir(row: ChatRow): Profile | undefined {
+    const kept = this.store.profiles.some((p) => p.id === row.profile);
+    return taker(row, this.store.profiles) ?? (kept ? undefined : this.defaultProfile);
   }
 
   choose(key: string, profile: string, model: string): void {
@@ -295,6 +308,10 @@ export class Shell {
     delete this.store.unsent[box];
     if (this.away || navigator.onLine === false) {
       this.store.unsent[box] = 'Not sent. Your Mac cannot be reached.';
+      return;
+    }
+    if (where === 'chat' && this.gone) {
+      this.store.unsent[box] = 'Not sent. Its AI was removed.';
       return;
     }
     const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
@@ -362,7 +379,7 @@ export class Shell {
 
   async give(id: string): Promise<void> {
     const row = this.store.row(id);
-    const to = row && taker(row, this.store.profiles);
+    const to = row && this.heir(row);
     if (!to) return;
     const model = to.models[0];
     delete this.chosen[id];
@@ -430,7 +447,8 @@ export class Shell {
           } else if (name === 'giveTo') {
             const { chat, profile } = input as Acts['giveTo']['input'];
             delete this.chosen[chat];
-            const to = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
+            const harness = this.store.row(chat)?.harness ?? row.harness;
+            const to = profileName(this.store.profiles, profile, harness);
             this.say(`${to} has it now.`);
           }
         },

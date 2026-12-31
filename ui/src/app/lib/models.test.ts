@@ -6,7 +6,8 @@ describe('model names', () => {
     expect(modelName('deepseek/DeepSeek-V4-Pro')).toBe('DeepSeek-V4-Pro');
     expect(modelName('a/b/c-1')).toBe('c-1');
     expect(modelName('opus')).toBe('opus');
-    expect(modelName('')).toBe('');
+    expect(modelName('')).toBe('Its own default');
+    expect(named([])).toEqual([{ id: '', name: 'Its own default' }]);
     expect(modelName('odd/')).toBe('odd/');
   });
   it('say the full id only where two would look the same', () => {

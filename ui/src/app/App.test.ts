@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { FakeClient, type Mode } from './fake/fake';
 
@@ -234,5 +234,41 @@ describe('Phone', () => {
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Count the files');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+});
+
+describe('a profile whose models are not known', () => {
+  const bare = async (phone = false) => {
+    const all = FakeClient.prototype.profiles;
+    vi.spyOn(FakeClient.prototype, 'profiles').mockImplementation(async function (this: FakeClient) {
+      const list = await all.call(this);
+      return [...list, { id: 'local', name: 'My server', harness: 'codex' as const, models: [] }];
+    });
+    return open('quiet', phone);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is in the @ picker, with its own default', async () => {
+    const user = userEvent.setup();
+    const client = await bare();
+    const act = vi.spyOn(client, 'act');
+    const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
+    await user.type(find, '@');
+    await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
+    await user.type(find, 'Tidy my desk{Enter}');
+    expect(act).toHaveBeenCalledWith(
+      'send',
+      expect.objectContaining({ profile: 'local', model: undefined }),
+    );
+  });
+  it('can be chosen on the phone', async () => {
+    const user = userEvent.setup();
+    await bare(true);
+    await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
+    await user.click(await screen.findByRole('button', { name: /My server/ }));
+    await user.click(await screen.findByRole('button', { name: /Its own default/ }));
+    expect(document.querySelector('[data-who="home"]')!.textContent).toBe(
+      'My serverIts own default',
+    );
   });
 });

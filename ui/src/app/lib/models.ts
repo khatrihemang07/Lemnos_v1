@@ -3,11 +3,17 @@
 /** Up to this many are offered side by side; more are chosen from a list with a find field. */
 export const CHIPS = 4;
 
-export const modelName = (id: string): string => id.slice(id.lastIndexOf('/') + 1) || id;
+/** No id: the profile says which, where no list of its models is known. */
+export const OWN_MODEL = 'Its own default';
+
+export const modelName = (id: string): string =>
+  id.slice(id.lastIndexOf('/') + 1) || id || OWN_MODEL;
 
 export type Model = { id: string; name: string; full?: string };
 
-export function named(ids: string[]): Model[] {
+/** What can be chosen of a profile: never nothing. */
+export function named(known: string[]): Model[] {
+  const ids = known.length ? known : [''];
   const seen = new Map<string, number>();
   for (const id of ids) seen.set(modelName(id), (seen.get(modelName(id)) ?? 0) + 1);
   return ids.map((id) => {

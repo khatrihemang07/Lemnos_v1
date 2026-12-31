@@ -170,4 +170,25 @@ mod tests {
                 .is_ok()
         );
     }
+
+    // Invented, in the form v0.1.0 saved them.
+    #[test]
+    fn the_settings_of_the_first_release_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("settings.toml"),
+            "version = 1\n[core]\ntheme = \"dark\"\nquietFrom = \"21:30\"\nkeepActivity = \"days90\"\n[chat]\nenabled = false\n[ai]\ndefault = \"a\"\n[[ai.connections]]\nid = \"a\"\nname = \"Claude\"\nkind = \"tool\"\ntool = \"claude\"\n",
+        )
+        .unwrap();
+        let engine = starts(dir.path());
+        assert_eq!(engine.info().notice, None);
+        let core = serde_json::to_value(engine.settings()).unwrap();
+        let view = engine.ai_view();
+        assert_eq!(view.connections.len(), 1);
+        assert!(view.connections[0].is_default);
+        // Chat was turned off, and stays so.
+        assert!(engine.query("chat", "list", serde_json::json!({})).is_err());
+        assert_eq!(core["theme"], "dark");
+        assert_eq!(core["quietFrom"], "21:30");
+    }
 }

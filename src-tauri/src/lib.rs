@@ -334,7 +334,8 @@ pub fn run() {
         notices,
         chat_shown,
         opened_by_notice,
-        open_notice_settings
+        open_notice_settings,
+        ask_notice_exemption
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(phone::android::plugin());

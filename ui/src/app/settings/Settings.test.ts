@@ -161,7 +161,9 @@ describe('Settings', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
     await screen.findByText('https://example.com/v1, answers only');
     await fireEvent.click(screen.getByRole('button', { name: 'More for My server' }));
-    await fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }));
+    await fireEvent.click(
+      within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }),
+    );
     expect(ask.mock.calls[0]![0].text).toBe(
       'Its key is deleted from this Mac. Its chats stay. Give them to another AI to carry on.',
     );

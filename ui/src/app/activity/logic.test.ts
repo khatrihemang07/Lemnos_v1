@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { RunRow, Step } from '../lib/contract';
 import { clock, cost, dayName, dur } from './format';
 import {
-  eventsOf,
   emptySteps,
+  eventsOf,
   filesOf,
   findings,
   highlight,
@@ -288,9 +288,12 @@ describe('a run with no step to show', () => {
     expect(view({ run: run({ outcome: 'failed' }), filter: 'trouble' })).toBe(
       'Failed. It reported no steps.',
     );
-    expect(view({ run: run({ outcome: 'interrupted', reason: 'Lemnos was closed' }), filter: 'trouble' })).toBe(
-      'Interrupted. Lemnos was closed. It reported no steps.',
-    );
+    expect(
+      view({
+        run: run({ outcome: 'interrupted', reason: 'Lemnos was closed' }),
+        filter: 'trouble',
+      }),
+    ).toBe('Interrupted. Lemnos was closed. It reported no steps.');
   });
   it('says where the search found it, and nothing it did not', () => {
     const held = run({ title: 'Leeks', ask: 'Sow the beans', files: ['garden/beds.md'] });

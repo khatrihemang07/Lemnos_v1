@@ -163,7 +163,10 @@ export function emptySteps(view: {
   const { run, older, filter, q } = view;
   const why: string[] = [];
   const bad = run.outcome !== 'done' && run.outcome !== 'working';
-  if (bad && ((filter === 'trouble' && run.outcome !== 'stopped') || (q && has([run.reason ?? ''], q))))
+  if (
+    bad &&
+    ((filter === 'trouble' && run.outcome !== 'stopped') || (q && has([run.reason ?? ''], q)))
+  )
     why.push(`${OUTCOMES[run.outcome]}.`, ...(run.reason ? [run.reason.replace(/\.?$/, '.')] : []));
   if (filter === 'files' && run.files.length) why.push('It changed the files above.');
   if (q) {

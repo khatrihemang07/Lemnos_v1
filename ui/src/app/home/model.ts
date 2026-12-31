@@ -17,11 +17,12 @@ const bare = (text: string) => text.toLowerCase().replace(/[\s.!?…]+$/, '');
 
 /** What the opened row says below the title: nothing of it twice. */
 export function opened(c: ChatRow, view: ChatView | undefined, account: string): Opened {
-  const from = findLast(view?.messages, (m) => m.from === 'user');
-  const asked = from ? view!.messages.indexOf(from) : -1;
+  const messages = view?.messages.toSorted((a, b) => a.at - b.at);
+  const from = findLast(messages, (m) => m.from === 'user');
+  const asked = from ? messages!.indexOf(from) : -1;
   const ask = plain(from?.text ?? '');
   const said = view
-    ? findLast(view.messages.slice(asked + 1), (m) => m.from === 'ai' && !!m.text)?.text
+    ? findLast(messages!.slice(asked + 1), (m) => m.from === 'ai' && !!m.text)?.text
     : c.latest;
   let answer = plain(said ?? '') || undefined;
   if (answer && bare(answer) === bare(ask)) answer = undefined;

@@ -18,7 +18,9 @@ What the harness crate, the chat library, the chat module and the interface agre
 type Harness = 'claude' | 'codex' | 'commandCode' | 'address'
 type ProfileAccess = { harness: Harness; home?: string; tokenFile?: string; url?: string; key?: string }
   // home: another account's settings folder; tokenFile: a file holding a Claude token; url and key: an own AI address
-type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
+type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string; chat?: string }
+  // chat: whose tool stays open for its next turn; without it the tool leaves with the run
+type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multi: boolean }
 type RunEvent =
   | { type: 'processes'; processes: { pid: number; began: string }[] }  // of the run, the tool first
   | { type: 'session'; id: string }
@@ -29,6 +31,9 @@ type RunEvent =
   | { type: 'step'; step: StepReport }                   // begun; the same key again updates or ends it
   | { type: 'usage'; usage: Usage }                      // the run so far, not what was added
   | { type: 'limit'; resetsAt?: number }
+  | { type: 'took'; id: string }                        // a message given with `say` was taken in
+  | { type: 'asked'; id: string; questions: Question[] }  // it waits for `answer`
+  | { type: 'askEnded'; id: string }                    // no longer open
   | { type: 'ended'; outcome: 'done' | 'failed' | 'stopped'; reason?: string }   // exactly once, last
 type StepReport = { key: string; parent?: string; kind: StepKind; label: string; state: StepState
   command?: string; output?: string; exitCode?: number; files?: FileChange[]; links?: Link[]; thinking?: string; reason?: string }
@@ -41,6 +46,10 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 
 `Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. Runs and skill listings get the login shell's variables over the app's own, read once with the search path (10 s at most for each of two tries), begun behind the launch. The shell is started without the app's own `CLAUDE*` and `AI_AGENT`, so nothing of a surrounding session leaks in; what it then reports is the user's own and is passed on, except what would choose another account of Codex or Command Code. A profile with an account of its own also loses everything that would choose another account or provider (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*`, the `ANTHROPIC_*` credentials). The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
+### Tools that stay open
+
+`handle.say(text, id) -> bool`: true when the turn under way may take the message in, which `took` then confirms; the run does not end before the turn that holds it has. `handle.answer(questionId, answers) -> bool`, one list for each question; false when it is no longer open. `handle.stop()` interrupts the turn and leaves the tool open. `Runner::open()` are the chats whose tool is open, `close(chat)` closes one, `close_all()` blocks until all are gone (quitting, within its patience), `watch_open` tells of changes and `open_processes()` gives what each open tool runs. The library stores those at every change and hands each to `end_left_over` at the next start, as idle tools belong to no run. A tool closes by itself after 10 minutes without a turn, a question or a running child process, and when more than 3 would be open. See `docs/adr/0008`.
+
 ## Queries, `module_query('chat', name, input)`
 
 | Name | Input | Answer |
@@ -52,7 +61,7 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `step` | `{ id }` | `Step`, whole |
 | `message` | `{ id }` | `Message`, whole |
 | `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
-| `ended` | `{}` | `{ runs: RunRow[] }`: those at work, then the 50 that ended last. For the hosts' notices; the interface does not ask it |
+| `ended` | `{}` | `{ runs: RunRow[], asking: { id, chat, title, at }[] }`: runs at work, then the 50 that ended last, and the questions that wait. For the hosts' notices; the interface does not ask it |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], defaultModel?: string, isDefault }[]` |
 | `skills` | `{ profile, folder?: string }` | `Skill[] \| null`, `{ name, description }`; see "Skills" |
@@ -64,7 +73,8 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed' | 'stopped' | 'interrupted'
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
   profile: string; harness: Harness; model?: string; chosen?: string; folder: string; latest: string; at: number; began?: number
-  step?: string; stepsWorking: number; queuePlace?: number; resetsAt?: number; reason?: string }
+  step?: string; stepsWorking: number; queuePlace?: number; resetsAt?: number; reason?: string
+  open: boolean; asks?: { id: string; questions: Question[] } }
 type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[]; older: boolean; olderMessages: boolean; more: boolean }
 type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done'; cut: boolean }
 type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean; cut: boolean }
@@ -124,8 +134,18 @@ The default folder, `~/Lemnos`, is made when it is needed, also when `send` name
 
 Each answers with an `Outcome`, `{ message, undo }`. The `message` of `send` is the chat's id, and of `export` the file written in `~/Downloads`. `send` runs once per request number, also after a restart, and Activity keeps no message text.
 
-`send { chat?, text, skill?, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
+`send { chat?, text, skill?, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `answer { chat, id, answers: string[][] }`, `close { chat }`, `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
 
 `ChatRow.model` is for showing (the one picked, else the one the last run reported); `ChatRow.chosen` is only the one picked. `model` in an act is absent unless the user picked one, and then no model flag is passed, so the tool's own default applies (a model set for the connection in Settings counts as picked). In `send`, a `profile` without a `model` goes back to that default; without both, the chat keeps its model.
 
-A message sent while its chat works is queued behind that run. A message of the user's stays `sent`, with no `run`, or the working run's, until the tool has started (its first event); a run that ends before that leaves it `sent` with no `run`, and it goes with the next `send`, `carryOn` or `giveTo`, once and in order. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed, and runs the held messages of a stopped or interrupted one.
+A message sent while its chat works is offered to the run with `say`; if it is not taken, it is queued behind that run (see "Mid-work and questions"). A message of the user's stays `sent`, with no `run`, or the working run's, until the tool has started (its first event); a run that ends before that leaves it `sent` with no `run`, and it goes with the next `send`, `carryOn` or `giveTo`, once and in order. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed, and runs the held messages of a stopped or interrupted one.
+
+## Mid-work and questions
+
+**A message to a working chat** is offered with `say` only when nothing waits ahead of it, it has no skill, it asks for the model the run has, and the tool has already said something. Accepted: its `run` is the working run, `at` is when it was sent (later than the run's `began`) and `state` is `sent` until `took`, then `done`. Order a run's messages and steps by `at` and `began`. If the run ends without `took`, the message leaves that run and waits like any other (`sent`, no `run`) for the next one. Not accepted: it waits.
+
+**A question** sets `ChatRow.asks` (the oldest open one); `state` stays `working`, and the chat needs the user: notices say "It has a question", under the "needs you" switch. It takes a place among the three runs, as any turn does. `answer` works once: a second answer is refused with "That question has already been answered.", one that closed otherwise with "That question is no longer open." Each list holds at least one non-empty answer, exactly one unless `multi`; free words are always allowed.
+
+When a question ends, the run gets one step for each of its questions, and none before: `kind` `other`, `key` `ask:<askId>:<n>` (n from 0), `state` `done`, `label` the question followed by the answers joined with ", ", for example "Tea or coffee? Coffee", or by "Not answered" (stopped, withdrawn, run ended or Lemnos quit). Activity shows these steps.
+
+**Closing.** `close` is refused while the chat works. Deleting a chat, giving it to another profile and archiving one at rest close its tool; `stop` does not. `ChatRow.open` says whether it is open.

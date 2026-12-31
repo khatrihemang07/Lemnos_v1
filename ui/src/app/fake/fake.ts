@@ -412,7 +412,7 @@ export class FakeClient implements Client {
     if (name === 'answer') {
       const { id, answers } = input as unknown as Acts['answer']['input'];
       const job = this.#jobs.get(row.id);
-      if (!job || row.asks?.id !== id) throw new Error('This question was already answered.');
+      if (!job || row.asks?.id !== id) throw new Error('That question has already been answered.');
       this.#answered(c, job, answers);
     } else if (name === 'close') {
       if (this.#jobs.has(row.id)) throw new Error('It is still working.');
@@ -424,6 +424,7 @@ export class FakeClient implements Client {
     } else if (name === 'carryOn') this.#begin(c);
     else if (name === 'giveTo') {
       const stuck = ['limited', 'waiting', 'failed'].includes(row.state);
+      this.#close(row.id);
       this.#use(row, data.profile, data.model);
       if (stuck) this.#begin(c);
     } else if (name === 'wait') {
@@ -432,8 +433,10 @@ export class FakeClient implements Client {
     } else if (name === 'cancelWait') row.state = 'limited';
     else if (name === 'rename') row.title = data.title.trim() || row.title;
     else if (name === 'pin') row.pinned = data.on;
-    else if (name === 'archive') row.archived = data.on;
-    else if (name === 'read') row.unread = !data.on;
+    else if (name === 'archive') {
+      row.archived = data.on;
+      if (!this.#jobs.has(row.id)) this.#close(row.id);
+    } else if (name === 'read') row.unread = !data.on;
     else if (name === 'delete') {
       this.#close(row.id);
       this.#jobs.delete(row.id);
@@ -508,7 +511,8 @@ export class FakeClient implements Client {
     // Claude and Codex take a message in at their next step; a skill is always its own run.
     const job = this.#jobs.get(c.row.id);
     const takes = c.row.harness === 'claude' || c.row.harness === 'codex';
-    if (job && takes && !skill && job.i < job.script.steps.length) {
+    const behind = c.messages.some((m) => m !== message && m.state === 'sent' && !m.run);
+    if (job && takes && !behind && !skill && job.i < job.script.steps.length) {
       message.run = job.run.id;
       message.at = Math.max(message.at, job.run.began + 1);
       job.said.push(message);

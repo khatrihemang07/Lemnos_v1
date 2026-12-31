@@ -96,11 +96,16 @@ pub const QUERIES: [(&str, &str, &str); 11] = [
 
 /// `act` names, with the TypeScript of their input. The `message` of `send`'s outcome is the
 /// chat's id, and of `export`'s the file written.
-pub const ACTS: [(&str, &str); 14] = [
+pub const ACTS: [(&str, &str); 16] = [
     (
         "send",
         "{ chat?: string; text: string; skill?: string; profile?: string; model?: string; folder?: string }",
     ),
+    (
+        "answer",
+        "{ chat: string; id: string; answers: string[][] }",
+    ),
+    ("close", "{ chat: string }"),
     ("stop", "{ chat: string }"),
     ("stopAll", "Record<string, never>"),
     ("carryOn", "{ chat: string }"),
@@ -122,6 +127,8 @@ pub const ACTS: [(&str, &str); 14] = [
 /// What the run list already shows, so Activity need not: no message is kept there.
 const QUIET: &[&str] = &[
     "send",
+    "answer",
+    "close",
     "stop",
     "stopAll",
     "carryOn",

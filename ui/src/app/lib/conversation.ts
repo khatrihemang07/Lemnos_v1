@@ -100,7 +100,7 @@ export function turns(view: ChatView): Turn[] {
     }))
     .sort((a, b) => a.at - b.at);
   for (const run of view.runs) {
-    const steps = view.steps.filter((s) => s.run === run.id);
+    const steps = view.steps.filter((s) => s.run === run.id).sort((a, b) => a.began - b.began);
     const files = reported(steps, run);
     // What was said while it worked and given to it cuts its steps in two.
     const cuts = list.filter(

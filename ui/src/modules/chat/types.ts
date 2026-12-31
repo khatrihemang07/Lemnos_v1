@@ -25,6 +25,11 @@ export type Analysis = {
 	longest: RunRow[],
 };
 
+export type Ask = {
+	id: string,
+	questions: Question[],
+};
+
 export type ChatRow = {
 	id: string,
 	title: string,
@@ -46,24 +51,7 @@ export type ChatRow = {
 	resetsAt?: number | null,
 	reason?: string | null,
 	open: boolean,
-	asks?: Asks | null,
-};
-
-export type Asks = {
-	id: string,
-	questions: Question[],
-};
-
-export type Question = {
-	question: string,
-	header?: string | null,
-	options: QuestionOption[],
-	multi: boolean,
-};
-
-export type QuestionOption = {
-	label: string,
-	description?: string | null,
+	asks?: Ask | null,
 };
 
 export type ChatState = "idle" | "queued" | "working" | "limited" | "waiting" | "failed" | "stopped" | "interrupted";
@@ -77,6 +65,11 @@ export type ChatView = {
 	older: boolean,
 	more: boolean,
 	olderMessages: boolean,
+};
+
+export type Choice = {
+	label: string,
+	description?: string | null,
 };
 
 export type Day = {
@@ -140,6 +133,13 @@ export type Profile = {
 	models: string[],
 	defaultModel?: string | null,
 	isDefault: boolean,
+};
+
+export type Question = {
+	question: string,
+	header?: string | null,
+	options: Choice[],
+	multi: boolean,
 };
 
 export type RunRow = {
@@ -232,6 +232,8 @@ export type ChatQueries = {
 /** `module_act` names and inputs. Each returns an `Outcome`. */
 export type ChatActs = {
 	send: { input: { chat?: string; text: string; skill?: string; profile?: string; model?: string; folder?: string } };
+	answer: { input: { chat: string; id: string; answers: string[][] } };
+	close: { input: { chat: string } };
 	stop: { input: { chat: string } };
 	stopAll: { input: Record<string, never> };
 	carryOn: { input: { chat: string } };
@@ -245,8 +247,6 @@ export type ChatActs = {
 	delete: { input: { chat: string } };
 	deleteAll: { input: Record<string, never> };
 	export: { input: Record<string, never> };
-	answer: { input: { chat: string; id: string; answers: string[][] } };
-	close: { input: { chat: string } };
 };
 
-export const CONTRACT = "66d41b9a6c10";
+export const CONTRACT = "e2bccafa1ff7";

@@ -24,7 +24,9 @@
   const text = $derived(shell.store.drafts[key] ?? '');
   const running = $derived(!!chat && busy(chat));
   // A skill is always its own run.
-  const next = $derived(running && !(takes(chat!) && !text.startsWith('/')));
+  // Nothing goes in ahead of a message that already waits.
+  const behind = $derived(!!view?.messages.some((m) => m.from === 'user' && m.state === 'sent' && !m.run));
+  const next = $derived(running && (!takes(chat!) || behind || text.startsWith('/')));
   const gone = $derived(!shell.away && shell.gone);
   const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
   let talk = $state<Talk>();

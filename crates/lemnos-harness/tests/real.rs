@@ -54,6 +54,7 @@ fn check(harness: Harness, model: Option<&str>, seconds: u32) {
     let harnesses = Harnesses::new();
     let folder = tempfile::tempdir().unwrap();
     let mut request = RunRequest {
+        chat: String::new(),
         profile: ProfileAccess {
             harness,
             ..ProfileAccess::default()

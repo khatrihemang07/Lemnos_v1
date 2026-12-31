@@ -58,6 +58,7 @@ fn serve(status: &'static str, answer: &'static str) -> (String, mpsc::Receiver<
 
 fn run(url: String) -> Vec<RunEvent> {
     let request = RunRequest {
+        chat: String::new(),
         profile: ProfileAccess {
             harness: Harness::Address,
             url: Some(url),

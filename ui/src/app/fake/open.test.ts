@@ -24,7 +24,7 @@ describe('a question from the AI', () => {
     expect(step.label).toBe('Tea or coffee? Coffee');
     await expect(
       c.act('answer', { chat: id, id: asked.asks!.id, answers: [['Tea']] }),
-    ).rejects.toThrow('already answered');
+    ).rejects.toThrow('already been answered');
     c.tick(60);
     expect((await one(c, id)).state).toBe('idle');
   });

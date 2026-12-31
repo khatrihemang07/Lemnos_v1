@@ -20,6 +20,10 @@ describe('find a setting', () => {
     expect(findSettings('rail', true)).toEqual([]);
     expect(findSettings('rail', false).map((h) => h.row)).toEqual(['nav']);
   });
+  it('leaves out in a browser what only the Mac has', () => {
+    expect(findSettings('login', false, 'browser')).toEqual([]);
+    expect(findSettings('login', false, 'mac').map((h) => h.row)).toEqual(['openAtLogin']);
+  });
 });
 
 describe('notices', () => {

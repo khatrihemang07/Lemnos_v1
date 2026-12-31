@@ -4,7 +4,14 @@
 import { getContext, setContext } from 'svelte';
 import type { CoreSettings } from '../settings/engine';
 import { chatItems, taker } from './actions';
-import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
+import {
+  type Acts,
+  type ChatRow,
+  type Client,
+  keeps,
+  type MenuItem,
+  type Profile,
+} from './contract';
 import { haptic } from './host';
 import { named } from './models';
 import { Store } from './store.svelte';
@@ -90,7 +97,7 @@ export class Shell {
 
   constructor(
     client: Client,
-    readonly phone: boolean,
+    public phone: boolean,
     readonly prefs: Prefs,
   ) {
     this.store = new Store(client);
@@ -111,6 +118,39 @@ export class Shell {
 
   get nav(): 'dock' | 'rail' {
     return this.prefs.settings.navigation;
+  }
+
+  /** The window has become small, or large again: the same places, laid out the other way. */
+  relayout(phone: boolean): void {
+    if (phone === this.phone) return;
+    this.phone = phone;
+    this.menu = this.picker = null;
+    this.wide = false;
+    const draft = this.store.drafts.new ?? '';
+    if (phone) {
+      this.palette = false;
+      // Home's line is the phone's new chat page.
+      if (this.place === 'home' && this.find.trim()) {
+        this.store.draft('new', draft ? `${this.find}\n${draft}` : this.find);
+        this.find = '';
+        this.openId = null;
+        this.from = 'home';
+        this.place = 'chat';
+        this.composing = true;
+      } else if (this.place === 'chat' && !this.openId) {
+        this.from = 'chat';
+        this.composing = !!draft;
+      } else if (this.place !== 'chat') this.openId = null;
+    } else if (this.composing) {
+      this.composing = false;
+      this.openId = null;
+      // And back into the line, where the words fit one.
+      if (this.from === 'home' && !draft.includes('\n')) {
+        this.find = draft;
+        this.store.draft('new', '');
+        this.place = 'home';
+      }
+    }
   }
 
   /** A browser keeps Command and a number for its tabs, so Option is offered there. */
@@ -445,7 +485,7 @@ export class Shell {
   }
   toggleDid(): void {
     this.nodid = !this.nodid;
-    put('lemnos-nodid', this.nodid ? '1' : '');
+    if (keeps(this.store.device)) put('lemnos-nodid', this.nodid ? '1' : '');
   }
   theme(): 'dark' | 'light' {
     return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';

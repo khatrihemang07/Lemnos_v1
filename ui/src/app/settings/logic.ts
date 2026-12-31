@@ -65,6 +65,8 @@ export type Kind = 'mac' | 'android' | 'browser';
 /** Whether a device of this kind has the row. */
 function has(kind: Kind, section: SectionId, row: string): boolean {
   if (row === 'soundWhenDone') return kind === 'mac';
+  // Opening at login is the Mac's own matter.
+  if (row === 'openAtLogin') return kind !== 'browser';
   return section !== 'notify' || kind !== 'browser';
 }
 

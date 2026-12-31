@@ -1,5 +1,6 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
@@ -57,7 +58,7 @@
   <Talk bind:this={talk} {id} bind:end />
   <div class="foot">
     {#if !end}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
-    {#if shell.away && shell.store.device.savedAt}<p class="saved">Saved {clock(shell.store.device.savedAt)}</p>{/if}
+    {#if shell.away && shell.store.device.savedAt}<p class="saved">{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}</p>{/if}
     <Unsent box={id} />
     <div class="box">
       <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>

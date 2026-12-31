@@ -4,8 +4,10 @@
   import type { Client as Link } from '../lib/client/client';
   import { openLink } from '../lib/client/open-link';
   import App from './App.svelte';
+  import { longPress } from './frame/longpress';
+  import { carry } from './lib/carry';
   import type { Native } from './lib/engine';
-  import { backHistory, trackKeyboard } from './lib/host';
+  import { backHistory, SMALL, trackKeyboard } from './lib/host';
   import { Session } from './lib/session.svelte';
   import type { Prefs, Shell } from './lib/shell.svelte';
   import Gate from './states/Gate.svelte';
@@ -14,12 +16,15 @@
   let { client, host = false, native = {} }: { client: Link; host?: boolean; native?: Native } = $props();
   const session = untrack(() => new Session(client, host, native));
   let shell = $state.raw<Shell | null>(null);
-  // A phone's app is always a phone; a browser is one while its window is narrow.
-  const small = matchMedia('(max-width: 699px)');
+  // A phone's app is always a phone; a browser is one while its window is small.
+  const small = matchMedia(SMALL);
   let narrow = $state(small.matches);
   const phone = $derived(session.info.platform === 'android' || narrow);
   $effect(() => {
-    const look = () => (narrow = small.matches);
+    const look = () => {
+      if (narrow !== small.matches) carry();
+      narrow = small.matches;
+    };
     small.addEventListener('change', look);
     return () => small.removeEventListener('change', look);
   });
@@ -84,10 +89,12 @@
     };
     const stop = session.start();
     const keyboard = trackKeyboard();
+    const press = longPress(window);
     return () => {
       clearTimeout(longest);
       stop();
       keyboard();
+      press();
       history.stop();
       delete window.lemnos;
     };

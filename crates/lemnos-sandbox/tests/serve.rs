@@ -30,7 +30,7 @@ fn start() -> Running {
         lemnos_sandbox::Chats::Invented,
     )
     .unwrap();
-    let server = Server::bind(0, engine, dist).unwrap();
+    let server = Server::bind(0, engine, dist, false).unwrap();
     let port = server.port();
     std::thread::spawn(move || server.run());
     Running { port, _dir: dir }

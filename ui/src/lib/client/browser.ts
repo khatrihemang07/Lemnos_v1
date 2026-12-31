@@ -98,6 +98,10 @@ export function browserTransport(
   let failure: string | null = null;
   let authorised = true;
   let removed = false;
+  /** This page has been answered: a refusal now means it was removed. */
+  let signedIn = false;
+  /** When the change stream last said anything. */
+  let heardAt: number | null = null;
   let engineName: string | null = null;
   let settings: Record<string, unknown> = DEFAULT_SETTINGS;
   let dev: Transport | null = null;
@@ -150,9 +154,16 @@ export function browserTransport(
 
   function lose() {
     authorised = false;
-    if (stored(PAIRED_KEY)) removed = true;
+    heardAt = null;
+    if (signedIn || stored(PAIRED_KEY)) removed = true;
+    signedIn = false;
     store(PAIRED_KEY, null);
     stopStream?.();
+  }
+
+  function paired() {
+    signedIn = true;
+    store(PAIRED_KEY, 'yes');
   }
 
   /** Learn who is answering: the Mac's link, or the dev server. Asked again until it is known. */
@@ -204,12 +215,12 @@ export function browserTransport(
       const once = secret;
       secret = null;
       // A browser that is already signed in has no use for the link, used or not.
-      const signedIn = await answered('/call', { method: 'engine_info', params: null }).then(
+      const already = await answered('/call', { method: 'engine_info', params: null }).then(
         () => true,
         () => false,
       );
-      if (signedIn) {
-        store(PAIRED_KEY, 'yes');
+      if (already) {
+        paired();
         return;
       }
       await pair({ secret: once }).catch((error) => {
@@ -228,6 +239,7 @@ export function browserTransport(
     engineName,
     removed,
     canPair: true,
+    heardAt,
   });
 
   /** Asked under one number until the Mac says what became of it. */
@@ -305,7 +317,7 @@ export function browserTransport(
       return withOwnLook(await change(method, { patch }));
     }
     const value = await (READS.includes(method) ? read : change)(method, params);
-    store(PAIRED_KEY, 'yes');
+    paired();
     return value;
   }
 
@@ -356,6 +368,7 @@ export function browserTransport(
             const { value, done } = await reader.read();
             if (done) break;
             heard();
+            heardAt = Date.now();
             const lines = (rest + decoder.decode(value, { stream: true })).split('\n');
             rest = lines.pop() ?? '';
             for (const line of lines) {
@@ -406,6 +419,8 @@ export function browserTransport(
       },
       async leave() {
         store(PAIRED_KEY, null);
+        signedIn = false;
+        heardAt = null;
         authorised = false;
         stopStream?.();
         return info();

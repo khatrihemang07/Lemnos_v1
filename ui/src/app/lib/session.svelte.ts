@@ -7,10 +7,12 @@ import { DEFAULT_SETTINGS } from '../../lib/client/defaults';
 import type { DeviceInfo, Saved } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import type { CoreSettings, Engine } from '../settings/engine';
+import { forget } from './carry';
 import { type Device, NOT_SAVED } from './contract';
 import { EngineClient, type Native, type Standing } from './engine';
 import { applyLook } from './look';
 import { updateLine } from './outdated';
+import { forgetDrafts } from './store.svelte';
 
 /** What stands where the app would, or `app` itself. */
 export type Phase = 'loading' | 'connect' | 'noengine' | 'outdated' | 'error' | 'app';
@@ -232,25 +234,31 @@ export class Session implements Standing {
   #became(info: DeviceInfo): void {
     const before = this.phase === 'loading' ? null : this.info.role;
     this.info = info;
+    // Also on a page just loaded: a browser may have been removed while it was closed.
+    if (info.removed) this.#erase();
     if (before === null || before === info.role) return;
     if (info.role !== 'companion' && info.role !== 'none') return;
     // Nothing read from where it was before belongs to where it is now.
     this.engineInfo = null;
     this.#chat = null;
     this.away = this.asking = this.connecting = false;
-    if (info.removed) {
-      try {
-        localStorage.removeItem('lemnos-drafts');
-        localStorage.removeItem('lemnos.outbox');
-        sessionStorage.removeItem('lemnos.outbox');
-      } catch {
-        // Nothing could have been kept either.
-      }
-    }
+    forget();
     this.epoch += 1;
     this.phase = 'loading';
     if (info.role === 'companion')
       this.notice = { text: `Connected to ${this.engineName}.`, long: false };
+  }
+
+  #erase(): void {
+    forgetDrafts(this.client);
+    forget();
+    try {
+      localStorage.removeItem('lemnos-drafts');
+      localStorage.removeItem('lemnos.outbox');
+      sessionStorage.removeItem('lemnos.outbox');
+    } catch {
+      // Nothing could have been kept either.
+    }
   }
 
   #take(settings: unknown): void {

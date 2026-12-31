@@ -148,6 +148,32 @@ describe('removal', () => {
     expect(await screen.findByText(/This device was removed/)).toBeTruthy();
     expect(screen.queryByText('Invoice totals are off')).toBeNull();
   });
+  /** What a phone keeps of words typed and of a send not yet confirmed. */
+  const kept = () => {
+    const entry = { request: 'a1', name: 'send', input: { chat: 'notes', text: 'kept' }, at: 0 };
+    localStorage.setItem('lemnos.outbox', JSON.stringify([entry]));
+    localStorage.setItem('lemnos-drafts', '{"notes":"half"}');
+  };
+  it('keeps drafts and unconfirmed sends where the phone only changes what it is', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    Object.assign(fake.device, { role: 'none', canPair: true });
+    fake.tell();
+    await screen.findByRole('button', { name: 'Scan the code' });
+    expect(localStorage.getItem('lemnos.outbox')).toContain('kept');
+    expect(localStorage.getItem('lemnos-drafts')).toContain('half');
+  });
+  it('forgets drafts and unconfirmed sends of a removed phone', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    fake.state.removing = true;
+    fake.tell();
+    await screen.findByText(/This device was removed/);
+    expect(localStorage.getItem('lemnos.outbox')).toBeNull();
+    expect(localStorage.getItem('lemnos-drafts')).toBeNull();
+  });
   it('takes a browser back to the code', async () => {
     const { fake } = open({ device: WEB });
     await ready();

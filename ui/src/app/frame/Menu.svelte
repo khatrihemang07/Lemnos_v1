@@ -132,6 +132,7 @@
   button::before { content: attr(data-c); width: 14px; font-size: 12px; flex: none; }
   b { font-weight: 400; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   small { font-size: 13px; color: var(--l3); margin-left: 18px; }
+  @media (pointer: coarse) { button { height: 44px; font-size: 16px; } }
   .h { background: var(--lamp); color: var(--lamp-ink); }
   .h small { color: inherit; }
   [aria-disabled='true'] { color: var(--l4); opacity: .65; }

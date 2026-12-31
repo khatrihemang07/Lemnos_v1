@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Sheet from '../activity/Sheet.svelte';
+  import { carried } from '../lib/carry';
   import { nameProblem } from './logic';
 
   let {
@@ -18,7 +19,8 @@
     onsave: (name: string) => void;
     onclose: () => void;
   } = $props();
-  let value = $state(untrack(() => name));
+  const was = carried('rename', (): string => value);
+  let value = $state(was ?? untrack(() => name));
   let why = $state('');
   let input = $state<HTMLInputElement>();
 

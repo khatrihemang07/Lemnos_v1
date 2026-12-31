@@ -34,6 +34,9 @@ impl Mac {
 }
 
 impl EngineLink for Mac {
+    fn heard_at(&self) -> Option<u64> {
+        None
+    }
     fn status(&self) -> CompanionStatus {
         CompanionStatus {
             paired: self.paired,

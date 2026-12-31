@@ -51,18 +51,25 @@ struct Request {
 
 impl Server {
     /// Listens on 127.0.0.1; port 0 picks a free one.
-    pub fn bind(port: u16, engine: Engine, dist: impl Into<PathBuf>) -> io::Result<Self> {
+    /// With `browsers`, browser access uses this Mac's Tailscale; without, it says there is none.
+    pub fn bind(
+        port: u16,
+        engine: Engine,
+        dist: impl Into<PathBuf>,
+        browsers: bool,
+    ) -> io::Result<Self> {
+        let dist = dist.into();
         let own_port = port == 0;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let port = listener.local_addr()?.port();
         let engine = Arc::new(engine);
-        let link = devices::link(&engine, own_port)?;
+        let link = devices::link(&engine, own_port, dist.clone(), browsers)?;
         Ok(Self {
             listener,
             site: Arc::new(Site {
                 engine,
                 link,
-                dist: dist.into(),
+                dist,
                 port,
             }),
         })

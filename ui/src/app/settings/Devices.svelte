@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { carried } from '../lib/carry';
   import { dayName } from '../activity/format';
   import type { MenuItem } from '../lib/contract';
   import Menu from '../activity/Menu.svelte';
@@ -14,8 +15,9 @@
   let { model, phone, lit, onconnect }: { model: Model; phone: boolean; lit: string | null; onconnect?: () => void } = $props();
   const menu = menus(() => model.client);
   let confirm = $state<string | null>(null);
-  let renaming = $state<string | null>(null);
-  let pairing = $state(false);
+  const was = carried('devices', (): { renaming: string | null; pairing: boolean } => ({ renaming, pairing }));
+  let renaming = $state<string | null>(was?.renaming ?? null);
+  let pairing = $state(was?.pairing ?? false);
   let root = $state<HTMLElement>();
 
   const list = $derived(model.devices?.devices ?? []);

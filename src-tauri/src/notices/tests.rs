@@ -264,6 +264,9 @@ fn a_restarted_mac_tells_nothing_of_before() {
 struct Linked(Arc<Engine>);
 
 impl crate::phone::EngineLink for Linked {
+    fn heard_at(&self) -> Option<u64> {
+        None
+    }
     fn status(&self) -> lemnos_link::CompanionStatus {
         lemnos_link::CompanionStatus {
             paired: true,

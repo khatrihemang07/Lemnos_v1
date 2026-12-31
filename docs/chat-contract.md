@@ -15,6 +15,8 @@ What the harness crate, the chat library, the chat module and the interface agre
 
 ```ts
 type Harness = 'claude' | 'codex' | 'commandCode' | 'address'
+type ProfileAccess = { harness: Harness; home?: string; url?: string; key?: string }
+  // home: another account's settings folder; url and key: an own AI address
 type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
 type RunEvent =
   | { type: 'session'; id: string }
@@ -68,8 +70,10 @@ type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpric
 
 `rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
 
+`Analysis.days[].byHarness` is US dollars; `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
+
 ## Acts, `module_act('chat', name, input)`
 
 `send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat; answers with the chat's id), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
 
-A message sent while its chat works is queued behind that run. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`.
+A message sent while its chat works is queued behind that run. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed.

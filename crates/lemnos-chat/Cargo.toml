@@ -1,0 +1,24 @@
+[package]
+name = "lemnos-chat"
+description = "Chats, the queue of runs, Activity and Analysis. No Tauri, no lemnos-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# TypeScript types for the module that wraps this library.
+specta = ["dep:specta"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+specta = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

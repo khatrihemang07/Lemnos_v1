@@ -17,16 +17,16 @@ use crate::tree::Tree;
 use crate::{Config, Ending, RunEvent, RunRequest, command};
 
 /// A longer line is dropped, so a runaway tool cannot fill memory.
-const LINE_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const LINE_LIMIT: usize = 16 * 1024 * 1024;
 /// How much of the end of standard error is kept.
-const STDERR_KEPT: usize = 16 * 1024;
+pub(crate) const STDERR_KEPT: usize = 16 * 1024;
 /// How long the pipes are read after the tool has left, in case something else holds them open.
-const DRAIN: Duration = Duration::from_millis(500);
-const TICK: Duration = Duration::from_millis(20);
+pub(crate) const DRAIN: Duration = Duration::from_millis(500);
+pub(crate) const TICK: Duration = Duration::from_millis(20);
 /// How often new descendants are noted.
-const LOOK: Duration = Duration::from_millis(700);
+pub(crate) const LOOK: Duration = Duration::from_millis(700);
 
-enum Said {
+pub(crate) enum Said {
     Line(Vec<u8>),
     Errors(Vec<u8>),
     /// The end of standard output, or of standard error.
@@ -156,7 +156,7 @@ fn go(
 ) -> Result<(End, String), String> {
     let call = command::call(config, request)?;
     // What the session had used before this run is read before the tool adds to it.
-    adapter.before(&call);
+    adapter.before(&call.codex_home);
     if stop.load(Ordering::SeqCst) {
         return Ok((End::Stopped, String::new()));
     }
@@ -265,7 +265,7 @@ fn go(
 
 /// Reads to the end even when nobody listens any more: a process left running must not be hit
 /// by a closed pipe.
-fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
+pub(crate) fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
     thread::spawn(move || {
         let mut chunk = [0; 8192];
         let mut line = Vec::new();
@@ -299,7 +299,7 @@ fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
     });
 }
 
-fn read_errors(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
+pub(crate) fn read_errors(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
     thread::spawn(move || {
         let mut chunk = [0; 8192];
         let mut heard = true;

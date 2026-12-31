@@ -1,0 +1,292 @@
+//! `cmd acp`: the Agent Client Protocol, one process for one chat. A second prompt in mid-work
+//! is refused, so nothing is said during a turn. Its updates are told to the turn's adapter as
+//! `command-code -p` tells them.
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use super::protocol::{Out, Protocol, Signal};
+use crate::{Answers, RunRequest};
+
+const INIT: u64 = 0;
+
+#[derive(Default)]
+pub(super) struct Acp {
+    chat: String,
+    request: RunRequest,
+    ready: bool,
+    resumes: bool,
+    next: u64,
+    session: Option<String>,
+    model: Option<String>,
+    /// The request that opens the session, then the one that sets its model.
+    opening: Option<u64>,
+    setting: Option<u64>,
+    prompting: Option<u64>,
+    /// The words of the message being written.
+    words: String,
+    thought: String,
+    /// Each tool call's name and input, until it ends.
+    calls: HashMap<String, (String, Value)>,
+}
+
+fn text_of(content: &Value) -> String {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["content"]["text"].as_str())
+        .collect()
+}
+
+fn tool(kind: &str, title: &str) -> String {
+    match kind {
+        "execute" => "shell_command",
+        "read" => "read_file",
+        "edit" => "edit_file",
+        "search" => "grep",
+        "fetch" => "web_fetch",
+        _ => title.split(':').next().unwrap_or(title),
+    }
+    .into()
+}
+
+impl Acp {
+    fn call(&mut self, out: &mut Out, method: &str, params: &Value) -> u64 {
+        self.next += 1;
+        out.send(&json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params}));
+        self.next
+    }
+
+    fn feed(&self, out: &mut Out, event: &Value) {
+        out.feed(&self.chat, &json!({"type": "event", "event": event}));
+    }
+
+    fn open(&mut self, out: &mut Out) {
+        let mut params = json!({"cwd": self.request.folder, "mcpServers": []});
+        let method = match &self.request.session {
+            Some(session) => {
+                params["sessionId"] = session.clone().into();
+                if self.resumes {
+                    "session/resume"
+                } else {
+                    "session/load"
+                }
+            }
+            None => "session/new",
+        };
+        self.opening = Some(self.call(out, method, &params));
+    }
+
+    fn prompt(&mut self, out: &mut Out) {
+        let params = json!({"sessionId": self.session,
+            "prompt": [{"type": "text", "text": self.request.prompt}]});
+        self.words.clear();
+        self.thought.clear();
+        self.calls.clear();
+        self.prompting = Some(self.call(out, "session/prompt", &params));
+        out.signal(&self.chat, Signal::Started);
+        self.feed(out, &json!({"type": "run_start", "sessionId": self.session}));
+        if let Some(model) = &self.model {
+            self.feed(
+                out,
+                &json!({"type": "model_request_start", "model": model}),
+            );
+        }
+    }
+
+    /// Closes what was being written before something else begins.
+    fn settle(&mut self, out: &mut Out) {
+        if !self.thought.is_empty() {
+            let text = std::mem::take(&mut self.thought);
+            self.feed(out, &json!({"type": "thinking_start"}));
+            self.feed(out, &json!({"type": "thinking_end", "text": text}));
+        }
+        if !self.words.is_empty() {
+            let text = std::mem::take(&mut self.words);
+            self.feed(
+                out,
+                &json!({"type": "message_end", "content": [{"type": "text", "text": text}]}),
+            );
+        }
+    }
+
+    fn update(&mut self, update: &Value, out: &mut Out) {
+        let words = || update["content"]["text"].as_str().unwrap_or_default();
+        let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => {
+                if !self.thought.is_empty() {
+                    self.settle(out);
+                }
+                self.words.push_str(words());
+                self.feed(out, &json!({"type": "text_delta", "delta": words()}));
+            }
+            Some("agent_thought_chunk") => {
+                if !self.words.is_empty() {
+                    self.settle(out);
+                }
+                self.thought.push_str(words());
+            }
+            Some("tool_call") => {
+                self.settle(out);
+                let name = tool(
+                    update["kind"].as_str().unwrap_or_default(),
+                    update["title"].as_str().unwrap_or("Tool"),
+                );
+                let input = update["rawInput"].clone();
+                self.feed(
+                    out,
+                    &json!({"type": "tool_queued", "toolCallId": id, "toolName": name,
+                        "input": input}),
+                );
+                self.calls.insert(id.clone(), (name, input));
+                self.ended(&id, update, out);
+            }
+            Some("tool_call_update") => self.ended(&id, update, out),
+            _ => {}
+        }
+    }
+
+    fn ended(&mut self, id: &str, update: &Value, out: &mut Out) {
+        let text = text_of(&update["content"]);
+        let event = match update["status"].as_str() {
+            Some("completed") => {
+                json!({"type": "tool_completed", "toolCallId": id, "result": [{"text": text}]})
+            }
+            Some("failed") => json!({"type": "tool_errored", "toolCallId": id, "error": text,
+                "result": [{"text": text}]}),
+            _ => return,
+        };
+        if self.calls.remove(id).is_some() {
+            self.feed(out, &event);
+        }
+    }
+
+    fn response(&mut self, id: u64, message: &Value, out: &mut Out) {
+        let error = message.get("error");
+        let result = &message["result"];
+        if id == INIT {
+            if error.is_some() {
+                out.signal(&self.chat, Signal::Failed);
+                return;
+            }
+            self.ready = true;
+            self.resumes = !result["agentCapabilities"]["sessionCapabilities"]["resume"].is_null();
+            self.open(out);
+        } else if self.opening == Some(id) {
+            self.opening = None;
+            let session = result["sessionId"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| self.request.session.clone());
+            let Some(session) = session.filter(|_| error.is_none()) else {
+                out.signal(&self.chat, Signal::Failed);
+                return;
+            };
+            self.session = Some(session);
+            self.model = result["models"]["currentModelId"].as_str().map(Into::into);
+            match self.request.model.clone() {
+                Some(model) if self.model.as_ref() != Some(&model) => {
+                    let params = json!({"sessionId": self.session, "modelId": model});
+                    self.model = Some(model);
+                    self.setting = Some(self.call(out, "session/set_model", &params));
+                }
+                _ => self.prompt(out),
+            }
+        } else if self.setting == Some(id) {
+            self.setting = None;
+            if error.is_some() {
+                out.signal(&self.chat, Signal::Failed);
+            } else {
+                self.prompt(out);
+            }
+        } else if self.prompting == Some(id) {
+            self.prompting = None;
+            self.settle(out);
+            let usage = &result["usage"];
+            let (subtype, why) = match (error, result["stopReason"].as_str()) {
+                (Some(error), _) => ("error", error["message"].clone()),
+                (None, Some("end_turn" | "cancelled")) => ("success", Value::Null),
+                (None, Some("max_turn_requests")) => ("max_turns", Value::Null),
+                (None, reason) => ("error", json!(reason)),
+            };
+            out.feed(
+                &self.chat,
+                &json!({"type": "result", "subtype": subtype, "error": why,
+                    "sessionId": self.session, "usage": {
+                        "inputTokens": usage["inputTokens"],
+                        "outputTokens": usage["outputTokens"],
+                        "cacheReadTokens": usage["cachedReadTokens"],
+                        "cacheWriteTokens": usage["cachedWriteTokens"]}}),
+            );
+            out.signal(&self.chat, Signal::Done { pending: false });
+        }
+    }
+}
+
+impl Protocol for Acp {
+    fn says(&self) -> bool {
+        false
+    }
+
+    fn hello(&mut self, out: &mut Out) {
+        out.send(&json!({"jsonrpc": "2.0", "id": INIT, "method": "initialize",
+            "params": {"protocolVersion": 1, "clientCapabilities": {}}}));
+    }
+
+    fn turn(&mut self, chat: &str, request: &RunRequest, out: &mut Out) {
+        self.chat = chat.into();
+        self.request = request.clone();
+        if self.session.is_some() {
+            self.prompt(out);
+        }
+    }
+
+    fn say(&mut self, _: &str, _: &str, _: &str, _: &mut Out) {}
+
+    fn interrupt(&mut self, _: &str, out: &mut Out) {
+        out.send(&json!({"jsonrpc": "2.0", "method": "session/cancel",
+            "params": {"sessionId": self.session}}));
+    }
+
+    fn answer(&mut self, _: &str, _: &str, _: &Answers, _: &mut Out) {}
+
+    fn line(&mut self, line: &str, out: &mut Out) {
+        let Ok(message) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        let params = &message["params"];
+        match (message["method"].as_str(), message.get("id")) {
+            (Some("session/request_permission"), Some(id)) => {
+                let options = params["options"].as_array();
+                let of = |kind: &str| {
+                    options
+                        .into_iter()
+                        .flatten()
+                        .find(|o| o["kind"] == kind)
+                };
+                let pick = of("allow_always")
+                    .or_else(|| of("allow_once"))
+                    .or_else(|| options.and_then(|o| o.first()));
+                let chosen = pick.map(|o| o["optionId"].clone());
+                out.send(&json!({"jsonrpc": "2.0", "id": id, "result":
+                    {"outcome": {"outcome": "selected", "optionId": chosen}}}));
+            }
+            (Some(_), Some(id)) => {
+                out.send(&json!({"jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32601, "message": "Not supported."}}));
+            }
+            (Some("session/update"), None) if self.prompting.is_some() => {
+                self.update(&params["update"], out);
+            }
+            (None, Some(id)) => {
+                if let Some(id) = id.as_u64() {
+                    self.response(id, &message, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}

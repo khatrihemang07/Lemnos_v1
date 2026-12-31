@@ -7,9 +7,10 @@ mod codex_log;
 mod command_code;
 mod ending;
 
+use std::path::Path;
+
 use serde_json::Value;
 
-use crate::command::Call;
 use crate::{Ending, Harness, RunEvent, RunRequest, StepReport, StepState, Usage};
 
 /// The longest text a step keeps of one thing; the end is what matters.
@@ -213,9 +214,9 @@ impl Adapter {
         }
     }
 
-    pub fn before(&mut self, call: &Call) {
+    pub fn before(&mut self, codex_home: &Path) {
         if let Reader::Codex(codex) = &mut self.reader {
-            codex.before(&call.codex_home);
+            codex.before(codex_home);
         }
     }
 

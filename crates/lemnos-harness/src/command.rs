@@ -134,6 +134,36 @@ fn arguments(request: &RunRequest) -> Vec<OsString> {
     args.into_iter().map(Into::into).collect()
 }
 
+/// As [`call`], for a tool kept open: what it is asked goes in as it speaks.
+pub(crate) fn live_call(config: &Config, request: &RunRequest) -> Result<Call, String> {
+    let mut call = call(config, request)?;
+    let mut args: Vec<&str> = Vec::new();
+    match request.profile.harness {
+        Harness::Claude => {
+            args.extend([
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--dangerously-skip-permissions",
+                "--permission-prompt-tool",
+                "stdio",
+                "--replay-user-messages",
+            ]);
+            args.extend(request.model.iter().flat_map(|m| ["--model", m]));
+            args.extend(request.session.iter().flat_map(|s| ["--resume", s]));
+        }
+        Harness::Codex => args.push("app-server"),
+        Harness::CommandCode => args.extend(["acp", "--yolo"]),
+        Harness::Address => {}
+    }
+    call.args = args.into_iter().map(Into::into).collect();
+    Ok(call)
+}
+
 pub(crate) fn call(config: &Config, request: &RunRequest) -> Result<Call, String> {
     let profile = &request.profile;
     let harness = profile.harness;

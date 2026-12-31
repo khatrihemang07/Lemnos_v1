@@ -7,7 +7,7 @@
 
 {#each list as e (e.request)}
   <button class="new" onclick={() => shell.fresh()}>
-    <b>{e.input.text}</b><span>{e.state === 'sending' && !shell.away ? 'Sending' : 'Not confirmed yet'}</span>
+    <b>{e.input.text}</b><span>{e.state === 'waiting' ? 'Waiting for the one before' : e.state === 'sending' && !shell.away ? 'Sending' : 'Not confirmed yet'}</span>
   </button>
 {/each}
 

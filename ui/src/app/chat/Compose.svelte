@@ -57,7 +57,7 @@
     {:else}
       <h3>Try one of these</h3>
       {#each EXAMPLES as e (e)}
-        <button class="ex" onclick={() => shell.store.draft('new', e)}>{e}</button>
+        <button class="ex" onclick={() => shell.example(e)}>{e}</button>
       {/each}
     {/if}
   </div>

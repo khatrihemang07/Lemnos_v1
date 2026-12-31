@@ -110,4 +110,92 @@ describe('Outbox', () => {
     expect(box.list).toEqual([]);
     expect(refused.mock.calls[0]![1]).toMatch(/Check the chat/);
   });
+  it('takes a send for a repeat only when all of it is the same', async () => {
+    const { client, box } = setup(() => new Promise(() => {}));
+    const first = { text: 'fix the tests', folder: '~/one', profile: 'p', model: 'm' };
+    for (const more of [{}, { folder: '~/two' }, { profile: 'q' }, { model: 'n' }])
+      void box.send('send', { ...first, ...more });
+    void box.send('giveTo', { chat: 'a', profile: 'p' });
+    void box.send('giveTo', { chat: 'a', profile: 'q' });
+    expect(client.act).toHaveBeenCalledTimes(6);
+    expect(new Set(numbers(client)).size).toBe(6);
+  });
+  it('holds the same message, sent again later, behind the first under its own number', async () => {
+    vi.useFakeTimers();
+    let open = true;
+    const { client, box } = setup(async () => {
+      if (open) throw lost();
+      return 'a';
+    });
+    await box.send('send', input);
+    vi.advanceTimersByTime(5000);
+    expect(await box.send('send', input)).toEqual({ done: false });
+    expect(box.list.map((e) => e.state)).toEqual(['unconfirmed', 'waiting']);
+    expect(client.act).toHaveBeenCalledTimes(1);
+    // Over a restart too, and it is not asked while the first is open.
+    const again = setup(client.act, localStorage);
+    expect(again.box.list.map((e) => e.state)).toEqual(['unconfirmed', 'waiting']);
+    client.act.mockClear();
+    await again.box.replay();
+    expect(client.act).toHaveBeenCalledTimes(1);
+    open = false;
+    client.act.mockClear();
+    await again.box.replay();
+    expect(again.box.list).toEqual([]);
+    expect(new Set(client.act.mock.calls.map((c) => c[2])).size).toBe(2);
+    vi.useRealTimers();
+  });
+  it('sends the one behind as soon as the first is answered', async () => {
+    vi.useFakeTimers();
+    const answers: ((id: string) => void)[] = [];
+    const { client, box } = setup(() => new Promise((r) => answers.push(r)));
+    const first = box.send('send', input);
+    vi.advanceTimersByTime(5000);
+    void box.send('send', input);
+    answers[0]!('a');
+    await first;
+    expect(client.act).toHaveBeenCalledTimes(2);
+    answers[1]!('a');
+    await vi.waitFor(() => expect(box.list).toEqual([]));
+    vi.useRealTimers();
+  });
+  it('asks nothing twice when two askings of all run at once', async () => {
+    let held = true;
+    const { client, box } = setup(async () => {
+      if (held) throw lost();
+      return 'a';
+    });
+    await box.send('send', input);
+    await box.send('send', { chat: 'a', text: 'two' });
+    held = false;
+    client.act.mockClear();
+    await Promise.all([box.replay(), box.replay()]);
+    expect(client.act).toHaveBeenCalledTimes(2);
+    expect(box.sent).toHaveLength(2);
+  });
+  it('leaves what is open where the Mac no longer knows the device', async () => {
+    let step = 0;
+    const { box } = setup(async () => {
+      if (step++ === 0) throw lost();
+      throw new ApiError('not_paired', 'Not paired.');
+    });
+    await box.send('send', input);
+    await box.replay();
+    // Removal erases it, and says so.
+    expect(box.list).toHaveLength(1);
+  });
+  it('says when it could not be saved on the device', async () => {
+    const full = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('full');
+      },
+      removeItem: () => {},
+    } as unknown as Storage;
+    const { box } = setup(() => new Promise(() => {}), full);
+    const told = vi.fn();
+    box.onunsaved = told;
+    void box.send('send', input);
+    expect(told).toHaveBeenCalled();
+  });
 });

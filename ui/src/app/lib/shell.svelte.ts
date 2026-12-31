@@ -106,7 +106,17 @@ export class Shell {
       this.say('Sent.');
       if (entry.name === 'send' && !entry.input.chat) void this.#began(answer as string);
     };
+    this.store.ongone = () =>
+      this.say('That chat was deleted. Your words are in a new chat.', undefined, true);
+    this.store.onunsaved = this.store.outbox.onunsaved = () =>
+      this.say(
+        'This device cannot save what you type: it is lost if Lemnos closes before it is sent.',
+        undefined,
+        true,
+      );
     this.store.outbox.onrefused = (entry, why) => {
+      const { chat, text } = entry.input;
+      if (text && chat && !this.store.row(chat)) return this.store.adrift(chat, text);
       if (entry.input.text) {
         const key = entry.input.chat ?? 'new';
         this.#back('chat', key, entry.input.text);
@@ -298,6 +308,8 @@ export class Shell {
     } catch (e) {
       this.#back(where, key, raw);
       this.store.unsent[box] = `Not sent. ${e instanceof Error ? e.message : String(e)}`;
+      // It may have been refused because the chat has gone: then the words move on.
+      void this.store.refresh();
       return;
     }
     if (!sent.done) return;
@@ -313,6 +325,19 @@ export class Shell {
     const join = (now: string) => (now ? `${text}\n${now}` : text);
     if (where === 'home') this.find = join(this.find);
     else this.store.draft(key, join(this.store.drafts[key] ?? ''));
+  }
+
+  /** An example goes into the new chat's box, after anything already typed there. */
+  example(text: string): void {
+    const now = this.store.drafts.new;
+    this.store.draft('new', now ? `${now}\n${text}` : text);
+  }
+
+  /** A browser keeps nothing over a reload or a closed tab, so it is to ask before either. */
+  get unsaved(): boolean {
+    if (keeps(this.store.device)) return false;
+    const { drafts, outbox } = this.store;
+    return !!(Object.keys(drafts).length || outbox.list.length || this.find.trim());
   }
 
   /** A first message has made its chat: it is opened where the new one is on screen. */
@@ -414,9 +439,12 @@ export class Shell {
             text: `"${c.title}" and everything in it goes for good.`,
             confirm: 'Delete',
             danger: true,
-            run: () => {
+            run: async () => {
               if (this.openId === c.id) this.openId = null;
-              void this.run('delete', { chat: c.id });
+              // What stands in its box goes with it, as asked; it is back if this is refused.
+              const typed = this.store.drafts[c.id] ?? '';
+              this.store.draft(c.id, '');
+              if (!(await this.run('delete', { chat: c.id }))) this.store.draft(c.id, typed);
             },
           };
         },

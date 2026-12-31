@@ -66,7 +66,7 @@
 
 <h1>Connect to your Mac</h1>
 {#if session.info.removed}
-  <p role="status">This device was removed from {from}.{web ? '' : ' Its saved copy has been erased.'}</p>
+  <p role="status">This device was removed from {from}.{web ? '' : ' Its saved copy has been erased.'}{session.erasedUnsent ? ' What was not yet sent was erased too.' : ''}</p>
 {/if}
 {#if web}
   <p>On your Mac, open Lemnos, then Settings, Devices, Pair a device. Scan the code with the camera, or type its 8 digits here.</p>

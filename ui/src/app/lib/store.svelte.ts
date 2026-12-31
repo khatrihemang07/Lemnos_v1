@@ -17,6 +17,8 @@ import { type Kept, type Kind, Outbox } from './outbox.svelte';
 /** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
 const WHOLE_EVERY = 20_000;
 const DRAFTS = 'lemnos-drafts';
+/** The least between two askings of all that is open, so that they never follow on at once. */
+const ASK_AGAIN_AFTER = 500;
 const read = (): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(DRAFTS) || '{}');
@@ -28,7 +30,11 @@ const read = (): Record<string, string> => {
 const inMemory = new WeakMap<object, Record<string, string>>();
 const saves = (client: Client) => keeps(client.device());
 /** What was typed is not for whoever pairs this browser next. */
-export const forgetDrafts = (client: object) => void inMemory.delete(client);
+export const forgetDrafts = (client: object) => {
+  const had = Object.keys(inMemory.get(client) ?? {}).length > 0;
+  inMemory.delete(client);
+  return had;
+};
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Store {
@@ -56,6 +62,13 @@ export class Store {
   unread = $state<Record<string, string>>({});
   /** When each chat was last read whole. */
   #whole: Record<string, number> = {};
+  /** The chats that are or were there, by which one that has gone is known. */
+  #known = new Set<string>();
+  /** What was typed in a chat that has gone is now in a new chat's box. */
+  ongone: () => void = () => {};
+  /** What is typed cannot be saved on this device. */
+  onunsaved: () => void = () => {};
+  #unsaved = false;
   #running: Promise<void> | undefined;
   #again = false;
 
@@ -65,6 +78,8 @@ export class Store {
   constructor(readonly client: Client) {
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
     this.outbox = new Outbox(client, saves(client) ? localStorage : sessionStorage);
+    // A box that was kept belongs to a chat that was there.
+    for (const key of Object.keys(this.drafts)) if (key !== 'new') this.#known.add(key);
   }
 
   /** How it stands with the Mac: asked of the session each time, never kept here. */
@@ -110,6 +125,8 @@ export class Store {
         document.removeEventListener('visibilitychange', away);
         off();
         clearInterval(timer);
+        clearTimeout(this.#later);
+        this.#later = undefined;
       },
     });
   }
@@ -266,7 +283,29 @@ export class Store {
       this.profilesRead = true;
     }
     if (folders.status === 'fulfilled') this.folders = folders.value;
+    // Only two whole lists from the Mac itself can say that a chat has gone.
+    if (archived.status === 'fulfilled' && !this.device.away) this.#sweep([...rows, ...old]);
     return rows;
+  }
+
+  #sweep(rows: ChatRow[]): void {
+    const there = new Set(rows.map((r) => r.id));
+    for (const id of this.#known) {
+      // Kept as known: something may yet be put in its box.
+      if (there.has(id)) continue;
+      const text = this.drafts[id];
+      if (text) this.adrift(id, text);
+    }
+    for (const id of there) this.#known.add(id);
+  }
+
+  /** A chat that has gone has no box: its words go to a new chat's, after what stands there. */
+  adrift(chat: string, text: string): void {
+    const now = this.drafts.new;
+    this.draft(chat, '');
+    this.draft('new', now ? `${now}\n${text}` : text);
+    this.unsent.new = 'That chat was deleted. What you typed for it is here.';
+    this.ongone();
   }
 
   async #view(id: string, row: ChatRow | undefined): Promise<void> {
@@ -293,13 +332,28 @@ export class Store {
   }
 
   #replaying = false;
+  #askedAt = 0;
+  #later: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * An asking that fails can itself say that something changed, which leads here again: the
+   * next one waits, or the app would do nothing else.
+   */
   async #replay(): Promise<void> {
-    if (this.#replaying) return;
+    if (this.#replaying || this.#later) return;
+    const wait = this.#askedAt + ASK_AGAIN_AFTER - Date.now();
+    if (wait > 0) {
+      this.#later = setTimeout(() => {
+        this.#later = undefined;
+        void this.#replay();
+      }, wait);
+      return;
+    }
     this.#replaying = true;
     try {
       await this.outbox.replay();
     } finally {
       this.#replaying = false;
+      this.#askedAt = Date.now();
     }
   }
 
@@ -325,8 +379,11 @@ export class Store {
     }
     try {
       localStorage.setItem(DRAFTS, JSON.stringify(this.drafts));
+      this.#unsaved = false;
     } catch {
-      // A full or closed store only loses the draft after a restart.
+      // A full or closed store loses the draft at a restart: said once, not at every letter.
+      if (!this.#unsaved) this.onunsaved();
+      this.#unsaved = true;
     }
   }
 }

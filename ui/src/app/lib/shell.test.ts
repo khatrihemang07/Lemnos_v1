@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../lib/client/client';
 import { FakeClient } from '../fake/fake';
 import type { MenuItem } from './contract';
 import { type Prefs, Shell } from './shell.svelte';
@@ -54,5 +55,96 @@ describe('an act that is refused', () => {
     (to.sub![0] as Exclude<MenuItem, '-'>).run!();
     await settled();
     expect(shell.toast?.text).toBe(REFUSED);
+  });
+});
+
+async function paired() {
+  localStorage.clear();
+  const client = new FakeClient('home', 'android');
+  client.device = () => ({ kind: 'android', away: false, companion: true });
+  const shell = new Shell(client, true, prefs);
+  await shell.store.refresh();
+  return { shell, client };
+}
+/** A chat at rest, one the pretend engine can delete. */
+const idle = (shell: Shell) => [...shell.store.rows].reverse().find((r) => r.state === 'idle')!.id;
+const lose = () => Promise.reject(new ApiError('unconfirmed', 'Not confirmed.'));
+
+describe('a chat deleted on the Mac', () => {
+  it('gives the words of an unconfirmed send to a new chat’s box, and says why', async () => {
+    const { shell, client } = await paired();
+    const act = vi.spyOn(client, 'act').mockImplementation(lose);
+    const gone = idle(shell);
+    shell.openId = gone;
+    shell.store.draft('new', 'already here');
+    await shell.send('chat', 'for the dead');
+    act.mockRestore();
+    await client.act('delete', { chat: gone });
+    vi.spyOn(client, 'act').mockRejectedValue(new ApiError('not_found', 'That chat is gone.'));
+    await shell.store.refresh();
+    await vi.waitFor(() => expect(shell.store.outbox.list).toEqual([]));
+    expect(shell.store.drafts).toEqual({ new: 'already here\nfor the dead' });
+    expect(shell.store.unsent.new).toMatch(/deleted/);
+    expect(shell.toast?.text).toMatch(/deleted/);
+  });
+  it('gives what stood in its box to a new chat’s, also after a restart', async () => {
+    const { shell, client } = await paired();
+    const gone = idle(shell);
+    shell.store.draft(gone, 'half a thought');
+    await client.act('delete', { chat: gone });
+    const later = new Shell(client, true, prefs);
+    await later.store.refresh();
+    expect(later.store.drafts).toEqual({ new: 'half a thought' });
+    expect(later.store.unsent.new).toMatch(/deleted/);
+    expect(later.toast?.text).toMatch(/deleted/);
+  });
+  it('takes along what is typed or refused there after it has gone', async () => {
+    const { shell, client } = await paired();
+    const gone = idle(shell);
+    shell.openId = gone;
+    await client.act('delete', { chat: gone });
+    await shell.store.refresh();
+    vi.spyOn(client, 'act').mockRejectedValue(new ApiError('not_found', 'That chat is gone.'));
+    await shell.send('chat', 'too late');
+    await vi.waitFor(() => expect(shell.store.drafts).toEqual({ new: 'too late' }));
+  });
+  it('takes its box along where the user deletes it here', async () => {
+    const { shell, client } = await paired();
+    const gone = idle(shell);
+    await client.act('archive', { chat: gone, on: true });
+    await shell.store.refresh();
+    shell.store.draft(gone, 'half a thought');
+    pick(shell.items(shell.store.row(gone)!, false), 'Delete')!.run!();
+    shell.ask!.run('');
+    await settled();
+    expect(shell.store.row(gone)).toBeUndefined();
+    expect(shell.store.drafts).toEqual({});
+  });
+});
+
+describe('words typed', () => {
+  it('are not replaced by an example', async () => {
+    const { shell } = await paired();
+    shell.store.draft('new', 'mine');
+    shell.example('Try this');
+    expect(shell.store.drafts.new).toBe('mine\nTry this');
+  });
+  it('are said to be unsafe where the device cannot save them', async () => {
+    const { shell } = await paired();
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    shell.store.draft('new', 'a');
+    expect(shell.toast?.text).toMatch(/cannot save/);
+    full.mockRestore();
+  });
+  it('are guarded against a reload of a browser, which keeps none', async () => {
+    const { shell, client } = await paired();
+    client.device = () => ({ kind: 'browser', away: false, companion: true });
+    expect(shell.unsaved).toBe(false);
+    shell.store.draft('new', 'a');
+    expect(shell.unsaved).toBe(true);
+    client.device = () => ({ kind: 'android', away: false, companion: true });
+    expect(shell.unsaved).toBe(false);
   });
 });

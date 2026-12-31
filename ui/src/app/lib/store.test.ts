@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../lib/client/client';
 import type { Client } from './contract';
 import { Store } from './store.svelte';
 import { message, row, step, view } from './testing';
@@ -131,6 +132,25 @@ describe('Store', () => {
     state.away = true;
     fire();
     expect(store.device.away).toBe(true);
+  });
+  it('does not ask again and again without a pause for what stays unconfirmed', async () => {
+    localStorage.clear();
+    const { c, fire } = client();
+    let asked = 0;
+    c.device = () => ({ kind: 'android', away: false, companion: true });
+    c.act = (async () => {
+      asked++;
+      // As the engine's client does: it says to read again, which asks again. Bounded here.
+      if (asked < 50) fire();
+      throw new ApiError('unconfirmed', 'Not confirmed.');
+    }) as Client['act'];
+    const store = new Store(c);
+    const work = store.start();
+    await work;
+    await store.send('send', { chat: 'a', text: 'once' });
+    await new Promise((r) => setTimeout(r, 50));
+    work.stop();
+    expect(asked).toBeLessThan(4);
   });
   it('keeps drafts across a restart', () => {
     const { c } = client();

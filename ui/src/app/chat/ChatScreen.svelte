@@ -70,7 +70,7 @@
           <h2>What should we do?</h2>
           <p class="sub">Write below, or start from one of these.</p>
           {#each EXAMPLES as e (e)}
-            <button class="btn" onclick={() => { shell.store.draft('new', e); box?.focus(); }}>{e}</button>
+            <button class="btn" onclick={() => { shell.example(e); box?.focus(); }}>{e}</button>
           {/each}
           <button class="btn folder" data-folder aria-haspopup="menu" onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); shell.show(shell.folderItems(), r.left, r.bottom + 4); }}>
             <span class="sub">Folder</span> {shell.folder} <Icon name="down" />

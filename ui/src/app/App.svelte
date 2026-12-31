@@ -175,7 +175,7 @@
   });
 </script>
 
-<svelte:window onresize={measure} onkeydown={menuKey} />
+<svelte:window onresize={measure} onkeydown={menuKey} onbeforeunload={(e) => shell.unsaved && e.preventDefault()} />
 <svelte:document onvisibilitychange={() => (visible = document.visibilityState !== 'hidden')} />
 
 {#snippet screen(phone: boolean)}

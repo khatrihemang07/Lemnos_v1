@@ -174,6 +174,14 @@ describe('removal', () => {
     expect(localStorage.getItem('lemnos.outbox')).toBeNull();
     expect(localStorage.getItem('lemnos-drafts')).toBeNull();
   });
+  it('says that what was not yet sent is gone with the removal', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    fake.state.removing = true;
+    fake.tell();
+    expect(await screen.findByText(/not yet sent was erased/)).toBeTruthy();
+  });
   it('takes a browser back to the code', async () => {
     const { fake } = open({ device: WEB });
     await ready();
@@ -318,6 +326,19 @@ describe('a send whose answer is lost', () => {
     expect(new Set(sends.map((a) => a.request)).size).toBe(1);
     const view = await fake.chats.query('chat', { id: 'notes' });
     expect(view.messages.filter((m) => m.text === 'Only once')).toHaveLength(1);
+  });
+  it('shows the same message sent again as one of its own, waiting', async () => {
+    const { fake } = await sendAndLose();
+    const user = userEvent.setup();
+    await new Promise((r) => setTimeout(r, 1100));
+    await user.type(box(), 'Only once');
+    await fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText('Waiting for the one before')).toBeTruthy();
+    fake.state.swallow = false;
+    fake.tell();
+    await vi.waitFor(() => expect(localStorage.getItem('lemnos.outbox')).toBeNull());
+    const chat = await fake.chats.query('chat', { id: 'notes' });
+    expect(chat.messages.filter((m) => m.text === 'Only once')).toHaveLength(2);
   });
   it('is kept over a restart of the app, and then simply sent', async () => {
     const { fake, view } = await sendAndLose();

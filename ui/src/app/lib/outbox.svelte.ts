@@ -11,9 +11,12 @@ export type Kept = {
   input: Partial<Acts['send']['input']>;
   at: number;
 };
-export type Entry = Kept & { state: 'sending' | 'unconfirmed' | 'sent' };
+/** `waiting`: the same was sent again, and goes once the one before it is settled. */
+export type Entry = Kept & { state: 'sending' | 'waiting' | 'unconfirmed' | 'sent' };
 
 const KEY = 'lemnos.outbox';
+/** The same again within this is the same tap, felt twice. */
+const REPEAT = 1000;
 /** The Mac keeps what it answered for seven days; after that a number would run again. */
 const FORGOTTEN = 6 * 86_400_000;
 const STALE = 'This was not confirmed for days. Check the chat before sending it again.';
@@ -25,7 +28,10 @@ const number = () =>
     b.toString(16).padStart(2, '0'),
   ).join('');
 const same = (a: Kept, name: Kind, input: Kept['input']) =>
-  a.name === name && a.input.chat === input.chat && a.input.text === input.text;
+  a.name === name &&
+  Object.keys({ ...a.input, ...input }).every(
+    (k) => a.input[k as keyof Kept['input']] === input[k as keyof Kept['input']],
+  );
 
 export class Outbox {
   list = $state<Entry[]>([]);
@@ -35,6 +41,8 @@ export class Outbox {
   onsent: (entry: Entry, answer: unknown) => void = () => {};
   /** The Mac will not take it: what was typed goes back. */
   onrefused: (entry: Entry, why: string) => void = () => {};
+  /** What is open could not be saved: it is lost if the app closes before it is confirmed. */
+  onunsaved: () => void = () => {};
   #flying = new Set<string>();
 
   /**
@@ -52,23 +60,31 @@ export class Outbox {
       // Nothing kept that can be read.
     }
     // Whether an earlier page's asking arrived is not known.
-    this.list = kept.map((k) => ({ ...k, state: 'unconfirmed' }));
+    this.list = kept.map((k, i) => ({
+      ...k,
+      state: kept.slice(0, i).some((e) => same(e, k.name, k.input)) ? 'waiting' : 'unconfirmed',
+    }));
   }
 
   /**
-   * Asks under a new number. Not done while the outcome is unknown; throws where it is known
-   * that nothing happened.
+   * Asks under a new number. Not done while the outcome is unknown, or while the same sent
+   * before is still open; throws where it is known that nothing happened.
    */
   async send(
     name: Kind,
     input: Kept['input'],
   ): Promise<{ done: true; answer: unknown } | { done: false }> {
-    if (this.list.some((e) => same(e, name, input))) return { done: false };
-    const entry: Entry = { request: number(), name, input, at: Date.now(), state: 'sending' };
+    const twin = [...this.list].reverse().find((e) => same(e, name, input));
+    if (twin && Date.now() - twin.at < REPEAT) return { done: false };
+    const state = twin ? 'waiting' : 'sending';
+    const entry: Entry = { request: number(), name, input, at: Date.now(), state };
     this.list.push(entry);
-    this.#put();
+    if (!this.#put()) this.onunsaved();
+    if (twin) return { done: false };
     try {
-      return { done: true, answer: await this.#ask(entry) };
+      const answer = await this.#ask(entry);
+      this.#next();
+      return { done: true, answer };
     } catch (error) {
       if (code(error) === 'unconfirmed') {
         this.#set(entry.request, 'unconfirmed');
@@ -76,14 +92,24 @@ export class Outbox {
       }
       // Never left this device, or refused.
       this.#drop(entry.request);
+      this.#next();
       throw error;
     }
   }
 
-  /** Asks again, under the same numbers, for all that is not on its way. */
+  /** Asks again, under the same numbers, for all that is not on its way or behind another. */
   async replay(): Promise<void> {
-    for (const entry of [...this.list]) {
-      if (this.#flying.has(entry.request)) continue;
+    const asked = new Set<string>();
+    for (;;) {
+      // Looked for anew each time: another asking may have settled some meanwhile.
+      const entry = this.list.find(
+        (e, i) =>
+          !asked.has(e.request) &&
+          !this.#flying.has(e.request) &&
+          !this.list.slice(0, i).some((before) => same(before, e.name, e.input)),
+      );
+      if (!entry) return;
+      asked.add(entry.request);
       if (Date.now() - entry.at > FORGOTTEN) {
         this.#drop(entry.request);
         this.onrefused(entry, STALE);
@@ -98,12 +124,21 @@ export class Outbox {
         // Not reached, or lost again: it may have arrived the first time.
         if (known === null || known === 'unreachable' || known === 'unconfirmed')
           this.#set(entry.request, 'unconfirmed');
-        else {
+        // This device was removed: what it keeps is erased, and that is said there.
+        else if (known === 'not_paired') {
+          this.#set(entry.request, 'unconfirmed');
+          return;
+        } else {
           this.#drop(entry.request);
-          if (known !== 'not_paired') this.onrefused(entry, words(error));
+          this.onrefused(entry, words(error));
         }
       }
     }
+  }
+
+  /** One that waited behind another may go now. */
+  #next(): void {
+    if (this.list.some((e) => e.state === 'waiting')) void this.replay();
   }
 
   /** Their chat has been read, so the chat shows them. */
@@ -140,13 +175,16 @@ export class Outbox {
     this.list = this.list.filter((e) => e.request !== request);
     this.#put();
   }
-  #put(): void {
+  /** False where the device would not take it. */
+  #put(): boolean {
     const kept: Kept[] = this.list.map(({ state: _, ...k }) => ({ ...k, input: { ...k.input } }));
     try {
       if (kept.length) this.store.setItem(KEY, JSON.stringify(kept));
       else this.store.removeItem(KEY);
+      return true;
     } catch {
       // Then it is kept only while the app is open.
+      return false;
     }
   }
 }

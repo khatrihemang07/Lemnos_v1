@@ -53,6 +53,8 @@ export class Session implements Standing {
   epoch = $state(0);
   lastRead = $state(0);
   notice = $state<{ text: string; long: boolean } | null>(null);
+  /** Removal erased words that had not reached the Mac. */
+  erasedUnsent = $state(false);
   #chat = $state.raw<ModuleInfo | null>(null);
 
   readonly client: EngineClient;
@@ -250,9 +252,12 @@ export class Session implements Standing {
   }
 
   #erase(): void {
-    forgetDrafts(this.client);
+    if (forgetDrafts(this.client)) this.erasedUnsent = true;
     forget();
     try {
+      const drafts = localStorage.getItem('lemnos-drafts') ?? '{}';
+      const open = localStorage.getItem('lemnos.outbox') ?? sessionStorage.getItem('lemnos.outbox');
+      if (drafts !== '{}' || open) this.erasedUnsent = true;
       localStorage.removeItem('lemnos-drafts');
       localStorage.removeItem('lemnos.outbox');
       sessionStorage.removeItem('lemnos.outbox');
@@ -366,6 +371,7 @@ export class Session implements Standing {
 
   async pair(connect: () => Promise<unknown>): Promise<void> {
     await connect();
+    this.erasedUnsent = false;
     this.connecting = false;
     this.pairFailed = '';
     this.phase = 'loading';

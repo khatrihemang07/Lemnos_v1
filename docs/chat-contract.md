@@ -96,7 +96,9 @@ In these answers a message over 16 KiB is its beginning and end, and `cut: true`
 
 ### Search
 
-`activity`'s `search` looks in titles, requests and file names, and from three characters also in answers and everything steps reported. An answer is found once its run has ended.
+`activity`'s `search` looks in titles, requests and file names, and from three characters also in answers and in what steps were: their names, commands and links. It does not look in output, thinking or diffs. An answer is found once its run has ended.
+
+What is deleted or trimmed also leaves the disk, a piece at a time.
 
 `Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 

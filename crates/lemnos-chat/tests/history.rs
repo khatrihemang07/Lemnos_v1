@@ -183,7 +183,7 @@ fn activity_filters_searches_and_pages() {
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0].files, ["src/totals.ts"]);
     assert_eq!((changed[0].blocked, changed[0].steps), (1, 2));
-    for words in ["TOTALS", "needle_in", "100%", "pnpm"] {
+    for words in ["TOTALS", "src/total", "100%", "pnpm"] {
         let found = ask(ActivityFilter::All, Some(words));
         assert_eq!(found.runs.len(), 1, "{words}");
         assert_eq!(found.runs[0].chat, first, "{words}");

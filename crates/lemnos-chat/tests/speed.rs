@@ -55,7 +55,9 @@ fn fill(world: &World) {
                 StepKind::Think,
             ][n % 4];
             let mut report = step(&n.to_string(), kind, StepState::Done, "Did a thing");
-            report.command = (kind == StepKind::Run).then(|| format!("make part-{n}"));
+            let noun = words(run + n);
+            let noun = noun.split_whitespace().next().unwrap_or_default();
+            report.command = (kind == StepKind::Run).then(|| format!("make {noun} part-{n}"));
             report.output = Some(words(run * STEPS + n));
             if kind == StepKind::Change {
                 report.files = Some(vec![FileChange {
@@ -64,7 +66,7 @@ fn fill(world: &World) {
                 }]);
             }
             if run == 7 && n == 3 {
-                report.output = Some("a needle in the hay".into());
+                report.command = Some("a needle in the hay".into());
             }
             live.emit(RunEvent::Step { step: report });
         }
@@ -79,8 +81,11 @@ fn sizes(world: &World) {
     for (what, sql) in [
         ("index", "SELECT sum(length(block)) FROM search_data"),
         ("step reports", "SELECT sum(length(report)) FROM step"),
-        ("pages in use", "SELECT (page_count - freelist_count) * page_size
-             FROM pragma_page_count, pragma_freelist_count, pragma_page_size"),
+        (
+            "pages in use",
+            "SELECT (page_count - freelist_count) * page_size
+             FROM pragma_page_count, pragma_freelist_count, pragma_page_size",
+        ),
     ] {
         let bytes: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
         println!("{what:>16} {} MB", bytes >> 20);

@@ -1,4 +1,4 @@
-//! What AI answered and what steps did, in a trigram index, so that words are found in a long
+//! What AI answered and what its steps were, in a trigram index, so that words are found in a long
 //! history without reading it. A document's id carries its run's number, so a search joins
 //! nothing. Titles, requests and file names are not in it: they are in the runs' rows.
 
@@ -29,7 +29,8 @@ fn replace(db: &Connection, id: i64, text: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Puts a step as it now is in the index.
+/// Puts what is looked for of a step in the index: its name, command, files and links. What it
+/// printed, thought or changed is not, which would take more room than the steps themselves.
 pub(crate) fn step(
     db: &Connection,
     run: &str,
@@ -37,20 +38,11 @@ pub(crate) fn step(
     report: &StepReport,
 ) -> rusqlite::Result<()> {
     let mut text = report.label.clone();
-    let parts = [
-        &report.command,
-        &report.output,
-        &report.thinking,
-        &report.reason,
-    ];
-    for part in parts.into_iter().flatten() {
-        let _ = write!(text, "\n{part}");
+    if let Some(command) = &report.command {
+        let _ = write!(text, "\n{command}");
     }
     for file in report.files.iter().flatten() {
         let _ = write!(text, "\n{}", file.path);
-        if let Some(diff) = &file.diff {
-            let _ = write!(text, "\n{diff}");
-        }
     }
     for link in report.links.iter().flatten() {
         let _ = write!(text, "\n{}\n{}", link.title, link.url);

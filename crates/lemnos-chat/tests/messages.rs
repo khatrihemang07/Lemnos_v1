@@ -154,7 +154,7 @@ fn search_finds_words_in_answers_and_steps_until_they_are_deleted() {
     let chat = world.start("Look at the Harbour notes");
     let run = world.runner.run(0);
     let mut report = step("1", StepKind::Run, StepState::Done, "ran");
-    report.output = Some("the quokka said \"hello\" 100% of the time".into());
+    report.command = Some("the quokka said \"hello\" 100% of the time".into());
     run.emit(RunEvent::Step { step: report });
     run.text("A pelican ");
     run.text("answered.");
@@ -177,7 +177,7 @@ fn search_finds_words_in_answers_and_steps_until_they_are_deleted() {
         assert_eq!(count(words), 1, "{words}");
     }
     assert_eq!(count("walrus"), 0);
-    // Too short to be looked for in what steps printed.
+    // Too short to be looked for in what steps did.
     assert_eq!(count("qu"), 0);
     world.lib().delete(&chat).unwrap();
     for words in ["quokka", "pelican", "harbour"] {

@@ -93,12 +93,14 @@ pub(crate) fn spawn(
             let mut ticked = Instant::now();
             loop {
                 core.bell.sleep(told);
-                // A failure here is met again by the next query, which reports it.
+                // A failure here is met again by the next query, which reports it. Each turn also
+                // does one small piece of housekeeping.
                 if ticked.elapsed() >= TICK {
                     ticked = Instant::now();
                     let _ = core.tick();
                 } else {
                     let _ = core.flush_old();
+                    let _ = core.housekeep();
                 }
                 let (change, closed) = core.bell.take(told);
                 if let Some(change) = change {

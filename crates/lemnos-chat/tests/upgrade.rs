@@ -84,6 +84,12 @@ fn an_older_database_opens_with_its_chats_runs_and_totals() {
     );
     runner.last().done();
     drop(library);
+    // It can give space back from now on.
+    let db = Connection::open(data.join("chat.db")).unwrap();
+    let vacuum: i64 = db
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(vacuum, 2);
     // And it opens again.
     assert_eq!(open().chat("c1", None).unwrap().runs[0].steps, 3);
 }

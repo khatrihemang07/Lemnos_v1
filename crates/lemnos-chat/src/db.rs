@@ -10,6 +10,8 @@ use rusqlite::{Connection, ErrorCode};
 use crate::{Error, Result, search};
 
 const VERSION: i64 = 1;
+/// What `PRAGMA auto_vacuum` calls giving pages back on request.
+const INCREMENTAL: i64 = 2;
 const BUSY: Duration = Duration::from_secs(1);
 const FILE: &str = "chat.db";
 
@@ -221,11 +223,20 @@ fn connect(path: &Path) -> std::result::Result<Connection, Fail> {
     if version > VERSION {
         return Err(Fail::Newer);
     }
+    // Takes hold on a database that is still empty; an older one is rewritten below.
+    db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // The log is cut back once what it holds is in the database.
+    db.query_row("PRAGMA journal_size_limit = 1048576", [], |_| Ok(()))?;
     db.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL")?;
     db.execute_batch(SCHEMA)?;
     add_columns(&db)?;
     index(&db)?;
+    let vacuum: i64 = db.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    if vacuum != INCREMENTAL {
+        // Once. Without room for it, what is deleted stays in the file until a later launch.
+        let _ = db.execute_batch("VACUUM");
+    }
     db.prepare(PROBE)?;
     let check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check == "ok" {

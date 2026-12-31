@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use rusqlite::params;
 
-use crate::runs::{Core, State, enqueue, hold_queued, holds, next, queue, requeue, word};
+use crate::runs::{
+    Core, State, Tidy, enqueue, hold_queued, holds, next, queue, requeue, untidy, word,
+};
 use crate::{ChatState, Error, Profile, Result, Send, bounds, queries, search};
 
 const TITLE: usize = 34;
@@ -332,8 +334,10 @@ impl Core {
                     db.execute(&format!("DELETE FROM {table} WHERE chat = ?1"), [chat])?;
                 }
                 db.execute("DELETE FROM chat WHERE id = ?1", [chat])?;
+                untidy(db)?;
                 Ok(())
             })?;
+            state.tidy = Some(Tidy::Merge(true));
             Self::ask_stop(&mut state, chat, true)
         };
         self.bell.ring(chat, true);
@@ -357,8 +361,10 @@ impl Core {
                     "DELETE FROM step; DELETE FROM run; DELETE FROM message; DELETE FROM chat",
                 )?;
                 search::clear(db)?;
+                untidy(db)?;
                 Ok(())
             })?;
+            state.tidy = Some(Tidy::Merge(true));
             let mut handles: Vec<_> = chats
                 .iter()
                 .flat_map(|chat| Self::ask_stop(&mut state, chat, true))

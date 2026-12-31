@@ -39,7 +39,7 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
-`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. Runs and skill listings get the login shell's variables over the app's own, read once with the search path (10 s at most for each of two tries), begun behind the launch. The shell is started without the app's own `CLAUDE*` and `AI_AGENT`, so nothing of a surrounding session leaks in; what it then reports is the user's own and is passed on, except what would choose another account of Codex or Command Code. A profile with an account of its own also loses everything that would choose another account or provider (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*`, the `ANTHROPIC_*` credentials). The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ## Queries, `module_query('chat', name, input)`
 
@@ -55,13 +55,15 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `ended` | `{}` | `{ runs: RunRow[] }`: those at work, then the 50 that ended last. For the hosts' notices; the interface does not ask it |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
+| `skills` | `{ profile, folder?: string }` | `Skill[] \| null`, `{ name, description }`; see "Skills" |
+| `terminalCommand` | `{ chat }` | `string`; see "Continue in terminal" |
 
 `profiles.models` is what each connection last listed: looked up at every launch, kept on the Mac so that it is there at once, and followed by the change signal when it differs. A tool that is slow or fails leaves the list as it was.
 
 ```ts
 type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed' | 'stopped' | 'interrupted'
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
-  profile: string; harness: Harness; model?: string; folder: string; latest: string; at: number; began?: number
+  profile: string; harness: Harness; model?: string; chosen?: string; folder: string; latest: string; at: number; began?: number
   step?: string; stepsWorking: number; queuePlace?: number; resetsAt?: number; reason?: string }
 type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[]; older: boolean; olderMessages: boolean; more: boolean }
 type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done'; cut: boolean }
@@ -108,10 +110,22 @@ At first launch the engine makes one profile for each harness installed (named C
 
 The default folder, `~/Lemnos`, is made when it is needed, also when `send` names it. Any other folder that is not there is refused; a chat whose folder has gone fails with a reason that names it, and its message stays waiting.
 
+## Skills
+
+`skills` lists what the profile's tool offers in `folder` (`~/Lemnos` when absent), asked of the tool itself, with no AI and nothing of the plan: Claude by `initialize` over `stream-json` (its terminal-only commands left out), Codex by `skills/list` of `codex app-server`, Command Code by `cmd skills list`. It answers at once: `null` while the first listing is under way (the change signal follows, also when it failed, after which the answer is `[]`), else what is kept in `ai-skills.json` (by connection and folder, the newest 40 lists), lists again behind the answer, one listing at a time for each and not twice within 20 s, and gives the change signal when the list differs. An own address, or a tool that cannot say, answers `[]`: known to have none.
+
+`send` with `skill`, the bare name, takes a `text` that begins `/name`, which is what is stored and shown. The tool is given `/name words` (Claude, Command Code) or `$name words` (Codex) at the very start of the prompt; in a run without a session, the earlier work follows it. Such a message is its own run, never joined with other waiting ones. Without `skill`, text goes exactly as typed. When a run that left messages for a later one fails before the tool had its own, all of them wait, as at a limit.
+
+## Continue in terminal
+
+`terminalCommand` is one line for fish, zsh or bash: `cd <folder> && …` resuming the chat's session with full access as the chat's profile. A token file is named and read by the line itself (`"$(cat <file>)"`), never copied into it; an account folder is given as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; variables that would choose another account are unset. It is refused with a sentence when the chat has no session yet, its AI has no terminal, or its AI uses a key, which is never copied.
+
 ## Acts, `module_act('chat', name, input)`
 
 Each answers with an `Outcome`, `{ message, undo }`. The `message` of `send` is the chat's id, and of `export` the file written in `~/Downloads`. `send` runs once per request number, also after a restart, and Activity keeps no message text.
 
-`send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
+`send { chat?, text, skill?, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
+
+`ChatRow.model` is for showing (the one picked, else the one the last run reported); `ChatRow.chosen` is only the one picked. `model` in an act is absent unless the user picked one, and then no model flag is passed, so the tool's own default applies (a model set for the connection in Settings counts as picked). In `send`, a `profile` without a `model` goes back to that default; without both, the chat keeps its model.
 
 A message sent while its chat works is queued behind that run. A message of the user's stays `sent`, with no `run`, or the working run's, until the tool has started (its first event); a run that ends before that leaves it `sent` with no `run`, and it goes with the next `send`, `carryOn` or `giveTo`, once and in order. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed, and runs the held messages of a stopped or interrupted one.

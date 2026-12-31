@@ -4,8 +4,9 @@ import type { ChatRow, Profile } from './contract';
 /** Up to this many are offered side by side; more are chosen from a list with a find field. */
 export const CHIPS = 4;
 
-/** No id: the profile says which, where no list of its models is known. */
-export const OWN_MODEL = 'Its own default';
+/** No id: no model is asked for, so the tool takes the one it takes in the terminal. */
+export const OWN_MODEL = 'Default';
+export const AS_TERMINAL = 'as in the terminal';
 
 export const modelName = (id: string): string =>
   id.slice(id.lastIndexOf('/') + 1) || id || OWN_MODEL;
@@ -23,6 +24,18 @@ export function named(known: string[]): Model[] {
   });
 }
 
+/** What can be chosen for a chat: the tool's own default first, then every model. */
+export const choices = (known: string[]): Model[] => [
+  { id: '', name: OWN_MODEL, full: AS_TERMINAL },
+  ...(known.length ? named(known) : []),
+];
+
+/** The model a new chat starts with: what was picked for the account's newest chat, else the default. */
+export function lastModel(profile: Ai | undefined, rows: Used[]): string {
+  const newest = rows.filter((r) => r.profile === profile?.id).sort((a, b) => b.at - a.at)[0];
+  return profile?.models.includes(newest?.chosen ?? '') ? newest!.chosen! : '';
+}
+
 /** Spaces and hyphens are no matter: "v4 pro" finds "V4-Pro". */
 const plain = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '');
 
@@ -32,7 +45,7 @@ export const matching = <T extends { id: string }>(list: T[], typed: string): T[
 };
 
 type Ai = Pick<Profile, 'id' | 'name' | 'harness' | 'models'>;
-type Used = Pick<ChatRow, 'profile' | 'model' | 'at'>;
+type Used = Pick<ChatRow, 'profile' | 'chosen' | 'at'>;
 /** One thing to choose: a model of one account. */
 export type Option = Model & { profile: string; account: string };
 /** A harness with every model of every account it has. */
@@ -54,7 +67,7 @@ export function grouped(list: Ai[], names: Record<string, string>): Group[] {
     const name = names[p.harness] ?? p.harness;
     const g = all.get(p.harness) ?? { harness: p.harness, name, accounts: 0, options: [] };
     g.accounts += 1;
-    g.options.push(...named(p.models).map((m) => ({ ...m, profile: p.id, account: p.name })));
+    g.options.push(...choices(p.models).map((m) => ({ ...m, profile: p.id, account: p.name })));
     all.set(p.harness, g);
   }
   return [...all.values()];
@@ -75,7 +88,7 @@ export function jump(list: Group[], on: Group, typed: string): Group {
 export function lately(g: Group, rows: Used[], most = 3): Option[] {
   const seen = new Set<Option>();
   for (const c of [...rows].sort((a, b) => b.at - a.at)) {
-    const o = g.options.find((x) => x.profile === c.profile && !!c.model && x.id === c.model);
+    const o = g.options.find((x) => x.profile === c.profile && !!c.chosen && x.id === c.chosen);
     if (o) seen.add(o);
   }
   return [...seen].slice(0, most);

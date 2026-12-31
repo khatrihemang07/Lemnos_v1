@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # The Sandbox app: sample modules and invented data. Off, none of it is in the binary.
-sandbox = ["dep:lemnos-sandbox", "dep:objc2-core-graphics"]
+sandbox = ["dep:lemnos-sandbox"]
 
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
@@ -55,8 +55,8 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 block2 = "=0.6.2"
 objc2 = "=0.6.5"
-# Sandbox only: finding the built-in display.
-objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration"], optional = true }
+# Whether the screen may be recorded; the Sandbox also finds the built-in display.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration", "CGWindow"] }
 whoami = "=2.1.3"
 
 [lints]

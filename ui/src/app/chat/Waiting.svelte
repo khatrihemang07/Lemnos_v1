@@ -2,6 +2,7 @@
 <script lang="ts">
   import { useShell } from '../lib/shell.svelte';
   import type { Message } from '../lib/contract';
+  import Said from './Said.svelte';
 
   let { chat, messages = [] }: { chat?: string; messages?: Message[] } = $props();
   const shell = useShell();
@@ -23,14 +24,14 @@
 
 {#each list as e (e.request)}
   <div class="pending">
-    {#if e.input.text}<div class="you">{e.input.text}</div>{/if}
+    {#if e.input.text}<Said text={e.input.text} />{/if}
     <p role="status">{ACT[e.name]}{e.state === 'waiting' ? 'Waiting for the one before' : e.state === 'sent' ? 'Sent' : e.state === 'sending' && !shell.away ? 'Sending' : 'Not confirmed yet'}</p>
   </div>
 {/each}
 
 <style>
-  .pending { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-  .you { max-width: min(80%, 70ch); background: var(--lit); color: var(--l1); border-radius: var(--r3); padding: 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--read); }
-  p { font-size: 13px; color: var(--l3); }
+  .pending { display: flex; flex-direction: column; gap: 8px; font-size: var(--read); line-height: 1.6; }
+  p { align-self: flex-end; font-size: 13px; color: var(--l3); }
   :global(.lm.phone) .pending { margin: 16px 0; }
+  :global(.lm.phone) .pending :global(.you) { margin-block: 0; }
 </style>

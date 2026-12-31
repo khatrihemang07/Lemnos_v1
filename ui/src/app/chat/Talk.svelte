@@ -1,6 +1,7 @@
 <!-- The scrolling conversation. It stays at the end while new words arrive, unless you left it. -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import Icon from '../frame/Icon.svelte';
   import { findLastIndex } from '../lib/last';
   import { busy } from '../lib/actions';
   import { turns } from '../lib/conversation';
@@ -8,12 +9,63 @@
   import Turn from './Turn.svelte';
   import Waiting from './Waiting.svelte';
 
-  let { id, column = false, beside, end = $bindable(true), newchat }: { id: string | null; column?: boolean; beside?: string; end?: boolean; newchat?: import('svelte').Snippet } = $props();
+  let { id, newchat }: { id: string | null; newchat?: import('svelte').Snippet } = $props();
   const shell = useShell();
   const view = $derived(id ? shell.store.views[id] : undefined);
   const chat = $derived(shell.store.row(id));
   const list = $derived(view ? turns(view) : []);
+  /** The run that answered what was said: its own, else the next one after it. */
+  const answered = (i: number) => {
+    const message = list[i]!.message;
+    if (message?.from !== 'user') return undefined;
+    return view?.runs.find((r) => r.id === message.run) ?? list.slice(i + 1).find((t) => t.run)?.run;
+  };
+  /** What you asked, while its answer fills the view and your own row is above it. */
+  let asked = $state<{ row: HTMLElement; text: string }>();
+  function lookUp() {
+    if (!box) return;
+    const seen = box.getBoundingClientRect();
+    let own: HTMLElement | undefined;
+    let found: typeof asked;
+    for (const el of box.querySelectorAll<HTMLElement>('.you[data-turn], .ai[data-turn]')) {
+      if (el.classList.contains('you')) {
+        own = el;
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      if (own && r.top <= seen.top + 40 && r.bottom >= seen.top + seen.height / 2) {
+        if (own.getBoundingClientRect().bottom <= seen.top + 4) found = { row: own, text: own.querySelector('.text')?.textContent ?? '' };
+        break;
+      }
+    }
+    asked = found;
+  }
+  function jump() {
+    if (!box || !asked) return;
+    end = false;
+    const top = box.scrollTop + asked.row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    glide(top);
+  }
   const places = new Map<string, number>();
+  let end = $state(true);
+  /** Something came in below while you read above. */
+  let news = $state(false);
+  let last = '';
+  const still = () => document.documentElement.dataset.motion === 'reduce' || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  function glide(top: number) {
+    if (typeof box!.scrollTo === 'function') box!.scrollTo({ top, behavior: still() ? 'auto' : 'smooth' });
+    else box!.scrollTop = top;
+  }
+  $effect(() => {
+    const message = view?.messages.at(-1);
+    const step = view?.steps.at(-1);
+    const now = `${id} ${message?.id} ${message?.text.length} ${step?.id} ${step?.state}`;
+    if (now !== last && last.startsWith(`${id} `) && !untrack(() => end)) news = true;
+    last = now;
+  });
+  $effect(() => {
+    if (end) news = false;
+  });
   let box = $state<HTMLDivElement>();
   let inner = $state<HTMLDivElement>();
   let shown: string | null | undefined;
@@ -33,6 +85,7 @@
   }
   function scrolled() {
     end = atEnd();
+    lookUp();
     void further();
     if (shown) {
       if (end) places.delete(shown);
@@ -54,6 +107,7 @@
       box.scrollTop = at ?? box.scrollHeight;
       end = atEnd();
     } else if (end) box.scrollTop = box.scrollHeight;
+    lookUp();
   });
   $effect(() => {
     if (!inner || typeof ResizeObserver === 'undefined') return;
@@ -64,6 +118,8 @@
   });
 </script>
 
+<div class="wrap">
+{#if asked}<button class="asked" title="Go to your message" onclick={jump}><span>{asked.text}</span></button>{/if}
 <div class="talk" bind:this={box} onscroll={scrolled}>
   <div class="turns" bind:this={inner}>
     {#if !id}
@@ -79,8 +135,7 @@
         <Turn
           {turn}
           {chat}
-          {column}
-          {beside}
+          answer={answered(i)}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
@@ -89,8 +144,24 @@
     {/if}
   </div>
 </div>
+<button class="latest" class:show={!end} class:news inert={end} aria-label="Go to the latest" title="{news ? 'New below. ' : ''}Go to the latest" onpointerdown={(e) => e.preventDefault()} onclick={() => box && glide(box.scrollHeight)}><Icon name="arrowDown" /></button>
+</div>
 
 <style>
+  .wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  /* Over the words, so that nothing moves when it comes and goes. */
+  .asked { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; background: var(--ground); box-shadow: 0 1px 0 var(--line); font-size: 13px; color: var(--l3); }
+  .asked span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  :global(.lm.phone) .asked { padding: 0 20px; }
+  /* The words go soft into the message box rather than being cut there. */
+  .wrap::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(transparent, var(--ground)); pointer-events: none; }
+  /* Opaque in every state: nothing shows through it. */
+  .latest { position: absolute; z-index: 2; bottom: 12px; left: calc(50% - 18px); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--l1); box-shadow: 0 0 0 1px var(--edge), var(--shadow); opacity: 0; visibility: hidden; transition: opacity 180ms ease, visibility 180ms; }
+  .latest.show { opacity: 1; visibility: visible; }
+  @media (hover: hover) and (pointer: fine) { .latest:hover { background: color-mix(in srgb, var(--lamp) 16%, var(--raised)); } }
+  .latest:active { background: color-mix(in srgb, var(--lamp) 28%, var(--raised)); }
+  .latest.news::after { content: ''; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp); }
+  :global(.lm.phone) .latest { width: 48px; height: 48px; left: calc(50% - 24px); }
   .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }

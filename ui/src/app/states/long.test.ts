@@ -33,12 +33,13 @@ describe('a long chat', () => {
   it('reads the earlier steps when all of them are opened, and a cut one whole', async () => {
     const fake = await into('Rebuild the search index');
     expect(queries(fake).some((q) => q.input.before)).toBe(false);
-    await fireEvent.click(await screen.findByRole('button', { name: 'See what it did' }));
-    const all = await screen.findByRole('dialog', { name: 'What it did' });
+    const line = await screen.findByRole('button', { name: /450 steps/ });
+    expect(line.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(line);
+    const all = line.parentElement!;
     await vi.waitFor(() => expect(all.querySelectorAll('.tl li')).toHaveLength(450), {
       timeout: 5000,
     });
-    expect(all.textContent).toContain('450 steps');
     const last = [...all.querySelectorAll('details')].at(-1)!;
     expect(last.textContent).toContain('…');
     last.open = true;

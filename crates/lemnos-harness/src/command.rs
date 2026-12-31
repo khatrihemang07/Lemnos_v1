@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::adapter::name;
-use crate::{Config, Harness, RunRequest, search_path};
+use crate::{Config, Harness, RunRequest, chooses_claude_account};
 
 /// Variables that choose an account. A run gets only what its profile gives.
 const ACCOUNT: [&str; 3] = [
@@ -16,7 +16,7 @@ const ACCOUNT: [&str; 3] = [
 ];
 
 /// Credentials and providers Claude would use instead of a profile's own account.
-const BEATS_CLAUDE_PROFILE: [&str; 4] = [
+pub(crate) const ACCOUNT_CLAUDE: [&str; 4] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
@@ -24,7 +24,8 @@ const BEATS_CLAUDE_PROFILE: [&str; 4] = [
 ];
 
 /// The same for Codex with a config folder of its own.
-const BEATS_CODEX_PROFILE: [&str; 3] = ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"];
+pub(crate) const ACCOUNT_CODEX: [&str; 3] =
+    ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"];
 
 pub(crate) struct Call {
     pub program: PathBuf,
@@ -52,7 +53,7 @@ fn find(folders: &[PathBuf], harness: Harness) -> Option<PathBuf> {
 }
 
 /// A path as typed: full, or starting with `~/`.
-fn expand(typed: &str, home: &Path) -> Option<PathBuf> {
+pub(crate) fn expand(typed: &str, home: &Path) -> Option<PathBuf> {
     match typed.strip_prefix('~') {
         Some("") => Some(home.to_owned()),
         Some(rest) if rest.starts_with('/') => Some(home.join(rest.trim_start_matches('/'))),
@@ -81,7 +82,7 @@ fn read_token(file: &str, home: &Path) -> Result<String, String> {
 }
 
 /// A value that goes on the command line must not read as a flag.
-fn usable(value: &str) -> bool {
+pub(crate) fn usable(value: &str) -> bool {
     !value.is_empty() && !value.starts_with('-') && !value.contains(char::is_whitespace)
 }
 
@@ -177,29 +178,25 @@ pub(crate) fn call(config: &Config, request: &RunRequest) -> Result<Call, String
         (Some(_), _) => return Err(format!("{} takes no API key here.", name(harness))),
     };
 
-    let folders = config
-        .search_path
-        .get_or_init(|| search_path::search_path(config));
+    let shell = config.shell();
+    let folders = &shell.search_path;
     let program = find(folders, harness)
         .ok_or_else(|| format!("{} is not installed here.", name(harness)))?;
 
     let own = token.is_some() || account_folder.is_some();
-    let beats: &[&str] = match harness {
-        Harness::Claude if own => &BEATS_CLAUDE_PROFILE,
-        Harness::Codex if own => &BEATS_CODEX_PROFILE,
-        _ => &[],
+    let beats = |variable: &str| {
+        own && match harness {
+            Harness::Claude => chooses_claude_account(variable),
+            Harness::Codex => ACCOUNT_CODEX.contains(&variable),
+            _ => false,
+        }
     };
-    let mut env: Vec<(OsString, OsString)> = config
+    let mut env: Vec<(OsString, OsString)> = shell
         .environment
         .iter()
         .filter(|(variable, _)| {
             let name = variable.to_string_lossy();
-            // A parent Claude Code session must not leak in.
-            !(name.starts_with("CLAUDE")
-                || name == "AI_AGENT"
-                || name == "PATH"
-                || ACCOUNT.contains(&&*name)
-                || beats.contains(&&*name))
+            !(name == "PATH" || ACCOUNT.contains(&&*name) || beats(&name))
         })
         .cloned()
         .collect();

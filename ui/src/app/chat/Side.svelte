@@ -40,15 +40,15 @@
   </button>
 {/snippet}
 
-<aside class="side">
-  <div class="sidehead">
+<div class="sidehead">
     <h1>Chats</h1>
     <button class="btn new" onclick={() => shell.fresh()}>New chat <span class="k">⌥T</span></button>
     <button class="btn toggle" aria-expanded={!shell.nolist} aria-label={shell.nolist ? needing('Show chats', g.needs.length) : 'Hide chats'} title="{shell.nolist ? 'Show' : 'Hide'} chats" onclick={() => shell.toggleList()}>
       <Icon name={shell.nolist ? 'side' : 'sideOn'} /><span class="k">⌘B</span>
       {#if shell.nolist && g.needs.length}<i class="need-dot" aria-hidden="true"></i>{/if}
     </button>
-  </div>
+</div>
+<aside class="side">
   <div class="listbox" inert={shell.nolist}>
     <div class="items" bind:this={items}>
       {#if caret !== null}<i class="lcaret" style="top: {caret}px"></i>{/if}
@@ -67,19 +67,13 @@
 </aside>
 
 <style>
-  .side { width: var(--list); flex: none; display: flex; flex-direction: column; min-height: 0; }
-  .sidehead { display: flex; align-items: center; gap: 8px; height: var(--line-h); margin: var(--top) 0 24px; }
+  .side { grid-area: 2 / 1; display: flex; flex-direction: column; min-height: 0; }
+  .sidehead { grid-area: 1 / 1; align-self: start; display: flex; align-items: center; gap: 8px; height: var(--line-h); margin: var(--top) 0 24px; }
   h1 { flex: 1; overflow: hidden; white-space: nowrap; }
   :global(.lm.mac) .sidehead .btn { position: relative; height: 36px; padding: 0 8px; }
   .need-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--need); }
   .listbox { position: relative; flex: 1; min-height: 0; padding-bottom: var(--bottom); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; transition: opacity 180ms ease, transform 180ms ease, visibility 180ms; }
   :global(.nolist) .listbox { opacity: 0; transform: translateX(-16px); visibility: hidden; }
-  /* Hidden, the list keeps no room but its button's: the conversation takes the rest. */
-  .side { transition: width 180ms ease; }
-  :global(.lm.mac.nolist) .side { width: 36px; margin-right: -20px; }
-  :global(.nolist) .side h1, :global(.nolist) .side .new, :global(.nolist) .toggle .k { display: none; }
-  :global(.lm.mac.nolist) .sidehead .toggle { width: 36px; justify-content: center; }
-  :global(.nolist) .listbox { width: 0; overflow: hidden; margin: 0; padding: 0; }
   .items { position: relative; }
   h3 { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--l3); padding: 24px 0 8px; }
   h3:first-of-type { padding-top: 0; }

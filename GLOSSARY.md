@@ -52,3 +52,17 @@ _Avoid_: Server, host
 **Companion**:
 A paired phone or browser that shows and controls the engine's work.
 _Avoid_: Client, remote
+
+### Added in v1.2.0
+
+**Skill**:
+A named way of working that a harness already has, started by writing "/name" first in a message.
+_Avoid_: Command, plugin
+
+**Work line**:
+The one line above an answer that says what was done, how long it took and what it cost.
+_Avoid_: Summary, footer
+
+**Mac access**:
+What macOS lets Lemnos, and so every AI run, reach: files, other apps and the screen.
+_Avoid_: Permissions

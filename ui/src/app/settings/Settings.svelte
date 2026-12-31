@@ -71,7 +71,7 @@
   const KEYS: [string, [string, string][]][] = [
     ['Go to', [['Home', `${go} 1`], ['Chat', `${go} 2`], ['Activity', `${go} 3`], ['Analysis', `${go} 4`], ['Settings', `${go} 5`]]],
     ['Tasks', [['New chat', 'T'], ['Stop this task', '.'], ['Next chat', 'J'], ['Previous chat', 'K']]],
-    ['Anywhere', [['Search and commands', web ? '⌥ /' : '⌘ K'], ['Write a message', '/'], ['Light or dark', 'D'], ['Help', '?'], ['Close', 'Esc']]],
+    ['Anywhere', [['Search and commands', web ? '⌥ /' : '⌘ K'], ['Write a message', '/'], ['Chat list', web ? 'Ctrl B' : '⌘ B'], ['What it did', web ? 'Ctrl Alt B' : '⌥ ⌘ B'], ['Light or dark', 'D'], ['Help', '?'], ['Close', 'Esc']]],
   ];
   const THEMES: [Theme, string, string][] = [['dark', 'Dark', 'Dark'], ['light', 'Light', 'Light'], ['system', 'Match the device', 'Matches device']];
   const SIZES: [TextSize, string][] = [['small', 'Small'], ['standard', 'Default'], ['large', 'Large']];

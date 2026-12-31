@@ -2,7 +2,7 @@
 // button all read this one list, so the phone has every action the Mac has.
 
 import type { Acts, ChatRow, MenuItem, Profile } from './contract';
-import { named } from './models';
+import { choices } from './models';
 import { clock } from './words';
 
 export type Does = {
@@ -12,6 +12,8 @@ export type Does = {
   rename(chat: ChatRow): void;
   copy(text: string): void;
   remove(chat: ChatRow): void;
+  /** Only the Mac app can hand a chat to the terminal. */
+  terminal?(chat: ChatRow): void;
 };
 
 export type At = { away: boolean; profiles: Profile[]; shown: boolean };
@@ -44,8 +46,8 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
         label: p.name,
         check: p.id === chat.profile,
         off: stuck && p.id === chat.profile,
-        sub: named(p.models).map(({ id: model, name, full }) => ({
-          label: full ?? name,
+        sub: choices(p.models).map(({ id: model, name, full }) => ({
+          label: model ? (full ?? name) : `${name}, ${full}`,
           run: () => does.act('giveTo', { chat: id, profile: p.id, model: model || undefined }),
         })),
       })),
@@ -76,6 +78,8 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
       run: () => does.act('read', { chat: id, on: chat.unread }),
     });
   }
+  if (does.terminal && chat.harness !== 'address')
+    items.push({ label: 'Continue in terminal', run: () => does.terminal!(chat) });
   items.push({ label: 'Rename', run: () => does.rename(chat) }, copy);
   items.push({
     label: chat.archived ? 'Unarchive' : 'Archive',

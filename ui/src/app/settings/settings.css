@@ -669,6 +669,10 @@ kbd {
   border-radius: 0;
   padding-inline: 4px;
 }
+/* A row keeps its height when its button goes. */
+.se-mac [data-row="macAccess"] .se-row {
+  min-height: 53px;
+}
 .se-mac .se-group {
   margin-bottom: 20px;
 }

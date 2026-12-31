@@ -265,7 +265,8 @@
     <Picker />
     <Actions />
   {/if}
-  {#if shell.didSheet && sheetRun}
+  <!-- On a Mac and in a browser the chat shows it itself, under its top row. -->
+  {#if isPhone && shell.didSheet && sheetRun}
     <Sheet title="What it did" onclose={() => (shell.didSheet = false)}>
       <Did run={sheetRun} steps={sheetView!.steps.filter((s) => s.run === sheetRun.id)} total />
     </Sheet>

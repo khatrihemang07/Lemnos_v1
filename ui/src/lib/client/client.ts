@@ -1,5 +1,13 @@
 import type { Api, ErrorCode } from './bindings';
-import type { DeviceInfo, Notices, OnChange, PairControls, Saved, Transport } from './transport';
+import type {
+  Access,
+  DeviceInfo,
+  Notices,
+  OnChange,
+  PairControls,
+  Saved,
+  Transport,
+} from './transport';
 
 /** The one error the interface handles. `message` is written for the user. */
 export class ApiError extends Error {
@@ -39,6 +47,7 @@ export type Client = {
   pair: PairControls | null;
   /** Null where there is no app to show them. */
   notices: Notices | null;
+  access: Access | null;
   /** A change's answer was lost and is being asked for again. Returns a stop function. */
   onChecking(listener: () => void): () => void;
   /** The engine has stopped saying anything. Returns a stop function. */
@@ -76,6 +85,7 @@ export function createClient(transport: Transport): Client {
         }
       : null,
     notices: transport.notices ?? null,
+    access: transport.access ?? null,
     onChecking: (listener) => transport.onChecking?.(listener) ?? (() => {}),
     onSilence: (listener) => transport.onSilence?.(listener) ?? (() => {}),
     pairError: () => transport.pairError?.() ?? null,

@@ -10,16 +10,18 @@ mod keys;
 mod prices;
 mod process;
 mod search_path;
+mod skills;
 mod tools;
 mod transcript;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use lemnos_core::{
-    AiAbout, AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError,
+    AiAbout, AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiSkill, AiStop, AiTarget, AiTool,
+    AppError,
 };
 
 pub use crate::chat::chat_runner;
@@ -32,9 +34,13 @@ struct Config {
     home: PathBuf,
     /// The variables tools inherit, before cleaning.
     environment: Vec<(OsString, OsString)>,
+    /// The same with the login shell's variables over them, once that has been asked.
+    merged: OnceLock<Vec<(OsString, OsString)>>,
     login_shell: Option<PathBuf>,
     kill_grace: Duration,
     probe_timeout: Duration,
+    /// How long the login shell may take: the harness's limit, as what it says is shared.
+    shell_limit: Duration,
     /// A certificate to trust instead of the built-in roots.
     trust: Option<Vec<u8>>,
 }
@@ -60,12 +66,14 @@ impl Runner {
                     .map(PathBuf::from)
                     .unwrap_or_default(),
                 environment,
+                merged: OnceLock::new(),
                 login_shell: None,
                 // Less than the engine waits at quit, so nothing outlives Lemnos.
                 kill_grace: Duration::from_secs(3),
                 // Once for the shell and once for the tools, within the ten seconds a paired device
                 // waits for an answer.
                 probe_timeout: Duration::from_secs(4),
+                shell_limit: lemnos_harness::SHELL_LIMIT,
                 trust: None,
             },
             path: OnceLock::new(),
@@ -126,6 +134,7 @@ impl Runner {
     #[must_use]
     pub fn probe_timeout(mut self, limit: Duration) -> Self {
         self.config.probe_timeout = limit;
+        self.config.shell_limit = limit;
         self
     }
 
@@ -259,6 +268,28 @@ impl AiRunner for Runner {
                 config_folder.as_deref(),
             ),
             AiTarget::Tool { .. } => AiAbout::default(),
+        }
+    }
+
+    fn skills(&self, target: &AiTarget, folder: &Path) -> Option<Vec<AiSkill>> {
+        match target {
+            AiTarget::Tool {
+                tool,
+                token_file,
+                config_folder,
+                ..
+            } if self.tools => {
+                let path = self.path();
+                skills::list(
+                    &self.config,
+                    path,
+                    *tool,
+                    token_file.as_deref(),
+                    config_folder.as_deref(),
+                    folder,
+                )
+            }
+            _ => None,
         }
     }
 

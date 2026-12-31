@@ -1,14 +1,15 @@
 //! How a module asks AI.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError};
+use std::thread;
 
 use super::connections::models;
 use super::hub::{Hub, Job, Runs};
 use super::known;
 use super::runner::{AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiStop};
 use super::store::{Book, Saved};
-use super::types::{AiProfile, AiTarget};
+use super::types::{AiProfile, AiSkill, AiTarget};
 use crate::AppError;
 use crate::engine::{Device, lock, moment};
 
@@ -71,6 +72,54 @@ impl Ai {
                 ),
             })
             .collect()
+    }
+
+    /// The skills a connection's tool offers in `folder`, as last listed; none while the first
+    /// listing is under way. They are listed again behind the answer, and the change signal
+    /// follows when the answer would differ.
+    #[must_use]
+    pub fn skills(&self, connection: &str, folder: &Path) -> Option<Vec<AiSkill>> {
+        if self.default_profile().is_none() {
+            return Some(Vec::new());
+        }
+        let target = {
+            let store = lock(&self.hub.store);
+            Book::read(&store).get(connection).map(|c| c.target.clone())
+        };
+        let Some(target @ AiTarget::Tool { .. }) = target else {
+            return Some(Vec::new());
+        };
+        let key = serde_json::json!([connection, known::service(&target), folder]).to_string();
+        let look = |hub: &Hub| {
+            hub.skills
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .ask(&key)
+        };
+        let (kept, again) = look(&self.hub);
+        if again {
+            let (hub, folder, asked) = (self.hub.clone(), folder.to_owned(), key.clone());
+            let started = thread::Builder::new().spawn(move || {
+                let listed = hub.runner.skills(&target, &folder);
+                let news = hub
+                    .skills
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .learn(&asked, listed);
+                if news {
+                    hub.signal();
+                }
+            });
+            if started.is_err() {
+                self.hub
+                    .skills
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .learn(&key, None);
+                return Some(kept.unwrap_or_default());
+            }
+        }
+        kept
     }
 
     /// One connection with its key, for a run the module starts itself. None while AI is off

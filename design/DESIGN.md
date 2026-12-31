@@ -6,7 +6,7 @@ The written form of the approved prototype, `design/reference/index.html` (Mac a
 
 A workshop with one lamp. The lamp is your attention: a slim amber caret and a brighter surface mark where you are, and glide there. Character comes from that light, exact alignment, quick motion and few, sure words ("Paused, needs another AI"). Never a mascot, illustration, gradient, glass or loud colour.
 
-- Everything is fully readable. Text never fades with distance.
+- Everything is fully readable. Text never fades with distance. One exception: a conversation ends softly in its last few pixels above the message box.
 - Amber is for where you are, the main action and live work. Red only for trouble, green only for good news. One colour per AI, in charts only.
 - The AI stays quiet: never in Home's rows, softly beside the input.
 - Clear before clever: every action has a visible way. Keys show on the selected item, and everywhere while Option is held.
@@ -20,11 +20,12 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 | Title | text top at 28 px, 28/36 px, weight 600; the page's tools at its right end |
 | Content starts | 88 px |
 | List column | 280 px, 220 to 440 by dragging, shared by Chat, Activity and Settings; then a 40 px gap |
-| Reading width | 70 characters; Settings rows 760 px |
+| Reading width | 80 characters, tables and code the full width; Settings rows 760 px |
 
 - Text shares one left edge on every page. Highlights grow outwards by 12 px, so text never moves.
 - Wide windows add a column, they do not stretch lines: Home the latest words, Chat "What it did", Activity every step beside the findings, Analysis the comparison beside the chart.
-- Hiding the chat list removes only the list. The header and the conversation stay where they are.
+- Chat's top row (Chats, New chat, the list button, the title, the state and the panel button) never moves. Hiding the list widens only what is below it: the conversation and message box then begin at the frame's left edge.
+- The panel button at the far right mirrors the list button and is always there, dimmed in a new chat (Cmd+Option+B). A wide window shows "What it did" as a column; a narrower one slides it over the chat, under the top row, and the same button closes it.
 
 ## One frame (Android)
 
@@ -40,7 +41,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 ## Screens
 
 - **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words (once done, what came of it), time. Click or Return opens the chat, Escape comes back to the same row.
-- **Chat**: your words in a bubble, long answers as open text. Live step with seconds, Stop beside the message box.
+- **Chat**: your message is a quiet row the width of the conversation (a faintly lighter ground, same size and colour as the answer), with account, model and time small at its right, under it on the phone; about six lines, then "Show all". Above the answer is the work: while it goes on, every step with its command, the last lines of its output and its thinking; afterwards one line made of the steps' labels, the failed and blocked ones named, time and cost, which opens to the steps. An answer without steps shows time and cost. While an answer fills the view, one thin line at the top holds your message and leads to it. A round, opaque button 12 px above the message box goes to the latest, with a dot when something new came below. The message box is one row (text, AI, Send) and grows upward. Stop is above it.
 - **Activity**: only what the AI reported. Blocked and failed steps first when there are any, then the files it named, every step (thinking folded), facts. One Filter button. It never says that no files changed.
 - **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.
 - **Settings**: sections that show their state. AI lists profiles.
@@ -49,3 +50,13 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 ## Keyboard and right click (Mac)
 
 Type anywhere on Home to find or ask. `@` chooses who answers: harnesses across the top (left and right), and below, every model of every account of one (up and down); typing finds across all. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.
+
+## A steady line, and room used (v1.2.0)
+
+A working chat keeps its last step's words until the next step begins, and they change at most every 3 seconds.
+
+The opened Home row has the whole title over the width with the time at its right. Below: the state where it is not done, the question only where it says more than the title, up to three lines of the answer, then one quiet line (account, model, time, steps, cost) with the buttons at its right. The chat is read once the selection rests. Closed rows share one title column, as wide as the titles need.
+
+Beside the AI on Home stands the work folder, ~/Lemnos unless another is chosen. "Default" is the first model of every account, with "as in the terminal".
+
+"/" at the start of a message opens the chosen AI's skills, below or above the box, never over it. On a phone a "/" button opens the same list.

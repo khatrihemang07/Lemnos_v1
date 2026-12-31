@@ -10,7 +10,7 @@ use crate::runs::{
 };
 use crate::{ChatState, Error, Profile, Result, Send, bounds, queries, search};
 
-const TITLE: usize = 34;
+const TITLE: usize = 80;
 const BUSY: &str = "Still working. Stop it first, or wait.";
 
 /// The first message, shortened.
@@ -21,6 +21,17 @@ fn title(text: &str) -> String {
     }
     let cut: String = line.chars().take(TITLE - 1).collect();
     format!("{}…", cut.trim_end())
+}
+
+/// Whether `text` calls `skill`: begins with `/name`, then ends or goes on after a space.
+fn calls(text: &str, skill: &str) -> bool {
+    !skill.is_empty()
+        && !skill.starts_with('-')
+        && !skill.contains(|c: char| c.is_whitespace() || c.is_control())
+        && text
+            .strip_prefix('/')
+            .and_then(|rest| rest.strip_prefix(skill))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
 fn refused(text: &str) -> Error {
@@ -52,10 +63,12 @@ impl Core {
                  WHERE id = ?1",
                 params![chat, profile.id, word(profile.access.harness), model],
             )?;
-        } else if let Some(model) = model {
-            state
-                .db
-                .execute("UPDATE chat SET model = ?2 WHERE id = ?1", [chat, model])?;
+        } else if profile.is_some() || model.is_some() {
+            // Naming the AI without a model leaves the model to its tool.
+            state.db.execute(
+                "UPDATE chat SET model = ?2 WHERE id = ?1",
+                params![chat, model],
+            )?;
         }
         Ok(other.is_some())
     }
@@ -68,6 +81,10 @@ impl Core {
         // What is typed is never cut.
         if text.len() > bounds::MESSAGE {
             return Err(refused("That message is too long."));
+        }
+        let skill = send.skill.as_deref();
+        if skill.is_some_and(|skill| !calls(text, skill)) {
+            return Err(refused("The message does not begin with that skill."));
         }
         let profile = send
             .profile
@@ -125,7 +142,7 @@ impl Core {
                     )?;
                     chat
                 };
-                enqueue(db, &chat, text, now)?;
+                enqueue(db, &chat, text, skill, now)?;
                 Ok(chat)
             })?
         };

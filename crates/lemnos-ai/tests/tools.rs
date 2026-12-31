@@ -1127,3 +1127,30 @@ fn one_unknown_model_makes_the_whole_estimate_unknown() {
     assert_eq!((usage.usd, usage.input_tokens), (None, Some(30)));
     assert_eq!(heard.last().unwrap().usd, None);
 }
+
+#[test]
+fn skills_are_listed_and_the_tool_ended_at_its_answer() {
+    let bench = Bench::new();
+    // Answers once asked, then stays, as the real ones do while their input is open.
+    bench.script(
+        "claude",
+        "/usr/bin/env > \"$T/env\"\nread -r question\necho \"$question\" > \"$T/stdin\"\n\
+         echo '{\"type\":\"control_response\",\"response\":{\"response\":{\"commands\":\
+         [{\"name\":\"tide\",\"description\":\"Tides\"}]}}}'\nexec /bin/sleep 30",
+    );
+    bench.script(
+        "cmd",
+        "printf '\\n Skills  1 installed\\n\\nGlobal (1)\\n  tide · Tides\\n'",
+    );
+    let mut environment = bench.environment();
+    environment.push(("CLAUDE_CODE_SESSION_ID".into(), "outer".into()));
+    let runner = bench.runner().environment(environment);
+    let began = Instant::now();
+    for tool in [AiTool::Claude, AiTool::CommandCode] {
+        let found = runner.skills(&target(tool), &bench.path("work")).unwrap();
+        assert_eq!(found[0].name, "tide", "{tool:?}");
+    }
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert!(bench.read("stdin").contains("\"initialize\""));
+    assert!(!bench.read("env").contains("CLAUDE_CODE_SESSION_ID"));
+}

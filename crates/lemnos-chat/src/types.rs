@@ -53,9 +53,12 @@ pub struct ChatRow {
     pub profile: String,
     /// `harness`.
     pub harness: Harness,
-    /// `model`.
+    /// The model to show: the one picked, else the one the last run reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The model the person picked for the chat; none leaves it to the tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<String>,
     /// `folder`.
     pub folder: String,
     /// `latest`.
@@ -407,6 +410,9 @@ pub struct Send {
     pub chat: Option<String>,
     /// The message.
     pub text: String,
+    /// The bare name of the skill the message begins with, as `/name`.
+    #[serde(default)]
+    pub skill: Option<String>,
     /// Another profile hands the chat over.
     #[serde(default)]
     pub profile: Option<String>,

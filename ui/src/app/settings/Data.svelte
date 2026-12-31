@@ -3,6 +3,7 @@
   import { carried } from '../lib/carry';
   import Sheet from '../activity/Sheet.svelte';
   import Choice from './Choice.svelte';
+  import MacAccess from './MacAccess.svelte';
   import type { CoreSettings } from './engine';
   import { size } from './logic';
   import type { Model } from './model.svelte';
@@ -53,6 +54,7 @@
   </div>
   <p class="se-note">All of it is kept on this Mac{#if model.info}, in <code>{model.info.dataFolder}</code>{/if}. What you ask an AI, and the files it reads, are sent to that AI's service.</p>
 </section>
+{#if model.client.device().kind === 'mac'}<MacAccess {model} {lit} />{/if}
 <section class="se-group">
   <h2>History</h2>
   <div class="se-card">

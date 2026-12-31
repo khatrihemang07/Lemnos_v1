@@ -53,7 +53,9 @@ async function open(state: ChatState, run: 'its own' | 'none', phone: boolean) {
 
 const UNDER = /Waiting|Starting|taken up/;
 const under = () => document.querySelector('.turns .queued')?.textContent?.trim() ?? '';
-const header = (page: HTMLElement) => page.querySelector('.head .txt span, .state')!.textContent;
+// The Mac's header is the top row, beside the conversation rather than in it.
+const header = (page: HTMLElement) =>
+  (page.querySelector('.head .txt span') ?? document.querySelector('.chead .state'))!.textContent;
 
 describe.each([
   ['Mac', false],

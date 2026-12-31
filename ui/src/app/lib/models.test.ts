@@ -16,8 +16,8 @@ describe('model names', () => {
     expect(modelName('deepseek/DeepSeek-V4-Pro')).toBe('DeepSeek-V4-Pro');
     expect(modelName('a/b/c-1')).toBe('c-1');
     expect(modelName('opus')).toBe('opus');
-    expect(modelName('')).toBe('Its own default');
-    expect(named([])).toEqual([{ id: '', name: 'Its own default' }]);
+    expect(modelName('')).toBe('Default');
+    expect(named([])).toEqual([{ id: '', name: 'Default' }]);
     expect(modelName('odd/')).toBe('odd/');
   });
   it('say the full id only where two would look the same', () => {
@@ -60,12 +60,13 @@ describe('choosing a harness, an account and a model', () => {
       ['Codex', 1],
       ['Command Code', 1],
     ]);
-    expect(ids(claude.options)).toEqual(['c opus', 'c haiku', 'a opus', 'a haiku']);
+    expect(ids(claude.options)).toEqual(['c ', 'c opus', 'c haiku', 'a ', 'a opus', 'a haiku']);
   });
   it('takes words of the account and the model together', () => {
     expect(ids(found(claude, 'mycl hai'))).toEqual(['a haiku']);
     expect(ids(found(claude, 'haiku'))).toEqual(['c haiku', 'a haiku']);
     expect(ids(found(command, 'glm 5'))).toEqual(['cc z-ai/glm-5']);
+    expect(ids(found(claude, 'mycl def'))).toEqual(['a ']);
   });
   it('shows the harness that fits what is typed, and stays where it can', () => {
     expect(jump(all, claude, 'luna')).toBe(codex);
@@ -78,11 +79,11 @@ describe('choosing a harness, an account and a model', () => {
   });
   it('knows what was last used, where it is still there', () => {
     const rows = [
-      { profile: 'c', model: 'opus', at: 1 },
-      { profile: 'a', model: 'haiku', at: 3 },
-      { profile: 'c', model: 'gone', at: 4 },
-      { profile: 'x', model: 'gpt-6-luna', at: 5 },
-      { profile: 'a', model: 'haiku', at: 2 },
+      { profile: 'c', chosen: 'opus', at: 1 },
+      { profile: 'a', chosen: 'haiku', at: 3 },
+      { profile: 'c', chosen: 'gone', at: 4 },
+      { profile: 'x', chosen: 'gpt-6-luna', at: 5 },
+      { profile: 'a', chosen: 'haiku', at: 2 },
     ];
     expect(ids(lately(claude, rows))).toEqual(['a haiku', 'c opus']);
     expect(lately(command, rows)).toEqual([]);

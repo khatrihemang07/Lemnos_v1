@@ -137,6 +137,7 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
         archived: record.archived,
         profile: record.profile,
         harness: record.harness,
+        chosen: record.model.clone(),
         model: record
             .model
             .or_else(|| last_run.as_ref().and_then(|(model, _)| model.clone())),

@@ -58,6 +58,18 @@ export type Notices = {
   onChanged(listener: () => void): () => void;
 };
 
+/** What macOS lets Lemnos reach, and so every AI it runs. */
+export type MacAccess = { fullDisk: boolean; accessibility: boolean; screenRecording: boolean };
+
+/** Only the app on a Mac can answer. Looking never makes macOS ask. */
+export type Access = {
+  status(): Promise<MacAccess>;
+  /** That list in System Settings: on a tap only. */
+  open(place: keyof MacAccess): Promise<void>;
+  /** It may have changed: read it again. */
+  onChanged(listener: () => void): () => void;
+};
+
 /**
  * What may be stale: the modules named, or everything where `null`.
  */
@@ -73,6 +85,7 @@ export type Transport = {
   onSilence?(listener: () => void): () => void;
   pairError?(): string | null;
   notices?: Notices;
+  access?: Access;
   /** True inside the native app, which alone can offer the menu bar icon and opening at login. */
   host?: boolean;
   /** Tells the app that the first frame is painted, so it can show its window. */
@@ -103,10 +116,20 @@ const tauriNotices: Notices = {
   },
 };
 
+const tauriAccess: Access = {
+  status: () => invoke('mac_access'),
+  open: (place) => invoke('open_access_settings', { place }),
+  onChanged(listener) {
+    window.addEventListener('focus', listener);
+    return () => window.removeEventListener('focus', listener);
+  },
+};
+
 export function tauriTransport(): Transport {
   return {
     host: true,
     notices: tauriNotices,
+    access: tauriAccess,
     shown: () => void invoke('ready'),
     send: (method, params) => invoke('call', { method, params }),
     device: () => invoke('device'),

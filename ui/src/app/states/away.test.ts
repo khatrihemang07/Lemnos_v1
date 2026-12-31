@@ -96,7 +96,7 @@ describe('a Mac that is away', () => {
     await fireEvent.click(row('Why is the disk full?'));
     expect(await screen.findByText(/Mac is away, read only/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
-    expect(document.querySelector('.liveb')).toBeNull();
+    expect(document.querySelector('.live')).toBeNull();
   });
 });
 
@@ -261,12 +261,12 @@ describe('a phone whose Mac is away', () => {
     const { fake } = open({ device: PHONE, mode: 'home' });
     await ready();
     await fireEvent.click(row('A page for my reading list'));
-    await vi.waitFor(() => expect(document.querySelector('.liveb')).toBeTruthy());
+    await vi.waitFor(() => expect(document.querySelector('.live')).toBeTruthy());
     const running = screen.getByRole('textbox', { name: 'Message' });
     expect(running).toBeTruthy();
     fake.state.old = 3_600_000;
     await away(fake);
-    expect(document.querySelector('.liveb')).toBeNull();
+    expect(document.querySelector('.live')).toBeNull();
     expect(document.querySelector('.turns')!.textContent).not.toMatch(/\b0 s\b/);
   });
   it('says what came of a chat on Home, not a plain Done', async () => {

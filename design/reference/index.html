@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Lemnos, Lamplight</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#8c8f96;font:14px/1.4 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 14px;background:#1d1e21;color:#f1f1f3}header>div{display:flex;gap:3px}
+button{font:inherit;color:#c9cad0;background:none;border:0;border-radius:7px;padding:7px 12px;cursor:pointer}button[aria-pressed=true]{background:#f1f1f3;color:#141518}button:focus-visible{outline:2px solid #fff;outline-offset:1px}#d button{font-weight:600;font-size:15px}
+main{flex:1;min-height:0;display:flex;gap:28px;justify-content:center;align-items:center;padding:20px}iframe{border:0;display:block;background:#fff}
+#mac{flex:1;max-width:1180px;height:min(100%,800px);border-radius:12px;box-shadow:0 20px 60px #0006;min-width:0}#phone{width:390px;height:min(100%,800px);border-radius:40px;box-shadow:0 0 0 9px #111,0 20px 60px #0006;flex:none}
+@media(max-width:1180px){main[data-v=both] #phone{display:none}}main[data-v=mac] #phone,main[data-v=phone] #mac{display:none}
+@media(max-width:700px){main{padding:0}#mac{display:none}main #phone,main[data-v=both] #phone{display:block;width:100%;height:100%;border-radius:0;box-shadow:none}#v{display:none!important}}
+</style></head><body><header><div id="d"></div><div id="m"></div><div id="t"></div><div id="v"></div></header><main><iframe id="mac" title="Mac"></iframe><iframe id="phone" title="Phone"></iframe></main><script>
+{const set={d:[['app','Lemnos']],m:[['home','Home'],['chat','In a chat'],['quiet','Nothing running'],['away','Mac away']],t:[['dark','Dark'],['light','Light']],v:[['both','Both'],['mac','Mac'],['phone','Phone']]};
+const [d0,m0,t0]=location.hash.slice(1).split('-'),has=(k,x)=>set[k].some(o=>o[0]===x)?x:set[k][0][0],now={d:has('d',d0),m:has('m',m0),t:has('t',t0),v:'both'},$=i=>document.getElementById(i),fr=[$('mac'),$('phone')];
+const bars=()=>{for(const k in set)$(k).innerHTML=set[k].map(([v,l])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${now[k]===v}">${l}</button>`).join('');document.querySelector('main').dataset.v=now.v;try{history.replaceState(null,'','#'+[now.d,now.m,now.t].join('-'))}catch{}};
+const load=()=>fr.forEach((f,i)=>f.src=`${now.d}/${i?'phone':'mac'}.html?mode=${now.m}&theme=${now.t}`),send=(f,again)=>f.contentWindow.postMessage({proto:{mode:now.m,theme:now.t,again}},'*'),tell=again=>fr.forEach(f=>send(f,again));
+// A frame still loading misses a switch made meanwhile, so each one is told again once it is ready.
+fr.forEach(f=>f.addEventListener('load',()=>send(f,false)));
+const pick=(k,v)=>{now[k]=v;bars();k==='d'?load():k!=='v'&&tell(k==='m')};
+document.querySelector('header').addEventListener('click',e=>{const b=e.target.closest('button');if(b){const{k,v}=b.dataset;pick(k,v);document.querySelector(`[data-k="${k}"][data-v="${v}"]`).focus()}});
+addEventListener('keydown',e=>{const i='1234'.indexOf(e.key);if(i>=0&&!e.metaKey&&!e.ctrlKey&&!e.altKey)pick('d',set.d[i][0])});bars();load()}
+</script></body></html>

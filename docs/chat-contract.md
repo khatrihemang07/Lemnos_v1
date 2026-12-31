@@ -1,0 +1,75 @@
+# The chat contract
+
+What the harness crate, the chat library, the chat module and the interface agree on. Rust owns these types (serde, camelCase); TypeScript is generated from them. Times are Unix milliseconds. Words follow `GLOSSARY.md`.
+
+## Parts
+
+| Part | Holds |
+|---|---|
+| `crates/lemnos-harness` | Starts, resumes and stops Claude, Codex and Command Code; one adapter each to `RunEvent`. No Lemnos crate needed. |
+| `crates/lemnos-chat` | `chat.db`, the queue, waiting at a limit, hand-over, Activity and Analysis queries. Uses a harness through the trait `Runner`. No Tauri, no `lemnos-core`. |
+| `crates/modules/chat` | A thin `Module` over `lemnos-chat`. |
+| `ui/src/app` | The screens. |
+
+## Runs
+
+```ts
+type Harness = 'claude' | 'codex' | 'commandCode' | 'address'
+type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
+type RunEvent =
+  | { type: 'session'; id: string }
+  | { type: 'model'; model: string }
+  | { type: 'text'; text: string }                       // added words of the answer
+  | { type: 'answer'; text: string }                     // a finished message, replaces its added words
+  | { type: 'step'; step: StepReport }                   // begun; the same key again updates or ends it
+  | { type: 'usage'; usage: Usage }                      // the run so far, not what was added
+  | { type: 'limit'; resetsAt?: number }
+  | { type: 'ended'; outcome: 'done' | 'failed' | 'stopped'; reason?: string }   // exactly once, last
+type StepReport = { key: string; parent?: string; kind: StepKind; label: string; state: StepState
+  command?: string; output?: string; exitCode?: number; files?: FileChange[]; links?: Link[]; thinking?: string; reason?: string }
+type StepKind = 'think' | 'read' | 'change' | 'run' | 'web' | 'helper' | 'plan' | 'other'
+type StepState = 'working' | 'done' | 'failed' | 'blocked'
+type FileChange = { path: string; added?: number; removed?: number; diff?: string }
+type Link = { title: string; url: string }
+type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
+```
+
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends the whole process group. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+
+## Queries, `module_query('chat', name, input)`
+
+| Name | Input | Answer |
+|---|---|---|
+| `list` | `{ archived?: boolean }` | `ChatRow[]`, newest first |
+| `chat` | `{ id, after?: number }` | `ChatView`; with `after`, only messages and steps whose `rev` is greater |
+| `activity` | `{ filter?, search?, before?: number }` | `{ runs: RunRow[], counts: Record<ActivityFilter, number>, more: boolean }` |
+| `run` | `{ id, after?: number }` | `RunView` |
+| `analysis` | `{ days: 7 \| 30, harness?: Harness }` | `Analysis` |
+| `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
+
+```ts
+type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed' | 'stopped' | 'interrupted'
+type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
+  profile: string; harness: Harness; model?: string; folder: string; latest: string; at: number; began?: number
+  step?: string; queuePlace?: number; resetsAt?: number; reason?: string }
+type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[] }
+type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done' }
+type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean }
+type RunRow = { id: string; chat: string; title: string; ask: string; profile: string; harness: Harness; model?: string
+  outcome: 'working' | 'done' | 'failed' | 'stopped' | 'limited' | 'interrupted'; reason?: string
+  began: number; ended?: number; usage?: Usage; blocked: number; files: string[]; steps: number }
+type RunView = { run: RunRow; answer: string; rev: number; steps: Step[] }
+type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
+type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpriced: number
+  days: { day: string; byHarness: Partial<Record<Harness, number>> }[]
+  harnesses: { harness: Harness; runs: number; finished: number; medianMs?: number; usdPerRun?: number }[]
+  failures: { reason: string; runs: number; last: string }[]; longest: RunRow[] }
+```
+
+`rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
+
+## Acts, `module_act('chat', name, input)`
+
+`send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat; answers with the chat's id), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
+
+A message sent while its chat works is queued behind that run. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`.

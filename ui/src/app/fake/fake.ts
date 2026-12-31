@@ -575,7 +575,7 @@ export class FakeClient implements Client {
   }
 
   /** Starts a run now, or puts the chat in the queue when three already work. */
-  #begin(c: Chat, script = 'any', from = 0): void {
+  #begin(c: Chat, script = 'any', from = 0, why?: string): void {
     const row = c.row;
     row.unread = false;
     row.resetsAt = undefined;
@@ -591,7 +591,8 @@ export class FakeClient implements Client {
       id: `r${++this.#n}`,
       chat: row.id,
       title: row.title,
-      ask: findLast(c.messages, (m) => m.from === 'user')?.text ?? '',
+      ask: why ?? findLast(c.messages, (m) => m.from === 'user')?.text ?? '',
+      why,
       profile: row.profile,
       harness: row.harness,
       model: row.model,
@@ -679,7 +680,12 @@ export class FakeClient implements Client {
     for (const m of job.said.splice(0)) Object.assign(m, { run: undefined, rev: ++this.#rev });
     this.#jobs.delete(c.row.id);
     const working = c.steps.find((s) => s.run === job.run.id && s.state === 'working');
-    if (working) Object.assign(working, { state: 'done', ended: this.#now(), rev: ++this.#rev });
+    if (working)
+      Object.assign(working, {
+        state: outcome === 'done' ? 'done' : 'failed',
+        ended: this.#now(),
+        rev: ++this.#rev,
+      });
     const files = outcome === 'done' ? job.script.files.map((f) => f.path) : job.run.files;
     Object.assign(job.run, {
       outcome,
@@ -701,6 +707,9 @@ export class FakeClient implements Client {
     c.row.unread = outcome === 'done';
     // A message sent while it worked starts its own run.
     if (outcome === 'done' && c.messages.some((m) => m.state === 'sent')) this.#begin(c);
+    // "wake me": something it left running ends, and it goes on by itself.
+    else if (outcome === 'done' && /wake me/i.test(job.run.ask))
+      this.#begin(c, 'quick', 0, 'A background job ended: Sleep, then say ready');
   }
 
   #settle(c: Chat, state: 'idle' | 'stopped'): void {

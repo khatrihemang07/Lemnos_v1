@@ -49,7 +49,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 ## Keyboard and right click (Mac)
 
-Type anywhere on Home to find or ask. `@` chooses who answers: harnesses across the top (left and right), and below, every model of every account of one (up and down); typing finds across all. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.
+Type anywhere on Home to find or ask. `@` chooses who answers: harnesses across the top (left and right), and below, every model of every account of one (up and down); typing finds across all. Up and down move, left and right go between list and details, Return opens, Cmd+Return starts a new chat with the words typed on Home even when they found one (with none typed it gives a stuck chat to another AI), Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.
 
 ## A steady line, and room used (v1.2.0)
 
@@ -68,3 +68,5 @@ A question from the AI stands at the end of the conversation, not as a card: its
 A message sent while it works stands where it was said, after the steps so far, with "Sent, it will see this at its next step" under it, or "Waits until this is done". The button says Send, and Send next only where it has to wait.
 
 An open tool at rest shows one quiet word, "Open", after the state. It says what it means and offers Close, which is also in the chat's menu and in Cmd+K. Lists do not show it.
+
+Work the AI begins by itself stands under one quiet line saying why ("A background job ended: ..."), with no message of yours. A step you stopped says "stopped" in the quiet of the other words, never in red.

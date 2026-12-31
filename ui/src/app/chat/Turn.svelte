@@ -56,6 +56,7 @@
   {/if}
 {:else}
   <div class="ai" data-turn={turn.key}>
+    {#if turn.why}<p class="woke">{turn.why}</p>{/if}
     {#if run && !above}<Work run={{ ...run, steps: run.steps - asks.length }} steps={work} {chat} {live} part={turn.part || !!chat.asks} />{/if}
     {#each asks as s (s.id)}<p class="answered">{s.label}</p>{/each}
     {#if turn.message?.text}<Markdown text={turn.message.text} writing={live} />{/if}
@@ -83,6 +84,7 @@
 
 <style>
   .queued { display: flex; align-items: center; gap: 12px; margin-top: -16px; font-size: 13px; color: var(--l3); }
+  .woke { margin-bottom: 8px; font-size: 13px; line-height: 20px; color: var(--l3); overflow-wrap: anywhere; }
   .whole { align-self: flex-start; }
   .answered { margin-bottom: 8px; font-size: 14px; line-height: 20px; color: var(--l3); }
   .ai { color: var(--l2); }

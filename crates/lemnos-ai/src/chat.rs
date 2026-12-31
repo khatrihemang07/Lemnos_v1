@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lemnos_core::{AiAccess, AiReport, AiRequest, AiStop, AiUsage};
 use lemnos_harness::{
-    Ending, EventSink, Harness, ProcessId, RunEvent, RunHandle, RunRequest, Runner, Usage,
+    Ending, EventSink, Harness, OwnTurn, ProcessId, RunEvent, RunHandle, RunRequest, Runner, Usage,
 };
 
 use crate::{Config, address, endpoint, keys};
@@ -48,6 +48,10 @@ impl Runner for Chats {
 
     fn watch_open(&self, changed: Box<dyn Fn() + Send + Sync>) {
         self.tools.watch_open(changed);
+    }
+
+    fn watch_turns(&self, offered: Box<dyn Fn(OwnTurn) -> Option<EventSink> + Send + Sync>) {
+        self.tools.watch_turns(offered);
     }
 
     fn open_processes(&self) -> Vec<Vec<ProcessId>> {

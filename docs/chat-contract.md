@@ -44,6 +44,8 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
+`Runner::watch_turns(offered)` hands over each turn a kept-open tool begins by itself, as when something it left running ends: `OwnTurn { chat, why, handle }`, answered with where its events go, or nothing when the chat already has a run. Only Claude does this.
+
 `Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. Runs and skill listings get the login shell's variables over the app's own, read once with the search path (10 s at most for each of two tries), begun behind the launch. The shell is started without the app's own `CLAUDE*` and `AI_AGENT`, so nothing of a surrounding session leaks in; what it then reports is the user's own and is passed on, except what would choose another account of Codex or Command Code. A profile with an account of its own also loses everything that would choose another account or provider (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*`, the `ANTHROPIC_*` credentials). The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ### Tools that stay open
@@ -80,6 +82,7 @@ type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at:
 type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean; cut: boolean }
 type RunRow = { id: string; chat: string; title: string; ask: string; profile: string; harness: Harness; model?: string
   outcome: 'working' | 'done' | 'failed' | 'stopped' | 'limited' | 'interrupted'; reason?: string
+  why?: string   // what woke the tool: it began this run itself, with no message; `ask` says the same
   began: number; ended?: number; usage?: Usage; blocked: number; files: string[]; steps: number }
 type RunView = { run: RunRow; answer: string; rev: number; steps: Step[]; older: boolean; more: boolean }
 type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
@@ -147,5 +150,9 @@ A message sent while its chat works is offered to the run with `say`; if it is n
 **A question** sets `ChatRow.asks` (the oldest open one); `state` stays `working`, and the chat needs the user: notices say "It has a question", under the "needs you" switch. It takes a place among the three runs, as any turn does. `answer` works once: a second answer is refused with "That question has already been answered.", one that closed otherwise with "That question is no longer open." Each list holds at least one non-empty answer, exactly one unless `multi`; free words are always allowed.
 
 When a question ends, the run gets one step for each of its questions, and none before: `kind` `other`, `key` `ask:<askId>:<n>` (n from 0), `state` `done`, `label` the question followed by the answers joined with ", ", for example "Tea or coffee? Coffee", or by "Not answered" (stopped, withdrawn, run ended or Lemnos quit). Activity shows these steps.
+
+**A turn of the tool's own** is a run like any other (notices, unread, Activity, Analysis, Stop, questions, a crash), with no message and `RunRow.why` such as "A background job ended: <the job's description>", which the interface shows as one quiet line above it. It begins only while its chat has no run, takes a place among the runs at once, and leaves waiting chats to wait. A message sent during it goes into it as into any run, or waits. If the tool goes on by itself while a message of ours is already with it, that work is part of that message's run. A chat at a limit or waiting for its reset is so again after such a run, unless it was stopped.
+
+**A step a Stop ended** is `failed`, also where the tool calls it completed (Command Code); in a stopped run the interface says "stopped", quietly. Steps finished before stay `done`.
 
 **Closing.** `close` is refused while the chat works. Deleting a chat, giving it to another profile and archiving it close its tool; `stop` does not. `archive` with `on` is refused while the chat works (also while it asks) or is queued. `Runner::close` leaves alone a tool with a turn under way that was not asked to stop, so a late close never ends a newer turn; to close a working one, stop its handle first. `ChatRow.open` says whether it is open.

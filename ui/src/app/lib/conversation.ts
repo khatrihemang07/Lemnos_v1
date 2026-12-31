@@ -56,6 +56,8 @@ export type Turn = {
   run?: RunRow;
   steps: Step[];
   files: FileChange[];
+  /** Above the first of a run the tool began by itself: what woke it. */
+  why?: string;
   /** The work up to a message sent in the middle of it: the rest follows that message. */
   part?: boolean;
 };
@@ -151,6 +153,13 @@ export function turns(view: ChatView): Turn[] {
       before += mine.length;
       from = to;
     }
+  }
+  for (const run of view.runs) {
+    if (!run.why) continue;
+    const first = list.find((t) =>
+      t.message ? t.message.from === 'ai' && t.message.run === run.id : t.run?.id === run.id,
+    );
+    if (first) first.why = run.why;
   }
   return list.map(({ at: _, ...turn }) => turn);
 }

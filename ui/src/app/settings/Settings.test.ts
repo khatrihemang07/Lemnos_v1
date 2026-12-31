@@ -310,6 +310,7 @@ describe('Mac access', () => {
     const access = show('mac');
     await screen.findByRole('heading', { name: 'Mac access' });
     expect(screen.queryByRole('button', { name: 'Open settings for Accessibility' })).toBeNull();
+    expect(screen.getByText(/System & App Protection Override/)).toBeTruthy();
     await fireEvent.click(
       screen.getByRole('button', { name: 'Open settings for Screen Recording' }),
     );

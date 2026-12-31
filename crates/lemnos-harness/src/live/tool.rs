@@ -15,11 +15,11 @@ use super::acp::Acp;
 use super::claude::Claude;
 use super::codex::Codex;
 use super::protocol::{Out, Protocol, Signal};
-use super::{Command, Job, Shelf, Tool, lock};
+use super::{Command, Job, Shelf, Tool, Turn, lock};
 use crate::adapter::{Adapter, End};
 use crate::drive::{DRAIN, LOOK, STDERR_KEPT, Said, TICK, read_errors, read_lines};
 use crate::tree::Tree;
-use crate::{Config, Harness, ProcessId, RunEvent, StepKind, command, drive};
+use crate::{Config, Harness, OwnTurn, ProcessId, RunEvent, RunRequest, StepKind, command, drive};
 
 /// A turn at work.
 struct Working {
@@ -64,6 +64,8 @@ struct Running<'a> {
     /// Processes told to the sink.
     told: Vec<ProcessId>,
     codex_home: std::path::PathBuf,
+    /// What the latest turn was asked.
+    last: RunRequest,
     looked: Instant,
     /// The tool is given up.
     spent: bool,
@@ -205,10 +207,14 @@ impl Running<'_> {
     }
 
     fn signal(&mut self, signal: Signal) {
-        if let Signal::Background(runs) = signal {
-            self.background = runs;
-            return self.look();
-        }
+        let signal = match signal {
+            Signal::Background(runs) => {
+                self.background = runs;
+                return self.look();
+            }
+            Signal::Woke(why) => return self.woke(why),
+            other => other,
+        };
         let Some(working) = &mut self.working else {
             return;
         };
@@ -273,8 +279,76 @@ impl Running<'_> {
                 }
             }
             Signal::Failed => self.failed(),
-            Signal::Background(_) => {}
+            Signal::Background(_) | Signal::Woke(_) => {}
         }
+    }
+
+    /// The tool began a turn by itself: it is offered, and followed like any other.
+    fn woke(&mut self, why: String) {
+        if self.working.is_some() {
+            return;
+        }
+        let offered = lock(&self.shelf.offered).clone();
+        let Some(offered) = offered else {
+            return;
+        };
+        let turn = Turn::new();
+        lock(&turn.inbox).accepting = self.protocol.says();
+        *lock(&turn.thread) = Some(thread::current().id());
+        {
+            let mut state = lock(&self.tool.state);
+            let waiting = !state.commands.is_empty();
+            let Some(seat) = &mut state.seat else { return };
+            // One of ours is on its way: what the tool does goes into that one.
+            if waiting || seat.in_turn {
+                return;
+            }
+            seat.in_turn = true;
+            seat.unasked = true;
+            seat.turn = Arc::clone(&turn);
+            self.last.session.clone_from(&seat.session);
+        }
+        let chat = self.tool.chat.clone();
+        let handle = self
+            .shelf
+            .handle(self.config, Arc::clone(&turn), chat.clone());
+        let Some(sink) = offered(OwnTurn { chat, why, handle }) else {
+            let mut state = lock(&self.tool.state);
+            if let Some(seat) = &mut state.seat
+                && seat.unasked
+            {
+                seat.in_turn = false;
+                seat.unasked = false;
+            }
+            return;
+        };
+        let request = RunRequest {
+            prompt: String::new(),
+            ..self.last.clone()
+        };
+        let mut adapter = Adapter::new(&request);
+        adapter.before(&self.codex_home);
+        self.look();
+        // Its processes are told again, to the run that is there now.
+        self.told.clear();
+        self.working = Some(Working {
+            adapter,
+            handed: true,
+            started: true,
+            since: Instant::now(),
+            interrupted: None,
+            lull: None,
+            ran: false,
+            before: self.known.clone(),
+            job: Box::new(Job {
+                chat: self.tool.chat.clone(),
+                request,
+                sink: Arc::new(sink),
+                turn,
+            }),
+        });
+        self.look();
+        self.shelf.changed();
     }
 
     /// Takes no more turns, and goes.
@@ -345,7 +419,11 @@ impl Running<'_> {
         working.adapter.finish(end, &errors);
         let events: Vec<_> = working.adapter.events().collect();
         if let Some(seat) = &mut lock(&self.tool.state).seat {
-            seat.in_turn = false;
+            // A turn already waiting for this one keeps the seat taken.
+            if Arc::ptr_eq(&seat.turn, &working.job.turn) {
+                seat.in_turn = false;
+                seat.unasked = false;
+            }
             seat.idle_since = Instant::now();
         }
         if self.tool.profile.harness == Harness::Codex {
@@ -402,6 +480,7 @@ impl Running<'_> {
         }
         let turn = Arc::clone(&job.turn);
         let request = job.request.clone();
+        self.last = request.clone();
         self.working = Some(Working {
             adapter,
             handed: false,
@@ -679,6 +758,7 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         own: HashSet::new(),
         known: HashSet::new(),
         codex_home: std::path::PathBuf::new(),
+        last: RunRequest::default(),
         looked: Instant::now(),
         spent: false,
         cut: None,

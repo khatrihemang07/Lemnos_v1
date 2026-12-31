@@ -21,19 +21,25 @@ const some = (labels: string[]): string => {
   return labels.length > 3 ? `${named} and ${labels.length - 2} more` : named;
 };
 
-export function summary(run: RunRow, steps: Step[]): { did: string; bad: string; meta: string } {
+export function summary(
+  run: RunRow,
+  steps: Step[],
+): { did: string; bad: string; halted: string; meta: string } {
   const count = Math.max(run.steps, steps.length);
   const ok = steps.filter((s) => !bad(s));
   // A thought is named only where there is nothing else.
   const told = ok.some((s) => s.kind !== 'think') ? ok.filter((s) => s.kind !== 'think') : ok;
   const trouble = steps
-    .filter(bad)
-    .map((s) => `${s.label} ${stopped(run, s) ? 'stopped' : s.state}`);
+    .filter((s) => bad(s) && !stopped(run, s))
+    .map((s) => `${s.label} ${s.state}`);
+  // Said quietly: you ended these, nothing went wrong.
+  const halted = steps.filter((s) => stopped(run, s)).map((s) => `${s.label} stopped`);
   const usd = run.usage?.usd;
   return {
     // Where not all of them are held, the first are unknown: only their number is said.
     did: !count ? '' : steps.length < count ? counted(count) : some(told.map((s) => s.label)),
     bad: some(trouble) || (steps.length < count && run.blocked ? `${run.blocked} blocked` : ''),
+    halted: some(halted),
     meta: [
       run.ended ? duration(run.ended - run.began) : '',
       usd == null ? '' : `${run.usage!.estimated ? 'about ' : ''}$${usd.toFixed(2)}`,

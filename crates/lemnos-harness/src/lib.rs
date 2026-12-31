@@ -27,6 +27,25 @@ pub use types::*;
 /// Receives a run's events, one at a time, on the run's own thread.
 pub type EventSink = Box<dyn Fn(RunEvent) + Send + Sync>;
 
+/// A turn a kept-open tool began by itself, as when something it left running ends.
+pub struct OwnTurn {
+    /// Whose tool it is.
+    pub chat: String,
+    /// What woke it, in plain words.
+    pub why: String,
+    /// Stops it, speaks to it and answers it, as any run's.
+    pub handle: Box<dyn RunHandle>,
+}
+
+impl std::fmt::Debug for OwnTurn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnTurn")
+            .field("chat", &self.chat)
+            .field("why", &self.why)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Starts runs. The chat library sees a harness only through this.
 pub trait Runner: Send + Sync {
     /// Starts one run and returns at once. A run that cannot start says so in its
@@ -54,6 +73,10 @@ pub trait Runner: Send + Sync {
     /// Calls `changed` whenever [`Self::open`] or [`Self::open_processes`] answers differently.
     /// It is called on a runner's thread and may ask either.
     fn watch_open(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
+
+    /// Offers each turn a tool begins by itself. `offered` answers where its events go, or
+    /// nothing when the chat is already at work: then it is not told of on its own.
+    fn watch_turns(&self, _offered: Box<dyn Fn(OwnTurn) -> Option<EventSink> + Send + Sync>) {}
 
     /// The processes of each open tool, the tool first, to be kept and given to
     /// [`Self::end_left_over`] after a crash: an idle tool belongs to no run.
@@ -212,6 +235,10 @@ impl Runner for Harnesses {
 
     fn watch_open(&self, changed: Box<dyn Fn() + Send + Sync>) {
         self.shelf.watch(changed);
+    }
+
+    fn watch_turns(&self, offered: Box<dyn Fn(OwnTurn) -> Option<EventSink> + Send + Sync>) {
+        self.shelf.watch_turns(offered);
     }
 
     fn open_processes(&self) -> Vec<Vec<ProcessId>> {

@@ -14,7 +14,7 @@ _Avoid_: Task, thread, session
 What the user or the AI said in a chat.
 
 **Run**:
-One stretch of work by an AI, from a message being taken up until it finishes, fails, is stopped or pauses. A message the tool takes in during it is part of it.
+One stretch of work by an AI, from a message being taken up (or from the tool going on by itself, as when a background job ends) until it finishes, fails, is stopped or pauses. A message the tool takes in during it is part of it.
 _Avoid_: Job, task
 
 **Step**:

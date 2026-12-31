@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use crate::tree::Tree;
 use crate::{
-    Answers, Config, Ending, EventSink, Harness, ProcessId, ProfileAccess, RunEvent, RunHandle,
-    RunRequest,
+    Answers, Config, Ending, EventSink, Harness, OwnTurn, ProcessId, ProfileAccess, RunEvent,
+    RunHandle, RunRequest,
 };
 
 /// How long a tool is kept with nothing to do.
@@ -109,6 +109,8 @@ struct Seat {
     model: Option<String>,
     session: Option<String>,
     in_turn: bool,
+    /// The turn at work is one the tool began by itself.
+    unasked: bool,
     /// The latest turn.
     turn: Arc<Turn>,
     /// Something it started still runs.
@@ -141,12 +143,14 @@ struct Registry {
 }
 
 type Watcher = Arc<dyn Fn() + Send + Sync>;
+type Offered = Arc<dyn Fn(OwnTurn) -> Option<EventSink> + Send + Sync>;
 
 /// Every kept-open tool.
 #[derive(Default)]
 pub(crate) struct Shelf {
     registry: Mutex<Registry>,
     watcher: Mutex<Option<Watcher>>,
+    offered: Mutex<Option<Offered>>,
 }
 
 impl std::fmt::Debug for Shelf {
@@ -165,6 +169,13 @@ impl Shelf {
 
     pub(crate) fn watch(&self, watcher: Box<dyn Fn() + Send + Sync>) {
         *lock(&self.watcher) = Some(watcher.into());
+    }
+
+    pub(crate) fn watch_turns(
+        &self,
+        offered: Box<dyn Fn(OwnTurn) -> Option<EventSink> + Send + Sync>,
+    ) {
+        *lock(&self.offered) = Some(offered.into());
     }
 
     pub(crate) fn open(&self) -> Vec<String> {
@@ -294,6 +305,15 @@ impl Shelf {
             });
             turn.done.set();
         }
+        self.handle(config, turn, chat)
+    }
+
+    fn handle(
+        self: &Arc<Self>,
+        config: &Config,
+        turn: Arc<Turn>,
+        chat: String,
+    ) -> Box<dyn RunHandle> {
         Box::new(Handle {
             shelf: Arc::clone(self),
             turn,
@@ -316,14 +336,16 @@ impl Shelf {
             let mut state = lock(&tool.state);
             let retired = state.retired;
             if let Some(seat) = &mut state.seat {
+                // A turn of its own takes this one after it: the tool is not closed for it.
                 let fits = !retired
-                    && !seat.in_turn
+                    && (!seat.in_turn || seat.unasked)
                     && seat.profile == request.profile
                     && seat.folder == request.folder
                     && seat.model == request.model
                     && seat.session == request.session;
                 if fits {
                     seat.in_turn = true;
+                    seat.unasked = false;
                     seat.turn = Arc::clone(&job.turn);
                     same = Some(Arc::clone(tool));
                 }
@@ -343,6 +365,7 @@ impl Shelf {
             model: request.model.clone(),
             session: request.session.clone(),
             in_turn: true,
+            unasked: false,
             turn: Arc::clone(&job.turn),
             busy: false,
             idle_since: Instant::now(),

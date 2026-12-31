@@ -45,7 +45,7 @@ pub(crate) struct ChatRecord {
     pub(crate) queued: bool,
     id: String,
     title: String,
-    reason: Option<String>,
+    pub(crate) reason: Option<String>,
     unread: bool,
     pinned: bool,
     archived: bool,
@@ -161,7 +161,7 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
         steps_working: u32::try_from(at_work.len()).unwrap_or(u32::MAX),
         step: at_work.into_iter().next(),
         queue_place,
-        resets_at: record.resets_at,
+        resets_at: record.resets_at.filter(|_| !working),
         reason: record
             .reason
             .filter(|_| !matches!(chat_state, ChatState::Working | ChatState::Queued)),
@@ -330,7 +330,7 @@ fn page<T: Item>(
 fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
     db.prepare_cached(
         "SELECT r.chat, c.title, r.ask, r.profile, r.harness, r.model, r.outcome, r.reason,
-             r.began, r.ended, r.usage, r.blocked, r.files, r.steps
+             r.began, r.ended, r.usage, r.blocked, r.files, r.steps, r.why
          FROM run r JOIN chat c ON c.id = r.chat WHERE r.id = ?1",
     )?
     .query_row([id], |row| {
@@ -352,6 +352,7 @@ fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
             blocked: row.get(11)?,
             files: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
             steps: row.get(13)?,
+            why: row.get(14)?,
         })
     })
 }

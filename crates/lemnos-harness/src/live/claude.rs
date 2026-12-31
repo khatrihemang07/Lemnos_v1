@@ -29,6 +29,12 @@ pub(super) struct Claude {
     lifecycle: bool,
     /// Messages said and not yet taken up, by their id here.
     said: HashMap<String, String>,
+    /// What the tool itself set going, by its id: how to say that it ended.
+    tasks: HashMap<String, String>,
+    /// Why the tool may now go on by itself.
+    why: Option<String>,
+    /// What it did by itself before taking up the message it was given, told once it has.
+    early: Vec<String>,
     /// Each open question's request id and input.
     asked: HashMap<String, (String, Value)>,
 }
@@ -44,6 +50,63 @@ impl Claude {
             self.started = true;
             self.own = None;
             out.signal(Signal::Started);
+            for line in self.early.drain(..) {
+                out.signal(Signal::Feed(line));
+            }
+        }
+    }
+
+    /// What becomes of a line when no message of ours is being worked on.
+    fn unasked(&mut self, event: &Value, line: &str, out: &mut Out) {
+        let kind = event["type"].as_str();
+        let own = event["parent_tool_use_id"].is_null();
+        if self.over && !self.said.is_empty() {
+            // Between two turns of one run: shown where it happens.
+            if kind != Some("result") {
+                out.signal(Signal::Feed(line.into()));
+            }
+        } else if self.own.is_some() {
+            // Before its message is taken up: held, so that the message is not taken for read.
+            if matches!(kind, Some("system" | "stream_event" | "assistant" | "user")) {
+                self.early.push(line.into());
+            }
+        } else if self.lifecycle
+            && (own && matches!(kind, Some("stream_event" | "assistant"))
+                || event["subtype"] == "init" && self.why.is_some())
+        {
+            self.started = true;
+            self.over = false;
+            let why = self.why.take();
+            out.signal(Signal::Woke(
+                why.unwrap_or_else(|| "Claude went on by itself".into()),
+            ));
+            out.signal(Signal::Feed(line.into()));
+        }
+    }
+
+    /// Notes what the tool set going and which of it has ended.
+    fn task(&mut self, event: &Value) {
+        let id = event["task_id"].as_str().unwrap_or_default();
+        match event["subtype"].as_str() {
+            Some("task_started") => {
+                let ended = if event["task_type"] == "local_agent" {
+                    "A helper finished"
+                } else {
+                    "A background job ended"
+                };
+                let what = event["description"].as_str().unwrap_or_default();
+                let why = match what.lines().next().unwrap_or_default() {
+                    "" => ended.into(),
+                    what => format!("{ended}: {what}"),
+                };
+                self.tasks.insert(id.into(), why);
+            }
+            // One cut off by an earlier close wakes nothing worth showing.
+            Some("task_notification") if event["reason"] != "unfinished_at_resume" => {
+                let why = self.tasks.remove(id);
+                self.why = Some(why.unwrap_or_else(|| "A background job ended".into()));
+            }
+            _ => {}
         }
     }
 
@@ -88,7 +151,7 @@ impl Claude {
             return;
         }
         let input = &request["input"];
-        // In work of its own, between turns, there is nobody to ask.
+        // Outside a turn that is shown there is nobody to ask.
         if request["tool_name"] == "AskUserQuestion" && !self.started {
             out.send(
                 &json!({"type": "control_response", "response": {"subtype": "success",
@@ -157,6 +220,8 @@ impl Protocol for Claude {
         self.over = false;
         self.said.clear();
         self.withdrawing.clear();
+        self.why = None;
+        self.early.clear();
         if self.ready {
             self.prompt(&request.prompt, out);
         } else {
@@ -251,8 +316,11 @@ impl Protocol for Claude {
                     self.start(out);
                 }
                 // Before its own message is taken up, what it says belongs to work of its own.
+                if kind == Some("system") {
+                    self.task(&event);
+                }
                 if !self.started {
-                    return;
+                    return self.unasked(&event, line, out);
                 }
                 out.signal(Signal::Feed(line.into()));
                 if kind == Some("result") {

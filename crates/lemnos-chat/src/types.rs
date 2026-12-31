@@ -265,6 +265,9 @@ pub struct RunRow {
     pub title: String,
     /// `ask`.
     pub ask: String,
+    /// What woke the tool, when it began this run by itself: no message of ours started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
     /// `profile`.
     pub profile: String,
     /// `harness`.

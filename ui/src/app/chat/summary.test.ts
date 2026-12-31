@@ -16,7 +16,12 @@ describe('the work line', () => {
         step('Read talk.txt'),
         step('Wrote notes.md'),
       ]),
-    ).toEqual({ did: 'Read talk.txt, wrote notes.md', bad: '', meta: '6 s · $0.42' });
+    ).toEqual({
+      did: 'Read talk.txt, wrote notes.md',
+      bad: '',
+      halted: '',
+      meta: '6 s · $0.42',
+    });
   });
   it('of many names the first two and counts the rest', () => {
     const steps = ['Read a', 'Read b', 'Read c', 'Read d'].map((l) => step(l));
@@ -27,9 +32,10 @@ describe('the work line', () => {
       step('Ran the tests', { state: 'failed', ended: 1000 }),
       step('Ran the server', { state: 'failed', ended: 5900 }),
     ];
-    expect(summary(run(2, { outcome: 'stopped' }), steps).bad).toBe(
-      'Ran the tests failed, ran the server stopped',
-    );
+    expect(summary(run(2, { outcome: 'stopped' }), steps)).toMatchObject({
+      bad: 'Ran the tests failed',
+      halted: 'Ran the server stopped',
+    });
     expect(summary(run(2), steps).bad).toBe('Ran the tests failed, ran the server failed');
   });
   it('names what failed or was blocked', () => {
@@ -42,6 +48,6 @@ describe('the work line', () => {
   });
   it('gives only the number where not all steps are held, and only time and cost without any', () => {
     expect(summary(run(450), [step('Read a')]).did).toBe('450 steps');
-    expect(summary(run(0), [])).toEqual({ did: '', bad: '', meta: '6 s' });
+    expect(summary(run(0), [])).toEqual({ did: '', bad: '', halted: '', meta: '6 s' });
   });
 });

@@ -110,7 +110,7 @@
           <div class="status"><span>{status(chat).text}</span><button class="btn" onclick={() => shell.wait(chat.id)}>Cancel the wait <span class="k">⌥W</span></button></div>
         {/if}
         <div class="row">
-          <textarea bind:this={box} rows="1" placeholder="Message" aria-label="Message" value={text} readonly={shell.away} oninput={typed} onkeydown={enter}></textarea>
+          <textarea bind:this={box} rows="1" placeholder="Message" aria-label="Message" autocorrect="off" autocapitalize="off" value={text} readonly={shell.away} oninput={typed} onkeydown={enter}></textarea>
           <button class="btn quiet ai" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
             <span class="who"><span>{who.name}</span><small>{modelName(who.model)}</small></span><Icon name="down" />
           </button>

@@ -1,5 +1,6 @@
 // Tools that stay open: questions, messages sent in mid-work, and closing.
 import { describe, expect, it } from 'vitest';
+import { turns } from '../lib/conversation';
 import { FakeClient } from './fake';
 
 const one = async (c: FakeClient, id: string) =>
@@ -81,5 +82,21 @@ describe('a tool kept open', () => {
       c.tick(30);
     }
     expect((await c.query('list', {})).filter((r) => r.open)).toHaveLength(3);
+  });
+});
+
+describe('work the tool begins by itself', () => {
+  it('is a run with no message, saying why', async () => {
+    const c = new FakeClient('empty');
+    const id = await c.act('send', { text: 'Start it and wake me' });
+    c.tick(200);
+    const { messages, runs } = await view(c, id);
+    const own = runs.at(-1)!;
+    expect(own.why).toBe('A background job ended: Sleep, then say ready');
+    expect(own.outcome).toBe('done');
+    expect(messages.filter((m) => m.from === 'user')).toHaveLength(1);
+    const said = turns(await view(c, id)).filter((t) => t.why);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.message?.run).toBe(own.id);
   });
 });

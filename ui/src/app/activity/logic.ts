@@ -172,7 +172,7 @@ export function emptySteps(view: {
   if (q) {
     const places = [
       has([run.title], q) && 'its title',
-      has([run.ask], q) && 'what you asked',
+      has([run.ask], q) && (run.why ? 'why it began' : 'what you asked'),
       has([view.answer], q) && 'what it said',
       has(run.files, q) && 'the files above',
     ].filter(Boolean);

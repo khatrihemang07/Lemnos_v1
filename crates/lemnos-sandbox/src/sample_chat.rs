@@ -4,6 +4,7 @@
 //! another ending: `fail` fails, `limit` reaches a limit that resets in two hours (with
 //! `no time` also in it, one that does not say when), `slow` works for ten minutes and
 //! `a while` for a minute and a half. `ask me` makes it ask two questions and wait for the answers.
+//! `wake me` makes it go on by itself a little after its answer, as when a background job ends.
 //! A message sent while it works is taken in at its next step, and a chat's tool stays open until
 //! it is closed.
 
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lemnos_chat::{
     Answers, ChatLibrary, ChatState, Choice, Config, Ending, EventSink, FileChange, Harness, Link,
-    Profile, ProfileAccess, Profiles, Question, RunEvent, RunHandle, RunRequest, Runner,
+    OwnTurn, Profile, ProfileAccess, Profiles, Question, RunEvent, RunHandle, RunRequest, Runner,
     Send as Sending, StepKind, StepReport, StepState, SystemClock, Usage,
 };
 use lemnos_core::{AiDraft, AiTarget, AiTool, AppError, Caller, Engine, ModuleState};
@@ -33,6 +34,60 @@ pub struct ScriptedRunner {
     pace: Duration,
     sessions: AtomicU64,
     open: Arc<Open>,
+    offered: Arc<Mutex<Option<Offered>>>,
+}
+
+/// Where a turn it begins by itself is offered.
+type Offered = Box<dyn Fn(OwnTurn) -> Option<EventSink> + std::marker::Send + Sync>;
+
+/// Goes on by itself, as when something left running ends.
+fn wake(offered: &Mutex<Option<Offered>>, chat: String, harness: Harness, pace: Duration) {
+    thread::sleep(pace * 3);
+    let stop = Arc::new(AtomicBool::new(false));
+    let heard: Arc<Mutex<Heard>> = Arc::default();
+    let handle = Box::new(Handle {
+        stop: stop.clone(),
+        thread: Mutex::new(None),
+        heard: heard.clone(),
+        hears: true,
+    });
+    let why = "A background job ended: Sleep, then say ready".into();
+    let events = lock(offered)
+        .as_ref()
+        .and_then(|offered| offered(OwnTurn { chat, why, handle }));
+    let Some(events) = events else {
+        return;
+    };
+    let script = Script {
+        pace,
+        stop,
+        events: Arc::new(events),
+        heard,
+    };
+    let done = || -> Result<(), Stopped> {
+        script.step(StepReport {
+            command: Some("cat ready.txt".into()),
+            output: Some("ready".into()),
+            exit_code: Some(0),
+            state: StepState::Done,
+            ..step("own-1", StepKind::Run, "Read what the job printed")
+        })?;
+        let mut answer = "The job finished and printed \"ready\".".to_owned();
+        script.close_ears(&mut answer);
+        script.say(RunEvent::Answer { text: answer });
+        script.say(RunEvent::Usage {
+            usage: usage(harness, 90),
+        });
+        Ok(())
+    };
+    let outcome = match done() {
+        Ok(()) => Ending::Done,
+        Err(Stopped) => Ending::Stopped,
+    };
+    script.say(RunEvent::Ended {
+        outcome,
+        reason: None,
+    });
 }
 
 /// The chats whose pretend tool is open, and who is told when that changes.
@@ -72,6 +127,7 @@ impl ScriptedRunner {
             pace,
             sessions: AtomicU64::new(0),
             open: Arc::default(),
+            offered: Arc::default(),
         }
     }
 }
@@ -388,6 +444,10 @@ impl Runner for ScriptedRunner {
         *lock(&self.open.watcher) = Some(changed);
     }
 
+    fn watch_turns(&self, offered: Offered) {
+        *lock(&self.offered) = Some(offered);
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         let stop = Arc::new(AtomicBool::new(false));
         let session = request
@@ -403,6 +463,8 @@ impl Runner for ScriptedRunner {
         let heard = script.heard.clone();
         let listens = request.profile.harness != Harness::Address;
         let open = self.open.clone();
+        let offered = self.offered.clone();
+        let pace = self.pace;
         let sink = script.events.clone();
         let thread = thread::Builder::new().spawn(move || {
             if request.profile.harness != Harness::Address {
@@ -422,6 +484,10 @@ impl Runner for ScriptedRunner {
                 });
             }
             script.say(RunEvent::Ended { outcome, reason });
+            let wakes = asked(&request.prompt).to_lowercase().contains("wake me");
+            if wakes && listens && outcome == Ending::Done {
+                wake(&offered, request.chat, request.profile.harness, pace);
+            }
         });
         if thread.is_err() {
             sink(RunEvent::Ended {

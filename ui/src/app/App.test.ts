@@ -91,6 +91,35 @@ describe('Home', () => {
     expect(document.querySelector('[data-who=home]')!.textContent).toContain('Codex');
     expect((find as HTMLInputElement).value).toBe('x ');
   });
+  it('starts a new chat with Command Return though a chat is found', async () => {
+    const user = userEvent.setup();
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    await user.type(screen.getByRole('textbox', { name: 'Find or ask anything' }), 'recipe');
+    expect(document.querySelector('.row.sel .t')!.textContent).toBe('Sort the recipe folder');
+    expect(document.querySelector('[data-row=ask] .e')!.textContent).toContain('⌘⏎');
+    await press('Enter', { metaKey: true });
+    expect(act).toHaveBeenCalledWith(
+      'send',
+      expect.objectContaining({ text: 'recipe', chat: undefined }),
+    );
+    expect(await screen.findByText(/^Sent to /)).toBeTruthy();
+  });
+  it('keeps Command Return for a new chat while a stuck one is found, and does nothing with no words', async () => {
+    const user = userEvent.setup();
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
+    find.focus();
+    await press('Enter', { metaKey: true });
+    expect(act).not.toHaveBeenCalled();
+    const rows = await client.query('list', {});
+    const stuck = rows.find((c) => c.state === 'limited' || c.state === 'waiting')!;
+    await user.type(find, stuck.title);
+    await press('Enter', { metaKey: true });
+    expect(act).toHaveBeenCalledWith('send', expect.objectContaining({ text: stuck.title }));
+    expect(act).not.toHaveBeenCalledWith('giveTo', expect.anything());
+  });
   it('goes between AIs with left and right, and between their models with up and down', async () => {
     const user = userEvent.setup();
     await open('quiet');

@@ -22,3 +22,11 @@ describe('a toast covers nothing', () => {
       expect(read(file), file).toContain('var(--toast, 0px)');
   });
 });
+
+describe('the Mac’s title bar strip', () => {
+  it('is covered by the background, so nothing scrolls under the window’s buttons', () => {
+    const rule = read('App.svelte').match(/\.drag \{[^}]*\}/)![0];
+    expect(rule).toContain('background: var(--ground)');
+    expect(read('App.svelte')).toMatch(/\.rail \.drag \{[^}]*var\(--plane\)/);
+  });
+});

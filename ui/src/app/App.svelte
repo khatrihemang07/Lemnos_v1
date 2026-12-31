@@ -277,5 +277,7 @@
   .stage .screen.off { display: flex; flex-direction: column; }
   .stage .screen.off > :global(.note) { margin: 12px var(--m) 0; }
   .stage .screen.off .fill { position: relative; flex: 1; min-height: 0; }
-  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; }
+  /* Covered, so that what scrolls does not run under the window's buttons. */
+  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; background: var(--ground); }
+  .rail .drag { background: linear-gradient(90deg, var(--plane) 168px, var(--ground) 168px); }
 </style>

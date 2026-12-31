@@ -37,7 +37,12 @@ pub(crate) struct Copies {
 /// by whoever asked for the file, not here.
 pub(crate) fn kept(method: &str, params: &Value) -> bool {
     match method {
-        "module_query" => params["name"] != "file_part",
+        // A part since a `rev`, or a page of what is earlier, is no copy of anything: kept, it
+        // would only push whole answers out.
+        "module_query" => {
+            let input = &params["input"];
+            params["name"] != "file_part" && input["after"].is_null() && input["before"].is_null()
+        }
         "engine_info" | "modules_list" | "settings_get" | "home" => true,
         _ => false,
     }
@@ -195,6 +200,10 @@ mod tests {
         let query = |name| json!({"module": "mail", "name": name, "input": {}});
         assert!(!kept("module_query", &query("file_part")));
         assert!(kept("module_query", &query("conversation")));
+        for part in [json!({"id": "c", "after": 4}), json!({"id": "c", "before": "s"})] {
+            let params = json!({"module": "chat", "name": "chat", "input": part});
+            assert!(!kept("module_query", &params));
+        }
         assert!(kept("home", &Value::Null));
         assert!(!kept("module_act", &query("file_get")));
     }

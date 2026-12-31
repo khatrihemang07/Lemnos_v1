@@ -3,7 +3,7 @@
   import { findLast } from '../lib/last';
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow, Step } from '../lib/contract';
-  import { isShort, type Turn } from '../lib/conversation';
+  import { isShort, liveStep, type Turn } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
   import { clock, duration } from '../lib/words';
   import Files from './Files.svelte';
@@ -13,8 +13,9 @@
   const shell = useShell();
   const run = $derived(turn.run);
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
-  const now = $derived(findLast(turn.steps, (s) => s.state === 'working'));
-  const before = $derived(turn.steps.filter((s) => s !== now).slice(-2));
+  const running = $derived(liveStep(turn.steps));
+  const now = $derived(running?.step);
+  const before = $derived(turn.steps.filter((s) => s.state !== 'working').slice(-2));
   const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);
   const stuck = $derived(tail && (chat.state === 'limited' || chat.state === 'waiting'));
   const reason = $derived((tail ? chat.reason : undefined) ?? (run?.outcome === 'working' ? undefined : run?.reason));
@@ -44,13 +45,13 @@
     {#if live && !shell.phone}
       <ul class="live">
         {#each before as s (s.id)}<li><span>{s.label}</span><span>{took(s)}</span></li>{/each}
-        {#if now}<li class="cur"><span>{now.label}</span><span>{took(now)}</span></li>{:else}<li class="cur"><span>{chat.step ?? 'Working'}</span><span></span></li>{/if}
+        {#if now}<li class="cur"><span>{running!.label}</span><span>{took(now)}</span></li>{:else}<li class="cur"><span>{chat.step ?? 'Working'}</span><span></span></li>{/if}
       </ul>
     {/if}
     {#if turn.message?.text}<Markdown text={turn.message.text} />{/if}
     {#if live && shell.phone}
       <div class="liveb">
-        <b>{now?.label ?? chat.step ?? 'Working'}</b>
+        <b>{running?.label ?? chat.step ?? 'Working'}</b>
         <small>{#if now}{took(now)} on this step,{' '}{/if}{duration(shell.store.now - run!.began)} in all</small>
         <div class="segs" role="img" aria-label="{before.length} steps done">
           {#each { length: Math.min(10, count) } as _, i (i)}<i></i>{/each}

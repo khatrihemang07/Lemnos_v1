@@ -88,3 +88,12 @@ export const isShort = (turn: Turn): boolean => {
     !!m && m.state === 'done' && !turn.steps.length && m.text.length < 160 && !/\n|```/.test(m.text)
   );
 };
+
+/** The working step that began first, saying how many others work beside it. */
+export function liveStep(steps: Step[]): { step: Step; label: string } | undefined {
+  const working = steps.filter((s) => s.state === 'working').sort((a, b) => a.began - b.began);
+  const [step] = working;
+  if (!step) return undefined;
+  const others = working.length - 1;
+  return { step, label: others ? `${step.label}, and ${others} more` : step.label };
+}

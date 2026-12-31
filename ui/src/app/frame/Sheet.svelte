@@ -1,5 +1,6 @@
 <!-- A panel from the side on the Mac, a sheet from below on a phone that follows the finger. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import type { Snippet } from 'svelte';
   import { useShell } from '../lib/shell.svelte';
   import Icon from './Icon.svelte';
@@ -47,6 +48,7 @@
 
 <svelte:window onkeydowncapture={keys} />
 
+<div class="layer" use:overlay>
 <div class="scrim" role="presentation" onclick={onclose}></div>
 <div class="sheet" class:dragging={drag > 0} role="dialog" aria-modal="true" aria-label={title || 'Actions'} bind:this={el} style={shell.phone && drag ? `transform: translateY(${drag}px)` : ''}>
   <div class="head" role="presentation" onpointerdown={shell.phone ? start : undefined} onpointermove={move} onpointerup={end} onpointercancel={end}>
@@ -55,8 +57,10 @@
   </div>
   <div class="body">{@render children()}</div>
 </div>
+</div>
 
 <style>
+  .layer { display: contents; }
   .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
   .sheet { position: fixed; z-index: 21; display: flex; flex-direction: column; background: var(--plane); }
   :global(.lm.mac) .sheet { right: 0; top: 0; bottom: 0; width: 420px; max-width: 100%; box-shadow: var(--shadow); animation: side var(--sheet); }

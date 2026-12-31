@@ -1,5 +1,6 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
@@ -47,7 +48,7 @@
   };
 </script>
 
-<section class="page" aria-label="Chat">
+<section class="page" aria-label="Chat" use:overlay>
   <header class="head">
     <button class="icon" aria-label="Back" onclick={back}><Icon name="back" /></button>
     <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}</span></span>
@@ -73,8 +74,8 @@
   .head { display: flex; align-items: center; gap: 8px; height: calc(64px + var(--safe-top)); flex: none; padding: var(--safe-top) 8px 0; }
   .txt { flex: 1; display: block; }
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .txt b { font-size: 20px; line-height: 26px; font-weight: 600; color: var(--l1); }
-  .txt span { font-size: 13px; line-height: 18px; color: var(--l3); }
+  .txt b { font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--l1); }
+  .txt span { font-size: 13px; line-height: 1.385; color: var(--l3); }
   .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom)); }
   :global(.lm.phone) .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -56px; background: var(--raised); z-index: 2; }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }

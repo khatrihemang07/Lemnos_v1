@@ -1,5 +1,6 @@
 <!-- Cmd+K: search or jump. -->
 <script lang="ts">
+  import { overlay } from '../lib/overlay';
   import { find } from '../lib/commands';
   import { type Place, useShell } from '../lib/shell.svelte';
   import { commands } from './commands';
@@ -43,7 +44,7 @@
 </script>
 
 {#if shell.palette}
-  <div class="scrim" role="dialog" aria-label="Search or jump" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (shell.palette = false)} onkeydown={() => {}}>
+  <div use:overlay class="scrim" role="dialog" aria-label="Search or jump" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (shell.palette = false)} onkeydown={() => {}}>
     <div class="pal">
       <input bind:this={box} bind:value={q} oninput={() => (i = 0)} onkeydown={keys} autocomplete="off" spellcheck="false" placeholder="Search or jump" aria-label="Search or jump" />
       <div class="plist" role="listbox" bind:this={plist}>

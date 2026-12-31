@@ -245,6 +245,8 @@ fn switches_quiet_hours_over_midnight_and_the_open_chat_silence_it() {
 
     let chat = mac.send("On screen");
     *mac.open.lock().unwrap() = Some(chat);
+    // A look that read the screen before this is over.
+    std::thread::sleep(SILENCE);
     mac.script.end(Ending::Done);
     mac.hears_nothing();
 }

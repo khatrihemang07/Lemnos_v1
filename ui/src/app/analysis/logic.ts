@@ -160,7 +160,10 @@ export function troubleHead(r: Analysis): string {
   const [top, next] = [...r.failures].sort((a, b) => b.runs - a.runs);
   if (!top) return '';
   const head = `${failed} of ${plural(runs, 'task')} failed`;
-  const why = top.reason.charAt(0).toLowerCase() + top.reason.slice(1).replace(/\.$/, '');
+  const reason = top.reason.replace(/\.$/, '');
+  const why = /^(Claude|Codex|Command Code|Lemnos)\b/.test(reason)
+    ? reason
+    : reason.charAt(0).toLowerCase() + reason.slice(1);
   if (next && next.runs === top.runs) return `${head}, with no single main reason.`;
   return r.failures.length === 1 ? `${head}: ${why}.` : `${head}, most often: ${why}.`;
 }

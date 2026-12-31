@@ -157,7 +157,7 @@
   <fieldset class={cls}>
     <legend class="se-sr">{legend}</legend>
     {#each options as [v, label] (v)}
-      <label><input type="radio" {name} value={v} checked={v === value} onchange={() => pick(v)} /><span>{label}</span></label>
+      <label title={label}><input type="radio" {name} value={v} checked={v === value} onchange={() => pick(v)} /><span>{label}</span></label>
     {/each}
   </fieldset>
 {/snippet}

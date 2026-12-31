@@ -1167,3 +1167,33 @@ kbd {
 .se-mac [data-row="default"] .se-more {
   width: 24px;
 }
+
+/* A profile's row stays one line on the Mac: long model names are cut, not wrapped. */
+.se-mac .se-row[data-prof] {
+  flex-wrap: nowrap;
+}
+.se-mac .se-row[data-prof] .se-txt {
+  flex: 1 0 160px;
+  min-width: 0;
+}
+.se-mac .se-row[data-prof] .se-help {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.se-mac .se-row[data-prof] .se-wrap {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.se-mac .se-row[data-prof] .se-wrap label {
+  min-width: 0;
+}
+.se-mac .se-row[data-prof] .se-wrap span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.se-mac .se-row[data-prof] .se-tail {
+  flex: none;
+}

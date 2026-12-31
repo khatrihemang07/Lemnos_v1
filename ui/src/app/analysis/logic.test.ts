@@ -110,6 +110,12 @@ describe('trouble heading', () => {
       ),
     ).toBe('3 of 9 tasks failed, most often: signed out.');
   });
+  it('keeps the capital of a name the reason begins with', () => {
+    const failures = [{ reason: 'Claude reached its limit.', runs: 1, last: 'r1', byHarness: {} }];
+    expect(troubleHead(a({ harnesses: [h('claude', 2, 1)], failures }))).toBe(
+      '1 of 2 tasks failed: Claude reached its limit.',
+    );
+  });
 });
 
 describe('chart', () => {

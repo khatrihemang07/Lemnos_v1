@@ -1,0 +1,845 @@
+//! The queue and the running runs: starting them, taking their reports and ending them.
+
+use std::collections::HashMap;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::notify::{Bell, GROUP};
+use crate::{
+    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profiles, Result, Retention,
+    RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, handover, queries,
+};
+
+pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
+const QUIT: &str = "Lemnos quit before this finished.";
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
+
+/// A limit was reported, with when it resets if that is known.
+#[derive(Clone, Copy)]
+struct Limit(Option<i64>);
+
+/// A run that is working in this process.
+pub(crate) struct Active {
+    pub(crate) chat: String,
+    handle: Option<Arc<dyn RunHandle>>,
+    stop_asked: bool,
+    /// Its chat is gone; it only holds its place until it ends.
+    pub(crate) deleted: bool,
+    /// Words not yet stored.
+    held: String,
+    stored: Option<Instant>,
+    /// The message being written.
+    writing: Option<i64>,
+    limit: Option<Limit>,
+    harness: Harness,
+}
+
+pub(crate) struct State {
+    pub(crate) db: Connection,
+    pub(crate) config: Config,
+    pub(crate) active: HashMap<String, Active>,
+    closed: bool,
+    /// Finished runs, by chat, that left processes running: only Stop, deleting and quitting end
+    /// those.
+    left: Vec<(String, Arc<dyn RunHandle>)>,
+    trimmed_at: Option<i64>,
+}
+
+impl State {
+    /// What every finished run left behind, to be stopped.
+    pub(crate) fn take_left(&mut self) -> impl Iterator<Item = Arc<dyn RunHandle>> {
+        std::mem::take(&mut self.left)
+            .into_iter()
+            .map(|(_, handle)| handle)
+    }
+
+    pub(crate) fn working(&self, chat: &str) -> bool {
+        self.active.values().any(|a| !a.deleted && a.chat == chat)
+    }
+}
+
+pub(crate) struct Core {
+    state: Mutex<State>,
+    pub(crate) bell: Bell,
+    runner: Arc<dyn Runner>,
+    pub(crate) profiles: Arc<dyn Profiles>,
+    pub(crate) clock: Arc<dyn Clock>,
+}
+
+/// A run stored as working, to be handed to the runner once the lock is free.
+struct Job {
+    run: String,
+    chat: String,
+    request: RunRequest,
+}
+
+/// The next number of a counter in `meta`.
+pub(crate) fn next(db: &Connection, key: &str) -> rusqlite::Result<i64> {
+    db.query_row(
+        "UPDATE meta SET value = value + 1 WHERE key = ?1 RETURNING value",
+        [key],
+        |row| row.get(0),
+    )
+}
+
+/// The stored word for a unit variant.
+pub(crate) fn word(value: impl serde::Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(word)) => word,
+        _ => String::new(),
+    }
+}
+
+/// Stores a message and answers with its number.
+#[allow(clippy::too_many_arguments)]
+fn insert_message(
+    db: &Connection,
+    chat: &str,
+    sender: &str,
+    text: &str,
+    at: i64,
+    run: Option<&str>,
+    harness: Option<Harness>,
+    state: &str,
+) -> rusqlite::Result<i64> {
+    db.execute(
+        "INSERT INTO message (seq, chat, rev, sender, text, at, run, harness, state, pending)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            next(db, "id")?,
+            chat,
+            next(db, "rev")?,
+            sender,
+            text,
+            at,
+            run,
+            harness.map(word),
+            state,
+            state == "sent",
+        ],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+/// Stores a message of the user's and gives the chat a place in the queue.
+pub(crate) fn enqueue(db: &Connection, chat: &str, text: &str, now: i64) -> rusqlite::Result<()> {
+    insert_message(db, chat, "user", text, now, None, None, "sent")?;
+    let place = next(db, "queue")?;
+    db.execute(
+        "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
+             resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
+        params![chat, place, now],
+    )?;
+    Ok(())
+}
+
+/// Puts work that was left undone back in the queue. Messages still held go with it; a chat that
+/// never ran has nothing else to carry on.
+pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
+    let only_held: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)
+             AND NOT EXISTS (SELECT 1 FROM run WHERE chat = ?1)",
+        [chat],
+        |row| row.get(0),
+    )?;
+    if !only_held {
+        return enqueue(db, chat, CARRY_ON, now);
+    }
+    let place = next(db, "queue")?;
+    db.execute(
+        "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
+             resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
+        params![chat, place, now],
+    )?;
+    Ok(())
+}
+
+/// Takes a chat out of the queue. Its messages are held, and go with whatever runs next.
+pub(crate) fn hold_queued(db: &Connection, chat: &str) -> rusqlite::Result<()> {
+    db.execute("UPDATE chat SET queued = NULL WHERE id = ?1", [chat])?;
+    Ok(())
+}
+
+/// Stores the words held back for one run.
+fn store_words(
+    db: &Connection,
+    run: &str,
+    active: &mut Active,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    if active.held.is_empty() || active.deleted {
+        return Ok(false);
+    }
+    if let Some(message) = active.writing {
+        db.execute(
+            "UPDATE message SET text = text || ?2, rev = ?3 WHERE seq = ?1",
+            params![message, active.held, next(db, "rev")?],
+        )?;
+    } else {
+        active.writing = Some(insert_message(
+            db,
+            &active.chat,
+            "ai",
+            &active.held,
+            now,
+            Some(run),
+            Some(active.harness),
+            "writing",
+        )?);
+    }
+    db.execute(
+        "UPDATE chat SET at = ?2 WHERE id = ?1",
+        params![active.chat, now],
+    )?;
+    active.held.clear();
+    active.stored = Some(Instant::now());
+    Ok(true)
+}
+
+/// A finished message replaces the words added for it.
+fn store_answer(
+    db: &Connection,
+    run: &str,
+    active: &mut Active,
+    text: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
+    active.held.clear();
+    if let Some(message) = active.writing.take() {
+        db.execute(
+            "UPDATE message SET text = ?2, state = 'done', rev = ?3 WHERE seq = ?1",
+            params![message, text, next(db, "rev")?],
+        )?;
+    } else {
+        let harness = Some(active.harness);
+        insert_message(
+            db,
+            &active.chat,
+            "ai",
+            text,
+            now,
+            Some(run),
+            harness,
+            "done",
+        )?;
+    }
+    Ok(())
+}
+
+/// A later report of a key keeps what it does not repeat.
+fn merge(old: StepReport, new: StepReport) -> StepReport {
+    StepReport {
+        parent: new.parent.or(old.parent),
+        command: new.command.or(old.command),
+        output: new.output.or(old.output),
+        exit_code: new.exit_code.or(old.exit_code),
+        files: new.files.or(old.files),
+        links: new.links.or(old.links),
+        thinking: new.thinking.or(old.thinking),
+        reason: new.reason.or(old.reason),
+        ..new
+    }
+}
+
+fn store_step(db: &Connection, run: &str, chat: &str, report: StepReport, now: i64) -> Result<()> {
+    let old: Option<String> = db
+        .query_row(
+            "SELECT report FROM step WHERE run = ?1 AND key = ?2",
+            [run, &report.key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let report = match old.and_then(|json| serde_json::from_str(&json).ok()) {
+        Some(old) => merge(old, report),
+        None => report,
+    };
+    let ended = (report.state != StepState::Working).then_some(now);
+    let json = serde_json::to_string(&report).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    db.execute(
+        "INSERT INTO step (run, chat, key, rev, began, ended, report)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (run, key) DO UPDATE SET rev = excluded.rev, report = excluded.report,
+             trimmed = 0,
+             ended = CASE WHEN excluded.ended IS NULL THEN NULL
+                          ELSE coalesce(step.ended, excluded.ended) END",
+        params![run, chat, report.key, next(db, "rev")?, now, ended, json],
+    )?;
+    db.execute("UPDATE chat SET at = ?2 WHERE id = ?1", params![chat, now])?;
+    Ok(())
+}
+
+/// Closes the steps of a run that ended without saying how they did.
+fn close_steps(
+    db: &Connection,
+    run: &str,
+    now: i64,
+    state: &str,
+    reason: Option<&str>,
+) -> rusqlite::Result<()> {
+    let rev = next(db, "rev")?;
+    db.execute(
+        "UPDATE step SET rev = ?2, ended = ?3,
+             report = CASE WHEN ?5 IS NULL THEN json_set(report, '$.state', ?4)
+                      ELSE json_set(report, '$.state', ?4, '$.reason', ?5) END
+         WHERE run = ?1 AND json_extract(report, '$.state') = 'working'",
+        params![run, rev, now, state, reason],
+    )?;
+    Ok(())
+}
+
+impl Core {
+    pub(crate) fn new(
+        db: Connection,
+        config: Config,
+        runner: Arc<dyn Runner>,
+        profiles: Arc<dyn Profiles>,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(State {
+                db,
+                config,
+                active: HashMap::new(),
+                closed: false,
+                left: Vec::new(),
+                trimmed_at: None,
+            }),
+            bell: Bell::default(),
+            runner,
+            profiles,
+            clock,
+        })
+    }
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `work` as one change: all of it or nothing.
+    pub(crate) fn change<T>(db: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        let transaction = db.unchecked_transaction()?;
+        let done = work()?;
+        transaction.commit()?;
+        Ok(done)
+    }
+
+    /// What was working when the engine last stopped is interrupted.
+    pub(crate) fn recover(&self) -> Result<()> {
+        let state = self.state();
+        let db = &state.db;
+        Self::change(db, || {
+            let open: Vec<(String, String, i64)> = db
+                .prepare(
+                    "SELECT r.id, r.chat, c.at FROM run r JOIN chat c ON c.id = r.chat
+                     WHERE r.outcome = 'working'",
+                )?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (run, chat, last) in open {
+                close_steps(db, &run, last, "failed", Some(QUIT))?;
+                db.execute(
+                    "UPDATE run SET outcome = 'interrupted', reason = ?2, ended = max(began, ?3)
+                     WHERE id = ?1",
+                    params![run, QUIT, last],
+                )?;
+                db.execute(
+                    "UPDATE message SET state = 'done', rev = ?2
+                     WHERE run = ?1 AND state = 'writing'",
+                    params![run, next(db, "rev")?],
+                )?;
+                db.execute(
+                    "UPDATE chat SET rest = 'interrupted', reason = ?2, queued = NULL, unread = 1
+                     WHERE id = ?1",
+                    params![chat, QUIT],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn close(&self) {
+        for handle in self.stop_everything() {
+            handle.stop();
+        }
+        self.bell.close();
+    }
+
+    /// Takes no more reports and answers with every run there is to stop.
+    fn stop_everything(&self) -> Vec<Arc<dyn RunHandle>> {
+        let mut state = self.state();
+        // Words held back are part of what was done. A failure is met again at the next open.
+        let _ = self.flush(&mut state, true);
+        state.closed = true;
+        let left = state.left.iter().map(|(_, handle)| Arc::clone(handle));
+        let active = state.active.values().filter_map(|a| a.handle.clone());
+        active.chain(left).collect()
+    }
+
+    pub(crate) fn shutdown(&self, patience: Duration) {
+        let handles = self.stop_everything();
+        for handle in &handles {
+            handle.stop();
+        }
+        let (gone, waited) = mpsc::channel::<()>();
+        let waiting = std::thread::Builder::new().spawn(move || {
+            for handle in handles {
+                handle.wait();
+            }
+            drop(gone);
+        });
+        if waiting.is_ok() {
+            // Disconnected once all are gone; a timeout leaves the rest to their own stop.
+            let _ = waited.recv_timeout(patience);
+        }
+    }
+
+    /// Fills the free places, first come first served.
+    pub(crate) fn dispatch(self: &Arc<Self>) -> Result<()> {
+        loop {
+            let job = {
+                let mut state = self.state();
+                if state.closed || state.active.len() >= state.config.max_runs {
+                    return Ok(());
+                }
+                match self.take_next(&mut state)? {
+                    Next::None => return Ok(()),
+                    Next::Settled => continue,
+                    Next::Start(job) => job,
+                }
+            };
+            let sink = Self::sink(Arc::downgrade(self), job.run.clone());
+            let handle: Arc<dyn RunHandle> = Arc::from(self.runner.start(job.request, sink));
+            let stop = {
+                let mut state = self.state();
+                let closed = state.closed;
+                if let Some(active) = state.active.get_mut(&job.run) {
+                    active.handle = Some(Arc::clone(&handle));
+                    active.stop_asked || closed
+                } else if handle.left() {
+                    // It ended before its handle got here.
+                    let gone = queries::chat_record(&state.db, &job.chat).is_err();
+                    if !gone {
+                        state.left.push((job.chat.clone(), Arc::clone(&handle)));
+                    }
+                    gone || closed
+                } else {
+                    false
+                }
+            };
+            if stop {
+                handle.stop();
+            }
+        }
+    }
+
+    /// Takes the longest-waiting chat off the queue and stores its run.
+    fn take_next(&self, state: &mut State) -> Result<Next> {
+        let queued: Vec<String> = state
+            .db
+            .prepare("SELECT id FROM chat WHERE queued IS NOT NULL ORDER BY queued")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        // A chat has at most one run, even one that is being stopped.
+        let Some(chat) = queued
+            .into_iter()
+            .find(|chat| state.active.values().all(|a| &a.chat != chat))
+        else {
+            return Ok(Next::None);
+        };
+        let db = &state.db;
+        let now = self.clock.now();
+        let limit = state.config.handover_chars;
+        let (run, request, harness) = Self::change(db, || {
+            let mut row = queries::chat_record(db, &chat)?;
+            // A profile edited to another harness cannot resume the old session.
+            let now_is = self
+                .profiles
+                .profile(&row.profile)
+                .map(|p| p.access.harness);
+            if let Some(harness) = now_is.filter(|h| *h != row.harness) {
+                db.execute(
+                    "UPDATE chat SET harness = ?2, session = NULL, model = NULL WHERE id = ?1",
+                    params![chat, word(harness)],
+                )?;
+                (row.harness, row.session, row.model) = (harness, None, None);
+            }
+            let asked: Vec<String> = db
+                .prepare("SELECT text FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq")?
+                .query_map([&chat], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let ask = asked.join("\n\n");
+            // Without a session the profile knows nothing of what came before.
+            let prompt = match &row.session {
+                Some(_) => ask.clone(),
+                None => handover::prompt(db, &chat, &ask, limit)?,
+            };
+            let run = format!("r{}", next(db, "id")?);
+            db.execute(
+                "INSERT INTO run (id, chat, profile, harness, model, ask, outcome, began)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'working', ?7)",
+                params![
+                    run,
+                    chat,
+                    row.profile,
+                    word(row.harness),
+                    row.model,
+                    ask,
+                    now
+                ],
+            )?;
+            db.execute(
+                "UPDATE message SET pending = 0, state = 'done', run = ?2, harness = ?3, rev = ?4
+                 WHERE chat = ?1 AND pending = 1",
+                params![chat, run, word(row.harness), next(db, "rev")?],
+            )?;
+            db.execute(
+                "UPDATE chat SET queued = NULL, rest = 'idle', reason = NULL, resets_at = NULL,
+                     at = ?2 WHERE id = ?1",
+                params![chat, now],
+            )?;
+            let request = self
+                .profiles
+                .profile(&row.profile)
+                .map(|profile| RunRequest {
+                    profile: profile.access,
+                    model: row.model.or(profile.model),
+                    folder: row.folder,
+                    session: row.session,
+                    prompt,
+                });
+            Ok((run, request, row.harness))
+        })?;
+        state.active.insert(
+            run.clone(),
+            Active {
+                chat: chat.clone(),
+                handle: None,
+                stop_asked: false,
+                deleted: false,
+                held: String::new(),
+                stored: None,
+                writing: None,
+                limit: None,
+                harness,
+            },
+        );
+        self.bell.ring(&chat, true);
+        if let Some(request) = request {
+            Ok(Next::Start(Box::new(Job { run, chat, request })))
+        } else {
+            let reason = "That AI profile is no longer set up.".to_owned();
+            self.finish(state, &run, Ending::Failed, Some(reason))?;
+            Ok(Next::Settled)
+        }
+    }
+
+    fn sink(core: Weak<Self>, run: String) -> EventSink {
+        Box::new(move |event| {
+            if let Some(core) = core.upgrade() {
+                // A report that cannot be stored is lost; the next query says what is wrong.
+                let _ = core.event(&run, event);
+            }
+        })
+    }
+
+    fn event(self: &Arc<Self>, run: &str, event: RunEvent) -> Result<()> {
+        let ended = matches!(event, RunEvent::Ended { .. });
+        {
+            let mut state = self.state();
+            if state.closed {
+                return Ok(());
+            }
+            match event {
+                RunEvent::Ended { outcome, reason } => {
+                    self.finish(&mut state, run, outcome, reason)?;
+                }
+                other => self.report(&mut state, run, other)?,
+            }
+        }
+        if ended {
+            self.dispatch()?;
+        }
+        Ok(())
+    }
+
+    /// Stores anything a run says before it ends.
+    fn report(&self, state: &mut State, run: &str, event: RunEvent) -> Result<()> {
+        let State { db, active, .. } = state;
+        let Some(active) = active.get_mut(run).filter(|a| !a.deleted) else {
+            return Ok(());
+        };
+        let chat = active.chat.clone();
+        let now = self.clock.now();
+        let told = Self::change(db, || {
+            Ok(match event {
+                RunEvent::Session { id } => {
+                    db.execute("UPDATE chat SET session = ?2 WHERE id = ?1", [&chat, &id])?;
+                    false
+                }
+                RunEvent::Model { model } => {
+                    db.execute("UPDATE run SET model = ?2 WHERE id = ?1", [run, &model])?;
+                    true
+                }
+                RunEvent::Text { text } => {
+                    active.held.push_str(&text);
+                    active.stored.is_none_or(|at| at.elapsed() >= GROUP)
+                        && store_words(db, run, active, now)?
+                }
+                RunEvent::Answer { text } => {
+                    store_answer(db, run, active, &text, now)?;
+                    true
+                }
+                RunEvent::Step { step } => {
+                    store_words(db, run, active, now)?;
+                    store_step(db, run, &chat, step, now)?;
+                    true
+                }
+                RunEvent::Usage { usage } => {
+                    store_usage(db, run, usage)?;
+                    true
+                }
+                RunEvent::Limit { resets_at } => {
+                    active.limit = Some(Limit(resets_at));
+                    false
+                }
+                RunEvent::Ended { .. } => false,
+            })
+        })?;
+        if told {
+            self.bell.ring(&chat, false);
+        }
+        Ok(())
+    }
+
+    fn finish(
+        &self,
+        state: &mut State,
+        run: &str,
+        ending: Ending,
+        reason: Option<String>,
+    ) -> Result<()> {
+        let Some(mut active) = state.active.remove(run) else {
+            return Ok(());
+        };
+        if active.deleted {
+            return Ok(());
+        }
+        if let Some(handle) = active.handle.as_ref().filter(|handle| handle.left()) {
+            state.left.push((active.chat.clone(), Arc::clone(handle)));
+        }
+        let db = &state.db;
+        let now = self.clock.now();
+        let chat = active.chat.clone();
+        let outcome = match ending {
+            Ending::Done => Outcome::Done,
+            _ if active.stop_asked => Outcome::Stopped,
+            _ if active.limit.is_some() => Outcome::Limited,
+            Ending::Failed => Outcome::Failed,
+            Ending::Stopped => Outcome::Stopped,
+        };
+        let resets_at = active
+            .limit
+            .and_then(|limit| limit.0)
+            .filter(|_| outcome == Outcome::Limited);
+        let rest = match outcome {
+            Outcome::Failed => ChatState::Failed,
+            Outcome::Stopped => ChatState::Stopped,
+            Outcome::Limited => ChatState::Limited,
+            _ => ChatState::Idle,
+        };
+        Self::change(db, || {
+            let reason = reason.or_else(|| {
+                (outcome == Outcome::Limited).then(|| {
+                    let profile: String = db
+                        .query_row("SELECT profile FROM run WHERE id = ?1", [run], |r| r.get(0))
+                        .unwrap_or_default();
+                    let name = self.profiles.profile(&profile).map_or(profile, |p| p.name);
+                    format!("{name} reached its limit.")
+                })
+            });
+            store_words(db, run, &mut active, now)?;
+            db.execute(
+                "UPDATE message SET state = 'done', rev = ?2 WHERE run = ?1 AND state = 'writing'",
+                params![run, next(db, "rev")?],
+            )?;
+            if outcome == Outcome::Done {
+                close_steps(db, run, now, "done", None)?;
+            } else {
+                close_steps(db, run, now, "failed", Some("The run ended first."))?;
+            }
+            db.execute(
+                "UPDATE run SET outcome = ?2, reason = ?3, ended = ?4 WHERE id = ?1",
+                params![run, word(outcome), reason, now],
+            )?;
+            // A message queued behind this run waits for another AI or a reset.
+            db.execute(
+                "UPDATE chat SET rest = ?2, reason = ?3, resets_at = ?4, at = ?5,
+                     unread = CASE WHEN ?6 THEN unread ELSE 1 END,
+                     queued = CASE WHEN ?7 THEN NULL ELSE queued END
+                 WHERE id = ?1",
+                params![
+                    chat,
+                    word(rest),
+                    reason,
+                    resets_at,
+                    now,
+                    outcome == Outcome::Stopped,
+                    outcome == Outcome::Limited,
+                ],
+            )?;
+            Ok(())
+        })?;
+        self.bell.ring(&chat, true);
+        Ok(())
+    }
+
+    /// Asks a run to end. The handle is stopped by the caller, without the lock.
+    pub(crate) fn ask_stop(state: &mut State, chat: &str, delete: bool) -> Vec<Arc<dyn RunHandle>> {
+        let mut handles: Vec<_> = state
+            .active
+            .values_mut()
+            .filter(|a| a.chat == chat)
+            .filter_map(|a| {
+                a.stop_asked = true;
+                a.deleted |= delete;
+                a.handle.clone()
+            })
+            .collect();
+        state.left.retain(|(of, handle)| {
+            let this = of == chat;
+            if this {
+                handles.push(Arc::clone(handle));
+            }
+            !this
+        });
+        handles
+    }
+
+    /// Stores words held for longer than the grouping time.
+    pub(crate) fn flush_old(&self) -> Result<()> {
+        self.flush(&mut self.state(), false)
+    }
+
+    fn flush(&self, state: &mut State, all: bool) -> Result<()> {
+        let State {
+            db, active, closed, ..
+        } = state;
+        if *closed {
+            return Ok(());
+        }
+        let now = self.clock.now();
+        for (run, active) in active.iter_mut() {
+            if !active.held.is_empty()
+                && (all || active.stored.is_none_or(|at| at.elapsed() >= GROUP))
+                && Self::change(db, || Ok(store_words(db, run, active, now)?))?
+            {
+                self.bell.ring(&active.chat, false);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn tick(self: &Arc<Self>) -> Result<()> {
+        {
+            let mut state = self.state();
+            if state.closed {
+                return Ok(());
+            }
+            self.flush(&mut state, true)?;
+            let db = &state.db;
+            let now = self.clock.now();
+            let due: Vec<String> = db
+                .prepare(
+                    "SELECT id FROM chat WHERE rest = 'waiting' AND resets_at <= ?1
+                     ORDER BY resets_at",
+                )?
+                .query_map([now], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for chat in due {
+                Self::change(db, || Ok(requeue(db, &chat, now)?))?;
+                self.bell.ring(&chat, true);
+            }
+            if state.trimmed_at.is_none_or(|at| now - at >= HOUR) {
+                self.trim(&mut state, now)?;
+            }
+        }
+        self.dispatch()
+    }
+
+    /// Drops output, thinking and diffs of steps older than the retention.
+    fn trim(&self, state: &mut State, now: i64) -> Result<()> {
+        state.trimmed_at = Some(now);
+        let days = match state.config.retention {
+            Retention::Forever => return Ok(()),
+            Retention::Days365 => 365,
+            Retention::Days90 => 90,
+        };
+        let db = &state.db;
+        let cutoff = now - days * DAY;
+        let chats = Self::change(db, || {
+            let old: Vec<(i64, String, String)> = db
+                .prepare(
+                    "SELECT seq, chat, report FROM step
+                     WHERE began < ?1
+                       AND run NOT IN (SELECT id FROM run WHERE outcome = 'working')
+                       AND (json_extract(report, '$.output') IS NOT NULL
+                            OR json_extract(report, '$.thinking') IS NOT NULL
+                            OR EXISTS (SELECT 1 FROM json_each(report, '$.files')
+                                       WHERE json_extract(value, '$.diff') IS NOT NULL))",
+                )?
+                .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut chats = Vec::new();
+            for (seq, chat, json) in old {
+                let Ok(mut report) = serde_json::from_str::<StepReport>(&json) else {
+                    continue;
+                };
+                report.output = None;
+                report.thinking = None;
+                for file in report.files.iter_mut().flatten() {
+                    file.diff = None;
+                }
+                let json = serde_json::to_string(&report)
+                    .map_err(|e| crate::Error::Storage(e.to_string()))?;
+                db.execute(
+                    "UPDATE step SET report = ?2, trimmed = 1, rev = ?3 WHERE seq = ?1",
+                    params![seq, json, next(db, "rev")?],
+                )?;
+                chats.push(chat);
+            }
+            Ok(chats)
+        })?;
+        for chat in chats {
+            self.bell.ring(&chat, false);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_retention(&self, retention: Retention) -> Result<()> {
+        let mut state = self.state();
+        state.config.retention = retention;
+        self.trim(&mut state, self.clock.now())
+    }
+
+    pub(crate) fn set_max_runs(self: &Arc<Self>, max: usize) -> Result<()> {
+        self.state().config.max_runs = max.max(1);
+        self.dispatch()
+    }
+}
+
+enum Next {
+    None,
+    /// Ended without being started.
+    Settled,
+    Start(Box<Job>),
+}
+
+fn store_usage(db: &Connection, run: &str, usage: Usage) -> Result<()> {
+    let json = serde_json::to_string(&usage).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    db.execute("UPDATE run SET usage = ?2 WHERE id = ?1", [run, &json])?;
+    Ok(())
+}

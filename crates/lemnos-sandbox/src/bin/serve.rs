@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lemnos_core::{AiRunner, Platform};
-use lemnos_sandbox::SampleAi;
 use lemnos_sandbox::serve::Server;
+use lemnos_sandbox::{Chats, SampleAi};
 
 const PORT: u16 = 47932;
 /// Where the app's version is; the crates' own stays at 0.0.0.
@@ -84,6 +84,13 @@ fn run() -> Result<(), String> {
         &app_version()?,
         "this Mac",
         ai,
+        if options.real_ai {
+            Chats::Real(lemnos_ai::chat_runner(Arc::new(
+                lemnos_harness::Harnesses::new(),
+            )))
+        } else {
+            Chats::Invented
+        },
     )
     .map_err(|e| e.message)?;
     let server = Server::bind(options.port, engine, options.dist)

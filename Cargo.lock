@@ -2018,6 +2018,7 @@ name = "lemnos-ai"
 version = "0.0.0"
 dependencies = [
  "lemnos-core",
+ "lemnos-harness",
  "nix",
  "rcgen",
  "rustls",
@@ -2033,8 +2034,9 @@ dependencies = [
  "chrono",
  "jni",
  "lemnos-ai",
- "lemnos-chat",
+ "lemnos-chat-module",
  "lemnos-core",
+ "lemnos-harness",
  "lemnos-link",
  "lemnos-sandbox",
  "objc2",
@@ -2055,6 +2057,20 @@ dependencies = [
 name = "lemnos-chat"
 version = "0.0.0"
 dependencies = [
+ "lemnos-harness",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "specta",
+ "tempfile",
+]
+
+[[package]]
+name = "lemnos-chat-module"
+version = "0.0.0"
+dependencies = [
+ "lemnos-ai",
+ "lemnos-chat",
  "lemnos-core",
  "serde",
  "serde_json",
@@ -2078,6 +2094,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lemnos-harness"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "nix",
+ "serde",
+ "serde_json",
+ "specta",
+ "tempfile",
+]
+
+[[package]]
 name = "lemnos-link"
 version = "0.0.0"
 dependencies = [
@@ -2086,6 +2114,9 @@ dependencies = [
  "hyper",
  "hyper-util",
  "if-addrs",
+ "lemnos-ai",
+ "lemnos-chat",
+ "lemnos-chat-module",
  "lemnos-core",
  "qrcode",
  "rcgen",
@@ -2106,7 +2137,9 @@ version = "0.0.0"
 dependencies = [
  "lemnos-ai",
  "lemnos-chat",
+ "lemnos-chat-module",
  "lemnos-core",
+ "lemnos-harness",
  "lemnos-link",
  "serde",
  "serde_json",

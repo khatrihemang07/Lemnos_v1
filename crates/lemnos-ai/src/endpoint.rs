@@ -281,7 +281,10 @@ fn body(model: &str, request: &AiRequest, with_format: bool) -> Value {
         messages.push(json!({"role": "system", "content": system}));
     }
     messages.push(json!({"role": "user", "content": request.prompt}));
-    let mut body = json!({"model": model, "messages": messages, "stream": false});
+    let mut body = json!({"messages": messages, "stream": false});
+    if !model.is_empty() {
+        body["model"] = model.into();
+    }
     if let Some(schema) = request.schema.as_ref().filter(|_| with_format) {
         body["response_format"] = json!({
             "type": "json_schema",
@@ -320,6 +323,14 @@ fn asked(
     report: &mut AiReport,
 ) -> Result<AiAnswer, Unanswered> {
     let deadline = Instant::now() + request.time_limit;
+    // With no model named, the first the address lists; without a list, none.
+    let listed;
+    let model = if model.is_empty() {
+        listed = models(config, address, key).unwrap_or_default();
+        listed.first().map_or("", String::as_str)
+    } else {
+        model
+    };
     let post = |with_format| {
         Outgoing {
             url: format!("{address}/chat/completions"),

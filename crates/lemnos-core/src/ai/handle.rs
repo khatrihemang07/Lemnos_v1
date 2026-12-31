@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::connections::models;
 use super::hub::{Hub, Job, Runs};
 use super::runner::{AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiStop};
 use super::store::{Book, Saved};
-use super::types::AiTarget;
+use super::types::{AiProfile, AiTarget};
 use crate::AppError;
 use crate::engine::{Device, lock, moment};
 
@@ -35,6 +36,64 @@ impl Ai {
     /// `Validation` when the module has stopped.
     pub fn ready(&self) -> Result<(), AppError> {
         self.resolve(&self.hub.runs(), false).map(drop)
+    }
+
+    /// The connection this module uses unless told otherwise; none while AI is off for it.
+    #[must_use]
+    pub fn default_profile(&self) -> Option<String> {
+        let store = lock(&self.hub.store);
+        let book = Book::read(&store);
+        book.resolve(self.module, self.name)
+            .ok()
+            .map(|c| c.id.clone())
+    }
+
+    /// The connections a module may use, in the order added, without their keys.
+    #[must_use]
+    pub fn profiles(&self) -> Vec<AiProfile> {
+        if self.default_profile().is_none() {
+            return Vec::new();
+        }
+        let mut runs = self.hub.runs();
+        let store = lock(&self.hub.store);
+        Book::read(&store)
+            .connections
+            .iter()
+            .map(|c| AiProfile {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                target: c.target.clone(),
+                key: None,
+                models: models(&c.target, runs.peek_about(&c.id)),
+            })
+            .collect()
+    }
+
+    /// One connection with its key, for a run the module starts itself. None while AI is off
+    /// for the module, or while the connection's address and key are changing.
+    #[must_use]
+    pub fn profile(&self, id: &str) -> Option<AiProfile> {
+        self.default_profile()?;
+        // Held so that the address and the key are read as one.
+        let runs = self.hub.runs();
+        runs.settled(id).ok()?;
+        let (name, target) = {
+            let store = lock(&self.hub.store);
+            let book = Book::read(&store);
+            let found = book.get(id)?;
+            (found.name.clone(), found.target.clone())
+        };
+        let key = match &target {
+            AiTarget::Endpoint { .. } => self.hub.runner.key(id).ok()?,
+            AiTarget::Tool { .. } => None,
+        };
+        Some(AiProfile {
+            id: id.into(),
+            name,
+            models: models(&target, Vec::new()),
+            target,
+            key,
+        })
     }
 
     /// Asks, and returns at once. It is safe to call while the module's own lock is held, such as

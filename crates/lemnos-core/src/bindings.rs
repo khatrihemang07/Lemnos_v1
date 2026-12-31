@@ -85,6 +85,7 @@ fn api_types() -> Result<String, String> {
         .register::<crate::ModuleInfo>()
         .register::<crate::SettingValue>()
         .register::<crate::CoreSettings>()
+        .register::<crate::StorageInfo>()
         .register::<crate::EngineInfo>()
         .register::<crate::HomeView>()
         .register::<crate::Outcome>()

@@ -226,6 +226,7 @@ fn a_model_is_passed_on() {
             tool,
             model: Some("invented-large".into()),
             token_file: None,
+            config_folder: None,
         };
         bench
             .runner()
@@ -318,6 +319,7 @@ fn used(tool: AiTool, name: &str, stream: &str, model: Option<&str>) -> (AiUsage
         tool,
         model: model.map(str::to_owned),
         token_file: None,
+        config_folder: None,
     };
     let mut report = AiReport::default();
     let answer = bench
@@ -659,6 +661,7 @@ fn account(token_file: &str) -> AiTarget {
         tool: AiTool::Claude,
         model: None,
         token_file: Some(token_file.into()),
+        config_folder: None,
     }
 }
 

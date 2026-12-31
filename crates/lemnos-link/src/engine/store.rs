@@ -166,6 +166,19 @@ impl Store {
         })
     }
 
+    /// Gives a device another name.
+    pub(crate) fn rename(&mut self, id: &str, name: &str) -> Result<(), AppError> {
+        let Some(device) = self.contents.devices.iter_mut().find(|d| d.id == id) else {
+            return Err(AppError::not_found("That device is no longer paired."));
+        };
+        let before = std::mem::replace(&mut device.name, name.into());
+        self.save().inspect_err(|_| {
+            if let Some(device) = self.contents.devices.iter_mut().find(|d| d.id == id) {
+                device.name = before;
+            }
+        })
+    }
+
     /// Removes a device. It is gone at once, even if that cannot be saved.
     pub(crate) fn remove(&mut self, id: &str) -> Result<(), AppError> {
         let Some(at) = self.contents.devices.iter().position(|d| d.id == id) else {

@@ -3,6 +3,7 @@
 //! [`Runner`] is the whole interface, used through [`lemnos_core::AiRunner`].
 
 mod address;
+mod chat;
 mod endpoint;
 mod error;
 mod keys;
@@ -18,9 +19,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use lemnos_core::{
-    AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError,
+    AiAbout, AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError,
 };
 
+pub use crate::chat::chat_runner;
 use crate::keys::Keys;
 
 /// How the runner reaches the world. Only tests change the defaults.
@@ -144,6 +146,7 @@ impl Runner {
         tool: AiTool,
         model: Option<&str>,
         token_file: Option<&str>,
+        config_folder: Option<&str>,
     ) -> Result<AiTarget, AppError> {
         if !self.tools {
             return Err(error::no_tools());
@@ -157,7 +160,26 @@ impl Runner {
             }
             tools::read_token(file, &self.config.home).map_err(AppError::validation)?;
         }
+        let config_folder = config_folder.map(str::trim).filter(|f| !f.is_empty());
+        if let Some(folder) = config_folder {
+            if tool == AiTool::CommandCode {
+                return Err(AppError::validation(
+                    "Command Code has no separate settings folder. Remove it.",
+                ));
+            }
+            if token_file.is_some() {
+                return Err(AppError::validation(
+                    "Use a token file or a settings folder, not both.",
+                ));
+            }
+            if !tools::expand(folder, &self.config.home).is_some_and(|f| f.is_dir()) {
+                return Err(AppError::validation(format!(
+                    "There is no folder at {folder}. Give its full path, or one starting ~/."
+                )));
+            }
+        }
         Ok(AiTarget::Tool {
+            config_folder: config_folder.map(str::to_owned),
             tool,
             model: tidy_model(model.unwrap_or_default())?,
             token_file: token_file.map(str::to_owned),
@@ -192,14 +214,19 @@ impl AiRunner for Runner {
         match target {
             AiTarget::Endpoint { address, model } => Ok(AiTarget::Endpoint {
                 address: address::check(address)?,
-                model: tidy_model(model)?
-                    .ok_or_else(|| AppError::validation("Enter the model to ask."))?,
+                model: tidy_model(model)?.unwrap_or_default(),
             }),
             AiTarget::Tool {
                 tool,
                 model,
                 token_file,
-            } => self.check_tool(*tool, model.as_deref(), token_file.as_deref()),
+                config_folder,
+            } => self.check_tool(
+                *tool,
+                model.as_deref(),
+                token_file.as_deref(),
+                config_folder.as_deref(),
+            ),
         }
     }
 
@@ -207,6 +234,32 @@ impl AiRunner for Runner {
         let address = address::check(address)?;
         let key = keys::usable(key.unwrap_or_default())?;
         endpoint::models(&self.config, &address, key)
+    }
+
+    fn about(&self, connection: &str, target: &AiTarget) -> AiAbout {
+        match target {
+            AiTarget::Endpoint { address, .. } => {
+                let key = self.keys.get(connection).ok().flatten();
+                let models = self.models(address, key.as_deref()).unwrap_or_default();
+                AiAbout {
+                    account: None,
+                    models,
+                }
+            }
+            AiTarget::Tool {
+                tool,
+                token_file,
+                config_folder,
+                ..
+            } if self.tools => tools::about(
+                &self.config,
+                self.path(),
+                *tool,
+                token_file.is_some(),
+                config_folder.as_deref(),
+            ),
+            AiTarget::Tool { .. } => AiAbout::default(),
+        }
     }
 
     fn has_key(&self, connection: &str) -> bool {
@@ -255,6 +308,7 @@ impl AiRunner for Runner {
                 tool,
                 model,
                 token_file,
+                config_folder,
             } => {
                 if !self.tools {
                     return Err(error::no_tools());
@@ -263,6 +317,7 @@ impl AiRunner for Runner {
                     tool: *tool,
                     model: tidy_model(model.as_deref().unwrap_or_default())?,
                     token_file: token_file.as_deref(),
+                    config_folder: config_folder.as_deref(),
                     request,
                     stop,
                 };

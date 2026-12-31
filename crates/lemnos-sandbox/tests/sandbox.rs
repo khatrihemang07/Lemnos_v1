@@ -4,18 +4,26 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lemnos_core::{
     AiAccess, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, Caller, Engine, ErrorCode,
     Platform, api,
 };
-use lemnos_sandbox::SampleAi;
+use lemnos_sandbox::{Chats, SampleAi};
 use serde_json::{Value, json};
 
 fn open(dir: &Path) -> Engine {
     let ai = Arc::new(SampleAi::new(Duration::ZERO));
-    lemnos_sandbox::engine(dir, Platform::Macos, "0.1.0", "Test Mac", ai).unwrap()
+    lemnos_sandbox::engine(
+        dir,
+        Platform::Macos,
+        "0.1.0",
+        "Test Mac",
+        ai,
+        Chats::Invented,
+    )
+    .unwrap()
 }
 
 fn call(engine: &Engine, method: &str, params: Value) -> Value {
@@ -34,7 +42,7 @@ fn chats(engine: &Engine) -> Value {
     call(
         engine,
         "module_query",
-        json!({"module": "chat", "name": "chats", "input": null}),
+        json!({"module": "chat", "name": "list", "input": {}}),
     )
 }
 
@@ -63,16 +71,71 @@ fn first_launch_turns_on_every_module_and_only_then() {
     );
 }
 
+fn titled<'a>(list: &'a Value, start: &str) -> &'a Value {
+    let rows = list.as_array().unwrap();
+    rows.iter()
+        .find(|row| row["title"].as_str().unwrap().starts_with(start))
+        .unwrap_or_else(|| panic!("no chat {start}: {list}"))
+}
+
+fn until(engine: &Engine, ready: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let list = chats(engine);
+        if ready(&list) {
+            return list;
+        }
+        assert!(Instant::now() < end, "never: {list}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
-fn chat_lists_no_chats_and_adds_nothing_to_home() {
+fn the_invented_chats_show_every_state_and_answer_what_is_sent() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    assert_eq!(chats(&engine), json!([]));
+    let list = until(&engine, |list| {
+        !titled(list, "Watch the sample")["step"].is_null()
+    });
+    for (start, state) in [
+        ("Tidy", "idle"),
+        ("Fix the weather", "failed"),
+        ("Rename the sample", "limited"),
+        ("Draft", "limited"),
+        ("Sort", "waiting"),
+        ("Index", "stopped"),
+        ("Convert", "interrupted"),
+        ("Watch the sample", "working"),
+        ("Write the invented", "queued"),
+    ] {
+        assert_eq!(titled(&list, start)["state"], state, "{start}");
+    }
+    assert!(titled(&list, "Rename the sample")["resetsAt"].is_null());
+    assert!(titled(&list, "Draft")["resetsAt"].is_number());
+    let send = |input: Value| {
+        call(
+            &engine,
+            "module_act",
+            json!({"module": "chat", "name": "send", "input": input}),
+        )
+    };
+    // A working place is freed, so what is sent is answered.
+    for start in ["Watch the sample", "Refactor"] {
+        let chat = titled(&list, start)["id"].clone();
+        call(
+            &engine,
+            "module_act",
+            json!({"module": "chat", "name": "stop", "input": {"chat": chat}}),
+        );
+    }
+    let chat = send(json!({"text": "Say hello"}))["message"].clone();
+    until(&engine, |list| {
+        let row = titled(list, "Say hello");
+        row["id"] == chat && row["state"] == "idle" && row["latest"] != ""
+    });
     let home = call(&engine, "home", Value::Null);
     assert_eq!(home["now"], json!({"date": "2026-12-26", "time": "10:20"}));
-    for part in ["waiting", "figures", "fresh", "comingUp", "activity"] {
-        assert_eq!(home[part], json!([]), "{part}");
-    }
+    engine.shutdown();
 }
 
 #[test]
@@ -126,6 +189,7 @@ fn the_sample_ai_says_what_it_used_and_only_claude_what_it_cost() {
         tool,
         model: None,
         token_file: None,
+        config_folder: None,
     };
     for (target, costs) in [(tool(AiTool::Claude), true), (tool(AiTool::Codex), false)] {
         let report = ask(target);

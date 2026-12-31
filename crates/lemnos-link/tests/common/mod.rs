@@ -315,6 +315,11 @@ impl Mac {
         let dir = tempfile::tempdir().unwrap();
         let book = Arc::new(Book::default());
         let engine = engine(dir.path(), setup.sandbox, &book, "v1");
+        Self::around(setup, dir, book, engine)
+    }
+
+    /// A Mac over an engine made already, on data in `dir`.
+    pub fn around(setup: MacSetup, dir: TempDir, book: Arc<Book>, engine: Arc<Engine>) -> Self {
         let given = Arc::new(Given(Mutex::new(vec!["127.0.0.1".into()])));
         let tailscale = Arc::new(FakeTailscale::default());
         tailscale.serve.lock().unwrap().clone_from(&setup.serving);

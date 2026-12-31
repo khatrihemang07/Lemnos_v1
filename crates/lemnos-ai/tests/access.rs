@@ -76,6 +76,7 @@ fn overstepped(tool: AiTool) -> Vec<String> {
         tool,
         model: None,
         token_file: None,
+        config_folder: None,
     };
     for (number, prompt) in asks.into_iter().enumerate() {
         let mut request = AiRequest::new(
@@ -132,6 +133,7 @@ fn a_real_session_that_is_stopped_after_a_tool_call_reports_an_estimate() {
         tool: AiTool::Claude,
         model: Some("claude-haiku-5-5".into()),
         token_file: None,
+        config_folder: None,
     };
     let mut request = AiRequest::new(
         AiAccess::Full,

@@ -273,7 +273,8 @@ impl Engine {
         self.require_engine()?;
         let slot = self.slot(module)?;
         self.wait_started();
-        if slot.manifest.quiet_acts.contains(&name) {
+        let quiet = slot.manifest.quiet_acts.contains(&name);
+        if quiet && caller.request.is_none() {
             let result =
                 asking_from(caller, || slot.call(|m| m.act(name, input))).map(|c| outcome(slot, c));
             self.changed_unless_refused(&result, Touched::Module(slot.manifest.id));
@@ -281,6 +282,8 @@ impl Engine {
         }
         // Named after the action until the module says what it did.
         let mut entry_draft = draft(Some(module), "action", &spoken(name), slot.manifest.name);
+        // A quiet act asked under a number is kept unseen, so that it too is made only once.
+        entry_draft.hidden = quiet;
         let entry = match self.log.begin(&entry_draft, caller, &self.now())? {
             Begin::Run(entry) => entry,
             Begin::Made(answer) => return kept(answer),
@@ -288,6 +291,11 @@ impl Engine {
         let result = slot.call_then(
             |m| asking_from(caller, || m.act(name, input)),
             |result| match result {
+                Ok(change) if quiet => {
+                    let outcome = outcome(slot, change);
+                    entry.done(&entry_draft, None, answer(&outcome));
+                    Ok(outcome)
+                }
                 Ok(change) => {
                     entry_draft.title.clone_from(&change.title);
                     entry_draft.detail.clone_from(&change.detail);
@@ -411,6 +419,7 @@ fn draft(module: Option<&str>, kind: &str, title: &str, detail: &str) -> Draft {
         title: title.into(),
         detail: detail.into(),
         item: None,
+        hidden: false,
     }
 }
 
@@ -430,6 +439,18 @@ fn label(key: &str) -> &str {
         "figuresHidden" => "Shown figures",
         "menuBarIcon" => "Menu bar icon",
         "openAtLogin" => "Open at login",
+        "openFirst" => "What opens first",
+        "askBeforeStop" => "Ask before stopping",
+        "soundWhenDone" => "Sound when done",
+        "reduceMotion" => "Reduce motion",
+        "navigation" => "Navigation",
+        "notifyDone" => "Done notifications",
+        "notifyNeeds" => "Needs-you notifications",
+        "notifyFailed" => "Failure notifications",
+        "quietHours" => "Quiet hours",
+        "quietFrom" => "Quiet hours start",
+        "quietTo" => "Quiet hours end",
+        "keepActivity" => "Keep activity",
         other => other,
     }
 }

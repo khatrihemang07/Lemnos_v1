@@ -1,0 +1,356 @@
+//! What the user can do.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use rusqlite::params;
+
+use crate::runs::{Core, State, enqueue, hold_queued, next, requeue, word};
+use crate::{ChatState, Error, Profile, Result, Send, queries};
+
+const TITLE: usize = 34;
+const BUSY: &str = "Still working. Stop it first, or wait.";
+
+/// The first message, shortened.
+fn title(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= TITLE {
+        return line;
+    }
+    let cut: String = line.chars().take(TITLE - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+fn refused(text: &str) -> Error {
+    Error::Refused(text.to_owned())
+}
+
+impl Core {
+    fn known_profile(&self, id: &str) -> Result<Profile> {
+        self.profiles
+            .profile(id)
+            .ok_or_else(|| refused("That AI profile is not set up."))
+    }
+
+    /// Writes a chat's new profile or model; another profile starts a new session.
+    fn hand_to(
+        state: &State,
+        chat: &str,
+        profile: Option<&Profile>,
+        model: Option<&str>,
+    ) -> Result<bool> {
+        let row = queries::chat_record(&state.db, chat)?;
+        let other = profile.filter(|p| p.id != row.profile);
+        if let Some(profile) = other {
+            if state.working(chat) {
+                return Err(refused(BUSY));
+            }
+            state.db.execute(
+                "UPDATE chat SET profile = ?2, harness = ?3, session = NULL, model = ?4
+                 WHERE id = ?1",
+                params![chat, profile.id, word(profile.access.harness), model],
+            )?;
+        } else if let Some(model) = model {
+            state
+                .db
+                .execute("UPDATE chat SET model = ?2 WHERE id = ?1", [chat, model])?;
+        }
+        Ok(other.is_some())
+    }
+
+    pub(crate) fn send(self: &Arc<Self>, send: Send) -> Result<String> {
+        let text = send.text.trim();
+        if text.is_empty() {
+            return Err(refused("There is nothing to send."));
+        }
+        let profile = send
+            .profile
+            .as_deref()
+            .map(|id| self.known_profile(id))
+            .transpose()?;
+        let chat = {
+            let state = self.state();
+            let db = &state.db;
+            let now = self.clock.now();
+            Self::change(db, || {
+                let chat = if let Some(chat) = &send.chat {
+                    if send.folder.is_some() {
+                        return Err(refused("A chat keeps the folder it began in."));
+                    }
+                    Self::hand_to(&state, chat, profile.as_ref(), send.model.as_deref())?;
+                    chat.clone()
+                } else {
+                    let profile = match &profile {
+                        Some(profile) => profile.clone(),
+                        None => self
+                            .profiles
+                            .default_profile()
+                            .and_then(|id| self.profiles.profile(&id))
+                            .ok_or_else(|| refused("No AI profile is set up."))?,
+                    };
+                    let folder = match &send.folder {
+                        Some(folder) if Path::new(folder).is_dir() => folder.clone(),
+                        Some(_) => return Err(refused("That folder is not there.")),
+                        None => {
+                            let folder = &state.config.default_folder;
+                            std::fs::create_dir_all(folder)
+                                .map_err(|e| Error::Refused(format!("No work folder: {e}.")))?;
+                            folder.to_string_lossy().into_owned()
+                        }
+                    };
+                    let chat = format!("c{}", next(db, "id")?);
+                    db.execute(
+                        "INSERT INTO chat (id, title, profile, harness, model, folder, rest, at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'idle', ?7)",
+                        params![
+                            chat,
+                            title(text),
+                            profile.id,
+                            word(profile.access.harness),
+                            send.model,
+                            folder,
+                            now
+                        ],
+                    )?;
+                    chat
+                };
+                enqueue(db, &chat, text, now)?;
+                Ok(chat)
+            })?
+        };
+        self.bell.ring(&chat, true);
+        self.dispatch()?;
+        Ok(chat)
+    }
+
+    pub(crate) fn stop(self: &Arc<Self>, chat: &str) -> Result<()> {
+        let handles = {
+            let mut state = self.state();
+            let row = queries::chat_record(&state.db, chat)?;
+            let working = state.working(chat);
+            let held = row.queued || matches!(row.rest, ChatState::Limited | ChatState::Waiting);
+            let db = &state.db;
+            Self::change(db, || {
+                hold_queued(db, chat)?;
+                if !working && held {
+                    db.execute(
+                        "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
+                         WHERE id = ?1",
+                        [chat],
+                    )?;
+                }
+                Ok(())
+            })?;
+            Self::ask_stop(&mut state, chat, false)
+        };
+        self.bell.ring(chat, true);
+        for handle in handles {
+            handle.stop();
+        }
+        self.dispatch()
+    }
+
+    pub(crate) fn stop_all(self: &Arc<Self>) -> Result<()> {
+        // One lock for all of it, so that no place freed here is filled from the queue.
+        let (chats, handles) = {
+            let mut state = self.state();
+            let mut chats: Vec<String> = state
+                .db
+                .prepare("SELECT id FROM chat WHERE queued IS NOT NULL OR rest = 'waiting'")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for active in state.active.values().filter(|a| !a.deleted) {
+                if !chats.contains(&active.chat) {
+                    chats.push(active.chat.clone());
+                }
+            }
+            let db = &state.db;
+            Self::change(db, || {
+                for chat in &chats {
+                    hold_queued(db, chat)?;
+                    if !state.working(chat) {
+                        db.execute(
+                            "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
+                             WHERE id = ?1",
+                            [chat],
+                        )?;
+                    }
+                }
+                Ok(())
+            })?;
+            let mut handles: Vec<_> = chats
+                .iter()
+                .flat_map(|chat| Self::ask_stop(&mut state, chat, false))
+                .collect();
+            handles.extend(state.take_left());
+            (chats, handles)
+        };
+        for chat in &chats {
+            self.bell.ring(chat, true);
+        }
+        for handle in handles {
+            handle.stop();
+        }
+        Ok(())
+    }
+
+    /// Whether a chat is at rest after a run that left work undone.
+    fn unfinished(state: &State, chat: &str) -> Result<Option<ChatState>> {
+        let row = queries::chat_record(&state.db, chat)?;
+        let at_rest = !row.queued && !state.working(chat);
+        Ok((at_rest && row.rest != ChatState::Idle).then_some(row.rest))
+    }
+
+    pub(crate) fn carry_on(self: &Arc<Self>, chat: &str) -> Result<()> {
+        {
+            let state = self.state();
+            if Self::unfinished(&state, chat)?.is_none() {
+                return Err(refused("There is nothing to carry on."));
+            }
+            let db = &state.db;
+            Self::change(db, || Ok(requeue(db, chat, self.clock.now())?))?;
+        }
+        self.bell.ring(chat, true);
+        self.dispatch()
+    }
+
+    pub(crate) fn give_to(
+        self: &Arc<Self>,
+        chat: &str,
+        profile: &str,
+        model: Option<&str>,
+    ) -> Result<()> {
+        let profile = self.known_profile(profile)?;
+        {
+            let state = self.state();
+            if state.working(chat) {
+                return Err(refused(BUSY));
+            }
+            let rest = Self::unfinished(&state, chat)?;
+            let db = &state.db;
+            Self::change(db, || {
+                let other = Self::hand_to(&state, chat, Some(&profile), model)?;
+                let stuck = matches!(
+                    rest,
+                    Some(ChatState::Limited | ChatState::Waiting | ChatState::Failed)
+                );
+                if other && stuck {
+                    requeue(db, chat, self.clock.now())?;
+                }
+                Ok(())
+            })?;
+        }
+        self.bell.ring(chat, true);
+        self.dispatch()
+    }
+
+    /// One change to one chat's row, told at once.
+    fn set(&self, chat: &str, sql: &str, value: impl rusqlite::ToSql) -> Result<()> {
+        let found = self.state().db.execute(sql, params![chat, value])?;
+        if found == 0 {
+            return Err(Error::NotFound);
+        }
+        self.bell.ring(chat, true);
+        Ok(())
+    }
+
+    pub(crate) fn wait(self: &Arc<Self>, chat: &str) -> Result<()> {
+        {
+            let state = self.state();
+            let row = queries::chat_record(&state.db, chat)?;
+            if Self::unfinished(&state, chat)? != Some(ChatState::Limited) {
+                return Err(refused("This chat is not at a limit."));
+            }
+            if row.resets_at.is_none() {
+                return Err(refused("It is not known when the limit resets."));
+            }
+            state
+                .db
+                .execute("UPDATE chat SET rest = 'waiting' WHERE id = ?1", [chat])?;
+        }
+        self.bell.ring(chat, true);
+        // The time may have passed already.
+        self.tick()
+    }
+
+    pub(crate) fn cancel_wait(&self, chat: &str) -> Result<()> {
+        self.set(
+            chat,
+            "UPDATE chat SET rest = CASE WHEN rest = ?2 THEN 'limited' ELSE rest END
+             WHERE id = ?1",
+            "waiting",
+        )
+    }
+
+    pub(crate) fn rename(&self, chat: &str, title: &str) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(refused("A chat needs a title."));
+        }
+        self.set(chat, "UPDATE chat SET title = ?2 WHERE id = ?1", title)
+    }
+
+    pub(crate) fn pin(&self, chat: &str, on: bool) -> Result<()> {
+        self.set(chat, "UPDATE chat SET pinned = ?2 WHERE id = ?1", on)
+    }
+
+    pub(crate) fn archive(&self, chat: &str, on: bool) -> Result<()> {
+        self.set(chat, "UPDATE chat SET archived = ?2 WHERE id = ?1", on)
+    }
+
+    pub(crate) fn read(&self, chat: &str, on: bool) -> Result<()> {
+        self.set(chat, "UPDATE chat SET unread = ?2 WHERE id = ?1", !on)
+    }
+
+    pub(crate) fn delete(self: &Arc<Self>, chat: &str) -> Result<()> {
+        let handles = {
+            let mut state = self.state();
+            queries::chat_record(&state.db, chat)?;
+            let db = &state.db;
+            Self::change(db, || {
+                for table in ["step", "run", "message"] {
+                    db.execute(&format!("DELETE FROM {table} WHERE chat = ?1"), [chat])?;
+                }
+                db.execute("DELETE FROM chat WHERE id = ?1", [chat])?;
+                Ok(())
+            })?;
+            Self::ask_stop(&mut state, chat, true)
+        };
+        self.bell.ring(chat, true);
+        for handle in handles {
+            handle.stop();
+        }
+        self.dispatch()
+    }
+
+    pub(crate) fn delete_all(&self) -> Result<()> {
+        let (chats, handles) = {
+            let mut state = self.state();
+            let db = &state.db;
+            let chats: Vec<String> = db
+                .prepare("SELECT id FROM chat")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Self::change(db, || {
+                // The counters stay: a `rev` or an id is never given twice.
+                db.execute_batch(
+                    "DELETE FROM step; DELETE FROM run; DELETE FROM message; DELETE FROM chat",
+                )?;
+                Ok(())
+            })?;
+            let mut handles: Vec<_> = chats
+                .iter()
+                .flat_map(|chat| Self::ask_stop(&mut state, chat, true))
+                .collect();
+            handles.extend(state.take_left());
+            (chats, handles)
+        };
+        for chat in &chats {
+            self.bell.ring(chat, true);
+        }
+        for handle in handles {
+            handle.stop();
+        }
+        Ok(())
+    }
+}

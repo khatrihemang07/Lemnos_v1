@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
-use super::types::{AiFound, AiTarget};
+use super::types::{AiAbout, AiFound, AiTarget};
 use crate::{AppError, ErrorCode, ItemRef};
 
 /// What the AI may do besides answering.
@@ -264,6 +264,13 @@ pub trait AiRunner: Send + Sync {
 
     /// The models an endpoint offers. `key` is what was typed.
     fn models(&self, address: &str, key: Option<&str>) -> Result<Vec<String>, AppError>;
+
+    /// Who is signed in to a connection and which models it offers. It may start a tool or
+    /// call an address, so it is asked on a thread of its own.
+    fn about(&self, connection: &str, target: &AiTarget) -> AiAbout {
+        let _ = (connection, target);
+        AiAbout::default()
+    }
 
     /// Whether a key is saved for a connection.
     fn has_key(&self, connection: &str) -> bool;

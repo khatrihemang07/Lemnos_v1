@@ -17,12 +17,13 @@ const CONNECTIONS: &str = "connections";
 const DEFAULT: &str = "default";
 const MODULES: &str = "modules";
 /// The keys an [`AiTarget`] is written with.
-const TARGET: [&str; 6] = [
+const TARGET: [&str; 7] = [
     "kind",
     "address",
     "model",
     "tool",
     "token_file",
+    "config_folder",
     LIGHT_MODEL,
 ];
 pub(crate) const LIGHT_MODEL: &str = "light_model";

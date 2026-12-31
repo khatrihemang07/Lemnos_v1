@@ -505,3 +505,14 @@ fn a_port_taken_for_a_moment_is_not_held_against_the_usual_one() {
     let (link, _) = mac.show_code();
     assert_eq!(Mac::port(&link), usual);
 }
+
+#[test]
+fn a_paired_device_can_be_renamed() {
+    let mac = Mac::new();
+    let _phone = Phone::paired(&mac);
+    let id = mac.device_id("Sam's phone");
+    let rename = |name: &str| mac.call("device_rename", json!({ "id": id, "name": name }));
+    let view = rename(" Kitchen phone ").unwrap();
+    assert_eq!(view["devices"][0]["name"], "Kitchen phone");
+    assert!(rename("  ").is_err());
+}

@@ -85,6 +85,8 @@ fn one_shot(config: &Arc<Config>, job: Box<Job>) {
     let config = Arc::clone(config);
     let turn = Arc::clone(&job.turn);
     let sink = Arc::clone(&job.sink);
+    // One run alone takes no messages: what was held is let go.
+    lock(&turn.inbox).accepting = false;
     let spawned = thread::Builder::new().spawn(move || {
         *lock(&job.turn.thread) = Some(thread::current().id());
         drive::run(

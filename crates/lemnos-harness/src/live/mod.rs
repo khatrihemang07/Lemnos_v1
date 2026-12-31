@@ -350,8 +350,8 @@ impl Shelf {
             }),
             gone: Latch::default(),
         });
-        let (shelf, settings, theirs) = (Arc::clone(self), Arc::clone(config), Arc::clone(&tool));
-        let spawned = thread::Builder::new().spawn(move || tool::run(&shelf, &settings, &theirs, job));
+        let (owner, settings, theirs) = (Arc::clone(self), Arc::clone(config), Arc::clone(&tool));
+        let spawned = thread::Builder::new().spawn(move || tool::run(&owner, &settings, &theirs, job));
         let Ok(thread) = spawned else {
             return false;
         };

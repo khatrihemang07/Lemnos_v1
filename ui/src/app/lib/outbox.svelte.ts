@@ -35,19 +35,20 @@ export class Outbox {
   onrefused: (entry: Entry, why: string) => void = () => {};
   #flying = new Set<string>();
 
-  /** `saves` is false in a browser, where `memory` alone holds them. */
+  /**
+   * `store` is the phone's own, and in a browser the tab's: that lives over a reload and is
+   * gone with the tab.
+   */
   constructor(
     private client: Pick<Client, 'act'>,
-    private saves: boolean,
-    private memory: { list?: Kept[] } = {},
+    private store: Storage,
   ) {
-    let kept: Kept[] = memory.list ?? [];
-    if (saves)
-      try {
-        kept = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-      } catch {
-        kept = [];
-      }
+    let kept: Kept[] = [];
+    try {
+      kept = JSON.parse(store.getItem(KEY) ?? '[]');
+    } catch {
+      // Nothing kept that can be read.
+    }
     // Whether an earlier page's asking arrived is not known.
     this.list = kept.map((k) => ({ ...k, state: 'unconfirmed' }));
   }
@@ -129,10 +130,9 @@ export class Outbox {
   }
   #put(): void {
     const kept: Kept[] = this.list.map(({ state: _, ...k }) => ({ ...k, input: { ...k.input } }));
-    this.memory.list = kept;
-    if (!this.saves) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(kept));
+      if (kept.length) this.store.setItem(KEY, JSON.stringify(kept));
+      else this.store.removeItem(KEY);
     } catch {
       // Then it is kept only while the app is open.
     }

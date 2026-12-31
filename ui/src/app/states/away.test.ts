@@ -294,7 +294,7 @@ describe('a send whose answer is lost', () => {
     fake.state.swallow = false;
     open({}, fake);
     await ready();
-    await vi.waitFor(() => expect(localStorage.getItem('lemnos.outbox')).toBe('[]'));
+    await vi.waitFor(() => expect(localStorage.getItem('lemnos.outbox')).toBeNull());
     const sends = acts(fake).filter((a) => a.name === 'send');
     expect(new Set(sends.map((a) => a.request)).size).toBe(1);
     const chat = await fake.chats.query('chat', { id: 'notes' });

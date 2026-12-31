@@ -7,14 +7,17 @@ const lost = () => new ApiError('unconfirmed', 'Your Mac did not confirm this.')
 const unsent = () => new ApiError('unreachable', 'Your Mac did not answer.');
 const input = { chat: 'a', text: 'once' };
 
-function setup(act: Act, saves = true, memory: { list?: never } = {}) {
+function setup(act: Act, store: Storage = localStorage) {
   const client = { act: vi.fn(act) };
-  return { client, box: new Outbox(client as never, saves, memory) };
+  return { client, box: new Outbox(client as never, store) };
 }
 const numbers = (client: { act: ReturnType<typeof vi.fn> }) =>
   client.act.mock.calls.map((c) => c[2]);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 describe('Outbox', () => {
   it('asks again under the same number until the Mac says', async () => {
@@ -51,12 +54,16 @@ describe('Outbox', () => {
     void first.box.send('send', input);
     expect(setup(async () => 'a').box.list).toMatchObject([{ input }]);
   });
-  it('saves nothing in a browser', async () => {
-    const { box } = setup(async () => {
+  it('keeps a browser’s over a reload of the tab alone, and clears it once settled', async () => {
+    const lose = async () => {
       throw lost();
-    }, false);
-    await box.send('send', input);
+    };
+    await setup(lose, sessionStorage).box.send('send', input);
     expect(JSON.stringify({ ...localStorage })).not.toContain('once');
+    const reloaded = setup(async () => 'a', sessionStorage);
+    expect(reloaded.box.list).toMatchObject([{ input }]);
+    await reloaded.box.replay();
+    expect(sessionStorage.getItem('lemnos.outbox')).toBeNull();
   });
   it('never takes a second number for the same while the first is open', async () => {
     let answer = (_: string) => {};

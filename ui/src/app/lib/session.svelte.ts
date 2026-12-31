@@ -236,6 +236,7 @@ export class Session implements Standing {
         localStorage.removeItem('lemnos-drafts');
         localStorage.removeItem(CHANGED);
         localStorage.removeItem('lemnos.outbox');
+        sessionStorage.removeItem('lemnos.outbox');
       } catch {
         // Nothing could have been kept either.
       }

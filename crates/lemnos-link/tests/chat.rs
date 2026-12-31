@@ -25,6 +25,8 @@ impl RunHandle for Handle {
 }
 
 impl Runner for Fake {
+    fn end_left_over(&self, _: &[lemnos_chat::ProcessId]) {}
+
     fn start(&self, _: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
         self.0.lock().unwrap().push(Arc::new(sink));
         Box::new(Handle)

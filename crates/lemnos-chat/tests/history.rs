@@ -25,11 +25,16 @@ fn asking_after_a_rev_misses_nothing_under_concurrent_writes() {
     let mut steps = BTreeMap::new();
     let mut rev = 0;
     let mut ask = |library: &ChatLibrary| {
-        let view = library.chat(&chat, Some(rev)).unwrap();
-        assert!(view.rev >= rev);
-        rev = view.rev;
-        messages.extend(view.messages.into_iter().map(|m| (m.id.clone(), m)));
-        steps.extend(view.steps.into_iter().map(|s| (s.id.clone(), s)));
+        loop {
+            let view = library.chat(&chat, Some(rev)).unwrap();
+            assert!(view.rev >= rev);
+            rev = view.rev;
+            messages.extend(view.messages.into_iter().map(|m| (m.id.clone(), m)));
+            steps.extend(view.steps.into_iter().map(|s| (s.id.clone(), s)));
+            if !view.more {
+                break;
+            }
+        }
     };
     std::thread::scope(|scope| {
         let writers: Vec<_> = (0..4)
@@ -62,8 +67,9 @@ fn asking_after_a_rev_misses_nothing_under_concurrent_writes() {
     // Ids are `s<number>`, in the order the steps were made.
     let mut held: Vec<_> = steps.into_values().collect();
     held.sort_by_key(|s| s.id[1..].parse::<u64>().unwrap());
-    assert_eq!(all.steps, held);
-    assert_eq!(all.steps.len(), 240);
+    assert!(all.older);
+    assert_eq!(all.steps, held[held.len() - all.steps.len()..]);
+    assert_eq!(held.len(), 240);
     assert_eq!(messages.len(), all.messages.len());
     for message in &all.messages {
         assert_eq!(&messages[&message.id], message);
@@ -290,7 +296,7 @@ fn the_system_knows_the_local_day_when_the_clock_does_not() {
     let library = ChatLibrary::open(
         World::config(dir.path()),
         std::sync::Arc::new(common::FakeRunner::default()),
-        std::sync::Arc::new(common::FakeProfiles),
+        std::sync::Arc::new(common::FakeProfiles::default()),
         std::sync::Arc::new(Real),
         |_| {},
     )
@@ -411,7 +417,7 @@ fn an_unreadable_database_is_set_aside() {
     let library = ChatLibrary::open(
         World::config(dir.path()),
         std::sync::Arc::new(common::FakeRunner::default()),
-        std::sync::Arc::new(common::FakeProfiles),
+        std::sync::Arc::new(common::FakeProfiles::default()),
         std::sync::Arc::new(lemnos_chat::SystemClock),
         |_| {},
     )

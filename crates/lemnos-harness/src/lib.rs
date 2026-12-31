@@ -26,6 +26,11 @@ pub trait Runner: Send + Sync {
     /// Starts one run and returns at once. A run that cannot start says so in its
     /// [`RunEvent::Ended`].
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle>;
+
+    /// Ends what a run left behind when whoever started it went without stopping it: each of
+    /// `processes` that still started when it says, and their children. The tool comes first.
+    /// Returns once they are gone.
+    fn end_left_over(&self, processes: &[ProcessId]);
 }
 
 /// A started run. Dropping it leaves the run going.
@@ -108,6 +113,10 @@ impl Harnesses {
 }
 
 impl Runner for Harnesses {
+    fn end_left_over(&self, processes: &[ProcessId]) {
+        tree::Tree::left_over(processes).end(None, self.config.grace);
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         let stop = Arc::new(AtomicBool::new(false));
         let config = self.config.clone();

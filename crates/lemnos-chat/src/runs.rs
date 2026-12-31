@@ -9,13 +9,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profiles, Result, Retention,
-    RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, handover, queries,
+    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, ProcessId, Profile, Profiles,
+    Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage,
+    bounds, handover, queries,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
 const QUIT: &str = "Lemnos quit before this finished.";
 const HOUR: i64 = 3_600_000;
+/// The most file names a run's row keeps.
+const FILES: usize = 200;
+const FILE_PATH: usize = 256;
 const DAY: i64 = 24 * HOUR;
 
 /// A limit was reported, with when it resets if that is known.
@@ -23,6 +27,8 @@ const DAY: i64 = 24 * HOUR;
 struct Limit(Option<i64>);
 
 /// A run that is working in this process.
+// Separate facts, not one state.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Active {
     pub(crate) chat: String,
     handle: Option<Arc<dyn RunHandle>>,
@@ -36,6 +42,15 @@ pub(crate) struct Active {
     writing: Option<i64>,
     limit: Option<Limit>,
     harness: Harness,
+    /// Whether the tool has said anything: until then its messages are still waiting.
+    taken: bool,
+    /// Which start of this run is working: a second one follows a session that was not there.
+    attempt: u8,
+    /// Whether it was asked to resume a session, and was told there is none.
+    resumed: bool,
+    missing: bool,
+    /// Whose the session is that it begins: see [`session_of`].
+    session_for: String,
 }
 
 pub(crate) struct State {
@@ -74,7 +89,14 @@ pub(crate) struct Core {
 struct Job {
     run: String,
     chat: String,
+    attempt: u8,
     request: RunRequest,
+}
+
+/// What a session belongs to: another profile, harness or account folder cannot resume it.
+fn session_of(profile: &Profile) -> String {
+    let access = &profile.access;
+    serde_json::json!([profile.id, access.harness, access.home]).to_string()
 }
 
 /// The next number of a counter in `meta`.
@@ -137,23 +159,59 @@ pub(crate) fn enqueue(db: &Connection, chat: &str, text: &str, now: i64) -> rusq
     Ok(())
 }
 
-/// Puts work that was left undone back in the queue. Messages still held go with it; a chat that
-/// never ran has nothing else to carry on.
-pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
-    let only_held: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)
-             AND NOT EXISTS (SELECT 1 FROM run WHERE chat = ?1)",
-        [chat],
-        |row| row.get(0),
-    )?;
-    if !only_held {
-        return enqueue(db, chat, CARRY_ON, now);
-    }
+/// Gives a chat a place in the queue for the messages it holds.
+pub(crate) fn queue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
     let place = next(db, "queue")?;
     db.execute(
         "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
              resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
         params![chat, place, now],
+    )?;
+    Ok(())
+}
+
+/// Whether messages wait that no run has taken up.
+pub(crate) fn holds(db: &Connection, chat: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)",
+        [chat],
+        |row| row.get(0),
+    )
+}
+
+/// Puts work that was left undone back in the queue. Messages still held go with it; when the
+/// last run never reached the tool, they are all there is to carry on.
+pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
+    let reached: Option<bool> = db
+        .query_row(
+            "SELECT started FROM run WHERE chat = ?1 ORDER BY began DESC, rowid DESC LIMIT 1",
+            [chat],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if reached != Some(true) && holds(db, chat)? {
+        queue(db, chat, now)
+    } else {
+        enqueue(db, chat, CARRY_ON, now)
+    }
+}
+
+/// The tool has a run's messages now.
+fn take_up(db: &Connection, run: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE message SET pending = 0, state = 'done', rev = ?2
+         WHERE run = ?1 AND pending = 1",
+        params![run, next(db, "rev")?],
+    )?;
+    db.execute("UPDATE run SET started = 1 WHERE id = ?1", [run])?;
+    Ok(())
+}
+
+/// A run ended before the tool had its messages: they wait again.
+fn put_back(db: &Connection, run: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE message SET run = NULL, harness = NULL, rev = ?2 WHERE run = ?1 AND pending = 1",
+        params![run, next(db, "rev")?],
     )?;
     Ok(())
 }
@@ -245,15 +303,24 @@ fn merge(old: StepReport, new: StepReport) -> StepReport {
     }
 }
 
-fn store_step(db: &Connection, run: &str, chat: &str, report: StepReport, now: i64) -> Result<()> {
-    let old: Option<String> = db
+fn store_step(
+    db: &Connection,
+    run: &str,
+    chat: &str,
+    mut report: StepReport,
+    now: i64,
+) -> Result<()> {
+    bounds::keep(&mut report);
+    let old: Option<StepReport> = db
         .query_row(
             "SELECT report FROM step WHERE run = ?1 AND key = ?2",
             [run, &report.key],
-            |row| row.get(0),
+            |row| row.get::<_, String>(0),
         )
-        .optional()?;
-    let report = match old.and_then(|json| serde_json::from_str(&json).ok()) {
+        .optional()?
+        .and_then(|json| serde_json::from_str(&json).ok());
+    add_to_totals(db, run, old.as_ref(), &report)?;
+    let report = match old {
         Some(old) => merge(old, report),
         None => report,
     };
@@ -272,6 +339,39 @@ fn store_step(db: &Connection, run: &str, chat: &str, report: StepReport, now: i
     Ok(())
 }
 
+/// Keeps what a run's row says of its steps, so that no list has to read them.
+fn add_to_totals(
+    db: &Connection,
+    run: &str,
+    old: Option<&StepReport>,
+    new: &StepReport,
+) -> Result<()> {
+    let blocked = |report: &StepReport| i64::from(report.state == StepState::Blocked);
+    db.execute(
+        "UPDATE run SET steps = steps + ?2, blocked = blocked + ?3 WHERE id = ?1",
+        params![
+            run,
+            i64::from(old.is_none()),
+            blocked(new) - old.map_or(0, blocked)
+        ],
+    )?;
+    if new.files.iter().flatten().next().is_none() {
+        return Ok(());
+    }
+    let json: String = db.query_row("SELECT files FROM run WHERE id = ?1", [run], |r| r.get(0))?;
+    let mut files: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
+    for file in new.files.iter().flatten() {
+        let mut path = file.path.clone();
+        bounds::ends(&mut path, FILE_PATH);
+        if files.len() < FILES && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    let json = serde_json::to_string(&files).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    db.execute("UPDATE run SET files = ?2 WHERE id = ?1", [run, &json])?;
+    Ok(())
+}
+
 /// Closes the steps of a run that ended without saying how they did.
 fn close_steps(
     db: &Connection,
@@ -280,14 +380,23 @@ fn close_steps(
     state: &str,
     reason: Option<&str>,
 ) -> rusqlite::Result<()> {
-    let rev = next(db, "rev")?;
-    db.execute(
-        "UPDATE step SET rev = ?2, ended = ?3,
-             report = CASE WHEN ?5 IS NULL THEN json_set(report, '$.state', ?4)
-                      ELSE json_set(report, '$.state', ?4, '$.reason', ?5) END
-         WHERE run = ?1 AND json_extract(report, '$.state') = 'working'",
-        params![run, rev, now, state, reason],
-    )?;
+    let working: Vec<i64> = db
+        .prepare(
+            "SELECT seq FROM step WHERE run = ?1 AND json_extract(report, '$.state') = 'working'
+             ORDER BY seq",
+        )?
+        .query_map([run], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    // A `rev` each, so that a page of changes can end between any two.
+    for seq in working {
+        db.execute(
+            "UPDATE step SET rev = ?2, ended = ?3,
+                 report = CASE WHEN ?5 IS NULL THEN json_set(report, '$.state', ?4)
+                          ELSE json_set(report, '$.state', ?4, '$.reason', ?5) END
+             WHERE seq = ?1",
+            params![seq, next(db, "rev")?, now, state, reason],
+        )?;
+    }
     Ok(())
 }
 
@@ -327,8 +436,29 @@ impl Core {
         Ok(done)
     }
 
+    /// Ends what runs cut off by a crash left running: a tool still alive would otherwise share
+    /// its session with the next one.
+    fn end_left_over(&self) -> Result<()> {
+        let left: Vec<String> = self
+            .state()
+            .db
+            .prepare(
+                "SELECT processes FROM run WHERE outcome = 'working' AND processes IS NOT NULL",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for json in left {
+            if let Ok(processes) = serde_json::from_str::<Vec<ProcessId>>(&json) {
+                self.runner.end_left_over(&processes);
+            }
+        }
+        Ok(())
+    }
+
     /// What was working when the engine last stopped is interrupted.
     pub(crate) fn recover(&self) -> Result<()> {
+        // Before anything is changed, so that another quit here leaves them to be ended.
+        self.end_left_over()?;
         let state = self.state();
         let db = &state.db;
         Self::change(db, || {
@@ -340,6 +470,7 @@ impl Core {
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             for (run, chat, last) in open {
+                put_back(db, &run)?;
                 close_steps(db, &run, last, "failed", Some(QUIT))?;
                 db.execute(
                     "UPDATE run SET outcome = 'interrupted', reason = ?2, ended = max(began, ?3)
@@ -411,28 +542,38 @@ impl Core {
                     Next::Start(job) => job,
                 }
             };
-            let sink = Self::sink(Arc::downgrade(self), job.run.clone());
-            let handle: Arc<dyn RunHandle> = Arc::from(self.runner.start(job.request, sink));
-            let stop = {
-                let mut state = self.state();
-                let closed = state.closed;
-                if let Some(active) = state.active.get_mut(&job.run) {
+            self.start(*job);
+        }
+    }
+
+    /// Hands a stored run to the runner. Called without the lock.
+    fn start(self: &Arc<Self>, job: Job) {
+        let sink = Self::sink(Arc::downgrade(self), job.run.clone(), job.attempt);
+        let handle: Arc<dyn RunHandle> = Arc::from(self.runner.start(job.request, sink));
+        let stop = {
+            let mut state = self.state();
+            let closed = state.closed;
+            if let Some(active) = state.active.get_mut(&job.run) {
+                // A later start of the same run has its own handle.
+                if active.attempt == job.attempt {
                     active.handle = Some(Arc::clone(&handle));
                     active.stop_asked || closed
-                } else if handle.left() {
-                    // It ended before its handle got here.
-                    let gone = queries::chat_record(&state.db, &job.chat).is_err();
-                    if !gone {
-                        state.left.push((job.chat.clone(), Arc::clone(&handle)));
-                    }
-                    gone || closed
                 } else {
                     false
                 }
-            };
-            if stop {
-                handle.stop();
+            } else if handle.left() {
+                // It ended before its handle got here.
+                let gone = queries::chat_record(&state.db, &job.chat).is_err();
+                if !gone {
+                    state.left.push((job.chat.clone(), Arc::clone(&handle)));
+                }
+                gone || closed
+            } else {
+                false
             }
+        };
+        if stop {
+            handle.stop();
         }
     }
 
@@ -453,30 +594,29 @@ impl Core {
         let db = &state.db;
         let now = self.clock.now();
         let limit = state.config.handover_chars;
-        let (run, request, harness) = Self::change(db, || {
+        let (run, request, harness, session_for) = Self::change(db, || {
             let mut row = queries::chat_record(db, &chat)?;
-            // A profile edited to another harness cannot resume the old session.
-            let now_is = self
-                .profiles
-                .profile(&row.profile)
-                .map(|p| p.access.harness);
-            if let Some(harness) = now_is.filter(|h| *h != row.harness) {
-                db.execute(
-                    "UPDATE chat SET harness = ?2, session = NULL, model = NULL WHERE id = ?1",
-                    params![chat, word(harness)],
-                )?;
-                (row.harness, row.session, row.model) = (harness, None, None);
+            let profile = self.profiles.profile(&row.profile);
+            // A profile edited to another harness cannot keep its model, and a session is
+            // resumed only by what began it.
+            if let Some(profile) = &profile {
+                let harness = profile.access.harness;
+                if harness != row.harness {
+                    db.execute(
+                        "UPDATE chat SET harness = ?2, model = NULL WHERE id = ?1",
+                        params![chat, word(harness)],
+                    )?;
+                    (row.harness, row.model) = (harness, None);
+                }
+                if row.session_for.as_deref() != Some(session_of(profile).as_str()) {
+                    db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
+                }
             }
             let asked: Vec<String> = db
                 .prepare("SELECT text FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq")?
                 .query_map([&chat], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             let ask = asked.join("\n\n");
-            // Without a session the profile knows nothing of what came before.
-            let prompt = match &row.session {
-                Some(_) => ask.clone(),
-                None => handover::prompt(db, &chat, &ask, limit)?,
-            };
             let run = format!("r{}", next(db, "id")?);
             db.execute(
                 "INSERT INTO run (id, chat, profile, harness, model, ask, outcome, began)
@@ -491,9 +631,12 @@ impl Core {
                     now
                 ],
             )?;
+            let request = profile
+                .as_ref()
+                .map(|profile| Self::request(db, &chat, profile, &ask, limit))
+                .transpose()?;
             db.execute(
-                "UPDATE message SET pending = 0, state = 'done', run = ?2, harness = ?3, rev = ?4
-                 WHERE chat = ?1 AND pending = 1",
+                "UPDATE message SET run = ?2, harness = ?3, rev = ?4 WHERE chat = ?1 AND pending = 1",
                 params![chat, run, word(row.harness), next(db, "rev")?],
             )?;
             db.execute(
@@ -501,17 +644,8 @@ impl Core {
                      at = ?2 WHERE id = ?1",
                 params![chat, now],
             )?;
-            let request = self
-                .profiles
-                .profile(&row.profile)
-                .map(|profile| RunRequest {
-                    profile: profile.access,
-                    model: row.model.or(profile.model),
-                    folder: row.folder,
-                    session: row.session,
-                    prompt,
-                });
-            Ok((run, request, row.harness))
+            let session_for = profile.as_ref().map(session_of).unwrap_or_default();
+            Ok((run, request, row.harness, session_for))
         })?;
         state.active.insert(
             run.clone(),
@@ -525,11 +659,21 @@ impl Core {
                 writing: None,
                 limit: None,
                 harness,
+                taken: false,
+                attempt: 0,
+                resumed: request.as_ref().is_some_and(|r| r.session.is_some()),
+                missing: false,
+                session_for,
             },
         );
         self.bell.ring(&chat, true);
         if let Some(request) = request {
-            Ok(Next::Start(Box::new(Job { run, chat, request })))
+            Ok(Next::Start(Box::new(Job {
+                run,
+                chat,
+                attempt: 0,
+                request,
+            })))
         } else {
             let reason = "That AI profile is no longer set up.".to_owned();
             self.finish(state, &run, Ending::Failed, Some(reason))?;
@@ -537,30 +681,100 @@ impl Core {
         }
     }
 
-    fn sink(core: Weak<Self>, run: String) -> EventSink {
+    /// What the runner is asked: without a session the profile knows nothing of what came
+    /// before, so the earlier work goes along as text.
+    fn request(
+        db: &Connection,
+        chat: &str,
+        profile: &Profile,
+        ask: &str,
+        handover_chars: usize,
+    ) -> Result<RunRequest> {
+        let row = queries::chat_record(db, chat)?;
+        let prompt = match &row.session {
+            Some(_) => ask.to_owned(),
+            None => handover::prompt(db, chat, ask, handover_chars)?,
+        };
+        Ok(RunRequest {
+            profile: profile.access.clone(),
+            model: row.model.or_else(|| profile.model.clone()),
+            folder: row.folder,
+            session: row.session,
+            prompt,
+        })
+    }
+
+    /// The same run once more, without the session the tool does not have.
+    fn start_again(&self, state: &mut State, run: &str) -> Result<Option<Job>> {
+        let limit = state.config.handover_chars;
+        let State { db, active, .. } = state;
+        let Some(active) = active.get_mut(run) else {
+            return Ok(None);
+        };
+        let chat = active.chat.clone();
+        let request = Self::change(db, || {
+            db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
+            let (ask, id): (String, String) =
+                db.query_row("SELECT ask, profile FROM run WHERE id = ?1", [run], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            self.profiles
+                .profile(&id)
+                .map(|profile| Self::request(db, &chat, &profile, &ask, limit))
+                .transpose()
+        })?;
+        (active.resumed, active.missing) = (false, false);
+        active.attempt += 1;
+        active.handle = None;
+        Ok(request.map(|request| Job {
+            run: run.to_owned(),
+            chat,
+            attempt: active.attempt,
+            request,
+        }))
+    }
+
+    fn sink(core: Weak<Self>, run: String, attempt: u8) -> EventSink {
         Box::new(move |event| {
             if let Some(core) = core.upgrade() {
                 // A report that cannot be stored is lost; the next query says what is wrong.
-                let _ = core.event(&run, event);
+                let _ = core.event(&run, attempt, event);
             }
         })
     }
 
-    fn event(self: &Arc<Self>, run: &str, event: RunEvent) -> Result<()> {
+    fn event(self: &Arc<Self>, run: &str, attempt: u8, event: RunEvent) -> Result<()> {
         let ended = matches!(event, RunEvent::Ended { .. });
-        {
+        let again = {
             let mut state = self.state();
-            if state.closed {
+            if state.closed || state.active.get(run).is_none_or(|a| a.attempt != attempt) {
                 return Ok(());
             }
             match event {
                 RunEvent::Ended { outcome, reason } => {
-                    self.finish(&mut state, run, outcome, reason)?;
+                    let retry = state
+                        .active
+                        .get(run)
+                        .is_some_and(|a| a.missing && a.resumed && !a.stop_asked && !a.deleted);
+                    let again = if retry {
+                        self.start_again(&mut state, run)?
+                    } else {
+                        None
+                    };
+                    if again.is_none() {
+                        self.finish(&mut state, run, outcome, reason)?;
+                    }
+                    again
                 }
-                other => self.report(&mut state, run, other)?,
+                other => {
+                    self.report(&mut state, run, other)?;
+                    None
+                }
             }
-        }
-        if ended {
+        };
+        if let Some(job) = again {
+            self.start(job);
+        } else if ended {
             self.dispatch()?;
         }
         Ok(())
@@ -574,10 +788,22 @@ impl Core {
         };
         let chat = active.chat.clone();
         let now = self.clock.now();
+        let takes = !active.taken
+            && !matches!(
+                event,
+                RunEvent::Processes { .. } | RunEvent::Limit { .. } | RunEvent::SessionMissing
+            );
+        let session_for = active.session_for.clone();
         let told = Self::change(db, || {
+            if takes {
+                take_up(db, run)?;
+            }
             Ok(match event {
                 RunEvent::Session { id } => {
-                    db.execute("UPDATE chat SET session = ?2 WHERE id = ?1", [&chat, &id])?;
+                    db.execute(
+                        "UPDATE chat SET session = ?2, session_for = ?3 WHERE id = ?1",
+                        [&chat, &id, &session_for],
+                    )?;
                     false
                 }
                 RunEvent::Model { model } => {
@@ -606,11 +832,22 @@ impl Core {
                     active.limit = Some(Limit(resets_at));
                     false
                 }
+                RunEvent::Processes { processes } => {
+                    let json = serde_json::to_string(&processes)
+                        .map_err(|e| crate::Error::Storage(e.to_string()))?;
+                    db.execute("UPDATE run SET processes = ?2 WHERE id = ?1", [run, &json])?;
+                    false
+                }
+                RunEvent::SessionMissing => {
+                    active.missing = true;
+                    false
+                }
                 RunEvent::Ended { .. } => false,
             })
         })?;
-        if told {
-            self.bell.ring(&chat, false);
+        active.taken |= takes;
+        if told || takes {
+            self.bell.ring(&chat, takes);
         }
         Ok(())
     }
@@ -662,6 +899,13 @@ impl Core {
                 })
             });
             store_words(db, run, &mut active, now)?;
+            if !active.taken {
+                if outcome == Outcome::Done {
+                    take_up(db, run)?;
+                } else {
+                    put_back(db, run)?;
+                }
+            }
             db.execute(
                 "UPDATE message SET state = 'done', rev = ?2 WHERE run = ?1 AND state = 'writing'",
                 params![run, next(db, "rev")?],

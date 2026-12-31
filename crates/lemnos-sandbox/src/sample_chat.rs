@@ -243,6 +243,8 @@ impl RunHandle for Handle {
 }
 
 impl Runner for ScriptedRunner {
+    fn end_left_over(&self, _: &[lemnos_chat::ProcessId]) {}
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         let stop = Arc::new(AtomicBool::new(false));
         let session = request

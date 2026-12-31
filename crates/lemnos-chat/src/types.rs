@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use lemnos_harness::{
-    Ending, FileChange, Harness, Link, ProfileAccess, RunEvent, RunRequest, StepKind, StepReport,
-    StepState, Usage,
+    Ending, FileChange, Harness, Link, ProcessId, ProfileAccess, RunEvent, RunRequest, StepKind,
+    StepReport, StepState, Usage,
 };
 
 /// Where a chat stands.
@@ -98,6 +98,10 @@ pub struct ChatView {
     pub runs: Vec<RunRow>,
     /// `steps`.
     pub steps: Vec<Step>,
+    /// There are steps made before these: ask with `before` the first one's id.
+    pub older: bool,
+    /// More has changed than fitted: ask again with `after` this `rev`.
+    pub more: bool,
 }
 
 /// Who said a message.
@@ -175,6 +179,8 @@ pub struct Step {
     pub ended: Option<i64>,
     /// Whether output, thinking and diffs were dropped for age.
     pub trimmed: bool,
+    /// Whether parts are left out here; the query `step` gives it whole.
+    pub cut: bool,
 }
 
 /// How a run went.
@@ -253,6 +259,10 @@ pub struct RunView {
     pub rev: i64,
     /// `steps`.
     pub steps: Vec<Step>,
+    /// There are steps made before these: ask with `before` the first one's id.
+    pub older: bool,
+    /// More has changed than fitted: ask again with `after` this `rev`.
+    pub more: bool,
 }
 
 /// Which runs Activity shows.

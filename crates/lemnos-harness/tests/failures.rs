@@ -305,3 +305,35 @@ fn a_credential_the_harness_cannot_take_is_refused() {
         assert!(reason(&world.run(request)).contains("key"));
     }
 }
+
+#[test]
+fn a_session_the_tool_no_longer_has_is_said_to_be_missing() {
+    let claude = concat!(
+        r#"{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s1","#,
+        r#""errors":["No conversation found with session ID: s1"],"#,
+        r#""startup_failure_reason":"resume_target_not_found","usage":{},"modelUsage":{}}"#,
+    );
+    let codex = "echo 'Error: thread/resume: thread/resume failed: no rollout found for thread id s1 \
+                 (code -32600)' >&2; exit 1";
+    let command_code = concat!(
+        r#"{"type":"result","subtype":"error","usage":{},"#,
+        r#""error":"Error: --session \"s1\" is neither an existing .jsonl transcript nor a known session-id prefix."}"#,
+    );
+    for harness in ALL {
+        let world = World::new();
+        match harness {
+            Harness::Codex => world.tool("codex", codex),
+            Harness::CommandCode => world.prints("command-code", command_code, 1),
+            _ => world.prints("claude", claude, 1),
+        }
+        let mut request = world.request(harness);
+        request.session = Some("s1".into());
+        let events = world.run(request);
+        assert!(events.contains(&RunEvent::SessionMissing), "{events:?}");
+        assert_eq!(session(&events), None);
+        assert_eq!(ended(&events).0, Ending::Failed);
+        // A run that resumed nothing has no session to miss.
+        let fresh = world.run(world.request(harness));
+        assert!(!fresh.contains(&RunEvent::SessionMissing), "{fresh:?}");
+    }
+}

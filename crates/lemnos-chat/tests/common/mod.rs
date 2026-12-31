@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lemnos_chat::{
-    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, Profile,
+    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId, Profile,
     ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind, StepReport,
     StepState, Usage,
 };
@@ -70,6 +70,8 @@ pub struct FakeRunner {
     pub runs: Mutex<Vec<Arc<FakeRun>>>,
     pub hold_stop: AtomicBool,
     pub leaves: AtomicBool,
+    /// What it was asked to end, and how many runs it had started by then.
+    pub ended: Mutex<Vec<(Vec<ProcessId>, usize)>>,
 }
 
 impl FakeRunner {
@@ -87,6 +89,14 @@ impl FakeRunner {
 }
 
 impl Runner for FakeRunner {
+    fn end_left_over(&self, processes: &[ProcessId]) {
+        let started = self.count();
+        self.ended
+            .lock()
+            .unwrap()
+            .push((processes.to_vec(), started));
+    }
+
     fn start(&self, request: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
         let run = Arc::new(FakeRun {
             request,
@@ -115,7 +125,11 @@ impl Clock for FakeClock {
     }
 }
 
-pub struct FakeProfiles;
+/// Profiles whose account folder a test can change.
+#[derive(Default)]
+pub struct FakeProfiles {
+    pub home: Arc<Mutex<Option<String>>>,
+}
 
 impl Profiles for FakeProfiles {
     fn profile(&self, id: &str) -> Option<Profile> {
@@ -131,7 +145,7 @@ impl Profiles for FakeProfiles {
             model: None,
             access: ProfileAccess {
                 harness,
-                home: None,
+                home: self.home.lock().unwrap().clone(),
                 token_file: None,
                 url: None,
                 key: None,
@@ -148,6 +162,7 @@ pub struct World {
     pub dir: tempfile::TempDir,
     pub runner: Arc<FakeRunner>,
     pub clock: Arc<FakeClock>,
+    pub home: Arc<Mutex<Option<String>>>,
     pub changes: Arc<Mutex<Vec<Change>>>,
     pub library: Option<Arc<ChatLibrary>>,
 }
@@ -161,6 +176,7 @@ impl World {
                 now: AtomicI64::new(NOW),
                 offset: AtomicI64::new(0),
             }),
+            home: Arc::default(),
             changes: Arc::default(),
             library: None,
         };
@@ -180,7 +196,9 @@ impl World {
         let library = ChatLibrary::open(
             Self::config(self.dir.path()),
             self.runner.clone(),
-            Arc::new(FakeProfiles),
+            Arc::new(FakeProfiles {
+                home: self.home.clone(),
+            }),
             self.clock.clone(),
             move |change| changes.lock().unwrap().push(change),
         )

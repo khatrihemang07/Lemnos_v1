@@ -20,7 +20,9 @@ type ProfileAccess = { harness: Harness; home?: string; tokenFile?: string; url?
   // home: another account's settings folder; tokenFile: a file holding a Claude token; url and key: an own AI address
 type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
 type RunEvent =
+  | { type: 'processes'; processes: { pid: number; began: string }[] }  // of the run, the tool first
   | { type: 'session'; id: string }
+  | { type: 'sessionMissing' }                          // the session to resume is not there; `ended` follows
   | { type: 'model'; model: string }
   | { type: 'text'; text: string }                       // added words of the answer
   | { type: 'answer'; text: string }                     // a finished message, replaces its added words
@@ -37,16 +39,17 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
-`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ## Queries, `module_query('chat', name, input)`
 
 | Name | Input | Answer |
 |---|---|---|
 | `list` | `{ archived?: boolean }` | `ChatRow[]`, newest first |
-| `chat` | `{ id, after?: number }` | `ChatView`; with `after`, only messages and steps whose `rev` is greater |
+| `chat` | `{ id, after?: number, before?: string }` | `ChatView`; see "Long chats" |
 | `activity` | `{ filter?, search?, before?: number }` | `{ runs: RunRow[], counts: Record<ActivityFilter, number>, more: boolean }` |
-| `run` | `{ id, after?: number }` | `RunView` |
+| `run` | `{ id, after?: number, before?: string }` | `RunView`; see "Long chats" |
+| `step` | `{ id }` | `Step`, whole |
 | `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
@@ -56,13 +59,13 @@ type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
   profile: string; harness: Harness; model?: string; folder: string; latest: string; at: number; began?: number
   step?: string; queuePlace?: number; resetsAt?: number; reason?: string }
-type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[] }
+type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[]; older: boolean; more: boolean }
 type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done' }
-type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean }
+type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean; cut: boolean }
 type RunRow = { id: string; chat: string; title: string; ask: string; profile: string; harness: Harness; model?: string
   outcome: 'working' | 'done' | 'failed' | 'stopped' | 'limited' | 'interrupted'; reason?: string
   began: number; ended?: number; usage?: Usage; blocked: number; files: string[]; steps: number }
-type RunView = { run: RunRow; answer: string; rev: number; steps: Step[] }
+type RunView = { run: RunRow; answer: string; rev: number; steps: Step[]; older: boolean; more: boolean }
 type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
 type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpriced: number
   days: { day: string; runs: number; byHarness: Partial<Record<Harness, number>> }[]
@@ -70,7 +73,19 @@ type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpric
   failures: { reason: string; runs: number; last: string; byHarness: Partial<Record<Harness, number>> }[]; longest: RunRow[] }
 ```
 
-`rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
+A session is resumed only by the profile, harness and account folder that began it. When the harness no longer has it, the same run starts once more by itself with the conversation as text.
+
+`rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing; only the answer's own `rev` counts, not a step's or a message's.
+
+### Long chats
+
+An answer of `chat` or `run` holds at most 200 steps, fewer when they are large, in the order made.
+
+- Without `after` or `before`: the newest steps, and every message. `older: true` says there are earlier ones.
+- With `before` (the id of the first step held): the steps made before it, and `older` again. It has no messages and `rev` is 0.
+- With `after`: what changed since that `rev`, longest changed first. `more: true` says to ask again at once with `after` the `rev` answered.
+
+In these answers a step's output, thinking and diffs are its beginning and end, a few KiB together, and long commands, file lists and links are shortened; `cut: true` says so, and `step` gives the whole of what is kept. What is kept of one step is bounded too: 32 KiB of output and of thinking, 64 KiB of diffs, 200 files. A run row lists at most 200 files.
 
 `Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 
@@ -80,4 +95,4 @@ Each answers with an `Outcome`, `{ message, undo }`. The `message` of `send` is 
 
 `send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
 
-A message sent while its chat works is queued behind that run. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed.
+A message sent while its chat works is queued behind that run. A message of the user's stays `sent`, with no `run`, or the working run's, until the tool has started (its first event); a run that ends before that leaves it `sent` with no `run`, and it goes with the next `send`, `carryOn` or `giveTo`, once and in order. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed, and runs the held messages of a stopped or interrupted one.

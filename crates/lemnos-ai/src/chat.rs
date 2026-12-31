@@ -5,7 +5,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use lemnos_core::{AiAccess, AiReport, AiRequest, AiStop, AiUsage};
-use lemnos_harness::{Ending, EventSink, Harness, RunEvent, RunHandle, RunRequest, Runner, Usage};
+use lemnos_harness::{
+    Ending, EventSink, Harness, ProcessId, RunEvent, RunHandle, RunRequest, Runner, Usage,
+};
 
 use crate::{Config, address, endpoint, keys};
 
@@ -28,6 +30,10 @@ struct Chats {
 }
 
 impl Runner for Chats {
+    fn end_left_over(&self, processes: &[ProcessId]) {
+        self.tools.end_left_over(processes);
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
         if request.profile.harness != Harness::Address {
             return self.tools.start(request, events);

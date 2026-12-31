@@ -10,7 +10,7 @@ mod ending;
 use serde_json::Value;
 
 use crate::command::Call;
-use crate::{Harness, RunEvent, RunRequest, StepReport, StepState, Usage};
+use crate::{Ending, Harness, RunEvent, RunRequest, StepReport, StepState, Usage};
 
 /// The longest text a step keeps of one thing; the end is what matters.
 const KEPT: usize = 32 * 1024;
@@ -53,6 +53,8 @@ pub(crate) struct Log {
     model: Option<String>,
     said_session: bool,
     said_model: bool,
+    /// The harness said the session to resume is not there.
+    pub missing: bool,
     /// The harness said it finished well.
     pub done: bool,
     pub failed: bool,
@@ -184,6 +186,7 @@ enum Reader {
 #[derive(Debug)]
 pub(crate) struct Adapter {
     harness: Harness,
+    resumed: bool,
     reader: Reader,
     log: Log,
 }
@@ -204,6 +207,7 @@ impl Adapter {
         };
         Self {
             harness,
+            resumed,
             reader,
             log,
         }
@@ -233,8 +237,10 @@ impl Adapter {
 
     /// Closes what is open and says, once, how the run ended.
     pub fn finish(&mut self, end: &End, stderr: &str) {
+        // Only a tool that began a session has added to it: the log of a resumed one says
+        // nothing about a run that did not.
         if let Reader::Codex(codex) = &mut self.reader
-            && !matches!(end, End::NotStarted(_))
+            && self.log.said_session
         {
             codex.finish(&mut self.log);
         }
@@ -256,6 +262,13 @@ impl Adapter {
                 step.state = StepState::Failed;
                 step.reason = Some(why.into());
             });
+        }
+        if self.resumed
+            && !self.log.said_session
+            && ending.outcome == Ending::Failed
+            && (self.log.missing || ending::missing_session(self.harness, &self.log, stderr))
+        {
+            self.log.out.push(RunEvent::SessionMissing);
         }
         if let Some(Limit { resets_at }) = ending.limit {
             self.log.out.push(RunEvent::Limit { resets_at });

@@ -74,6 +74,17 @@ pub struct RunRequest {
     pub prompt: String,
 }
 
+/// A process, told apart from a later one with the same id by when it started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessId {
+    /// Its id.
+    pub pid: i32,
+    /// When it started, as `ps` says it in UTC.
+    pub began: String,
+}
+
 /// How a run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -96,11 +107,19 @@ pub enum Ending {
     rename_all_fields = "camelCase"
 )]
 pub enum RunEvent {
+    /// The processes of the run, the tool first, to be kept in case Lemnos quits without
+    /// ending them; told again when there are more. Says nothing of what the tool has done.
+    Processes {
+        /// Every one seen.
+        processes: Vec<ProcessId>,
+    },
     /// The session, to resume it later.
     Session {
         /// The harness's id.
         id: String,
     },
+    /// The session to resume is not there, so nothing was done; `Ended` follows.
+    SessionMissing,
     /// The model in use.
     Model {
         /// Its name.

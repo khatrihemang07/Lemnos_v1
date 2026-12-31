@@ -210,6 +210,8 @@ struct Span {
     days: u32,
     #[serde(default)]
     harness: Option<Harness>,
+    #[serde(default)]
+    day: Option<String>,
 }
 
 fn input<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
@@ -283,9 +285,15 @@ impl ChatLibrary {
         self.core.run(id, after)
     }
 
-    /// `analysis` of the last `days` local days, today included.
-    pub fn analysis(&self, days: u32, harness: Option<Harness>) -> Result<Analysis> {
-        self.core.analysis(days, harness)
+    /// `analysis` of the last `days` local days, today included. With a `day`, the
+    /// harnesses, failures and longest runs are that day's alone.
+    pub fn analysis(
+        &self,
+        days: u32,
+        harness: Option<Harness>,
+        day: Option<&str>,
+    ) -> Result<Analysis> {
+        self.core.analysis(days, harness, day)
     }
 
     /// `folders`: the default first, then those used lately.
@@ -378,7 +386,7 @@ impl ChatLibrary {
             }
             "analysis" => {
                 let of: Span = input(value)?;
-                answer(self.analysis(of.days, of.harness)?)
+                answer(self.analysis(of.days, of.harness, of.day.as_deref())?)
             }
             "folders" => answer(self.folders()?),
             _ => Err(Error::Invalid(format!("No query is called {name}."))),

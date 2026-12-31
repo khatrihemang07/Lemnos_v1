@@ -597,6 +597,8 @@ pub struct Day {
     pub day: String,
     /// `by_harness`.
     pub by_harness: BTreeMap<Harness, f64>,
+    /// `runs`.
+    pub runs: u32,
 }
 
 /// One harness compared.
@@ -630,6 +632,8 @@ pub struct Failure {
     pub runs: u32,
     /// `last`.
     pub last: String,
+    /// `by_harness`.
+    pub by_harness: BTreeMap<Harness, u32>,
 }
 
 /// `send`: no `chat` begins one.

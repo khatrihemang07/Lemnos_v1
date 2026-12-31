@@ -239,7 +239,7 @@ fn analysis_sums_given_estimated_and_missing_costs_by_local_day() {
     a_run(&world, NOW - 20 * DAY, "amber", Some(99.0), false, 10);
     world.clock.now.store(NOW, Ordering::SeqCst);
 
-    let week = world.lib().analysis(7, None).unwrap();
+    let week = world.lib().analysis(7, None, None).unwrap();
     assert_eq!(week.days.len(), 7);
     assert_eq!(week.days[6].day, "2026-03-10");
     assert_eq!(week.days[5].day, "2026-03-09");
@@ -258,10 +258,21 @@ fn analysis_sums_given_estimated_and_missing_costs_by_local_day() {
     assert_eq!(week.failures[0].runs, 1);
     assert_eq!(week.longest[0].harness, Harness::Codex);
 
-    let only = world.lib().analysis(30, Some(Harness::Claude)).unwrap();
+    let only = world
+        .lib()
+        .analysis(30, Some(Harness::Claude), None)
+        .unwrap();
     assert_eq!(only.usd, Some(104.5));
     assert!(only.failures.is_empty());
     assert_eq!(only.previous_usd, None);
+    assert_eq!((week.days[5].runs, week.days[6].runs), (1, 3));
+    assert_eq!(week.failures[0].by_harness[&Harness::CommandCode], 1);
+    let day = world.lib().analysis(7, None, Some("2026-03-09")).unwrap();
+    assert_eq!((day.usd, day.days.len()), (Some(1.75), 7));
+    assert_eq!((day.harnesses.len(), day.harnesses[0].runs), (1, 1));
+    assert!(day.failures.is_empty());
+    assert_eq!(day.longest.len(), 1);
+    assert!(world.lib().analysis(7, None, Some("2026-01-01")).is_err());
     let json = world.lib().query("analysis", json!({ "days": 7 })).unwrap();
     assert_eq!(json["days"][6]["byHarness"]["commandCode"], json!(null));
     assert_eq!(json["harnesses"][2]["harness"], "commandCode");
@@ -284,7 +295,7 @@ fn the_system_knows_the_local_day_when_the_clock_does_not() {
         |_| {},
     )
     .unwrap();
-    let days = library.analysis(7, None).unwrap().days;
+    let days = library.analysis(7, None, None).unwrap().days;
     assert!(["2026-03-09", "2026-03-10", "2026-03-11"].contains(&days[6].day.as_str()));
 }
 

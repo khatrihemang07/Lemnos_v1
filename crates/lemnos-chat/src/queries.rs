@@ -351,9 +351,11 @@ fn median(mut times: Vec<i64>) -> Option<i64> {
 /// The sums of an analysis as its runs are added.
 #[derive(Default)]
 struct Sums {
-    by_day: Vec<BTreeMap<Harness, f64>>,
+    by_day: Vec<(BTreeMap<Harness, f64>, u32)>,
+    /// The one day looked at closely, counted as in `by_day`.
+    chosen: Option<usize>,
     tallies: BTreeMap<Harness, Tally>,
-    failures: BTreeMap<String, (u32, String)>,
+    failures: BTreeMap<String, (BTreeMap<Harness, u32>, String)>,
     longest: Vec<RunRow>,
     usd: Option<f64>,
     previous: Option<f64>,
@@ -371,6 +373,21 @@ impl Sums {
             }
             return;
         };
+        if let Some(of_day) = self.by_day.get_mut(index) {
+            of_day.1 += 1;
+            if let Some(cost) = cost {
+                *of_day.0.entry(run.harness).or_insert(0.0) += cost;
+            }
+        }
+        if let Some(cost) = cost {
+            *self.usd.get_or_insert(0.0) += cost;
+            self.estimated |= run.usage.is_some_and(|u| u.estimated);
+        } else {
+            self.unpriced += 1;
+        }
+        if self.chosen.is_some_and(|chosen| chosen != index) {
+            return;
+        }
         let tally = self.tallies.entry(run.harness).or_default();
         tally.runs += 1;
         if run.outcome == Outcome::Done {
@@ -380,15 +397,8 @@ impl Sums {
                 .extend(run.ended.map(|e| (e - run.began).max(0)));
         }
         if let Some(cost) = cost {
-            *self.usd.get_or_insert(0.0) += cost;
             tally.priced += 1;
             tally.usd += cost;
-            self.estimated |= run.usage.is_some_and(|u| u.estimated);
-            if let Some(of_day) = self.by_day.get_mut(index) {
-                *of_day.entry(run.harness).or_insert(0.0) += cost;
-            }
-        } else {
-            self.unpriced += 1;
         }
         if matches!(
             run.outcome,
@@ -397,7 +407,7 @@ impl Sums {
             let reason = run.reason.clone();
             let reason = reason.unwrap_or_else(|| "No reason given".to_owned());
             let failure = self.failures.entry(reason).or_default();
-            failure.0 += 1;
+            *failure.0.entry(run.harness).or_insert(0) += 1;
             failure.1.clone_from(&run.id);
         }
         self.longest.push(run);
@@ -410,15 +420,21 @@ impl Sums {
         let mut failures: Vec<Failure> = self
             .failures
             .into_iter()
-            .map(|(reason, (runs, last))| Failure { reason, runs, last })
+            .map(|(reason, (by_harness, last))| Failure {
+                reason,
+                runs: by_harness.values().sum(),
+                last,
+                by_harness,
+            })
             .collect();
         failures.sort_by_key(|f| std::cmp::Reverse(f.runs));
         let days = (first..)
             .zip(self.by_day)
-            .map(|(day, by_harness)| {
+            .map(|(day, (by_harness, runs))| {
                 Ok(Day {
                     day: date(db, day)?,
                     by_harness,
+                    runs,
                 })
             })
             .collect::<rusqlite::Result<_>>()?;
@@ -530,7 +546,12 @@ impl Core {
         Ok(ActivityPage { runs, counts, more })
     }
 
-    pub(crate) fn analysis(&self, days: u32, harness: Option<Harness>) -> Result<Analysis> {
+    pub(crate) fn analysis(
+        &self,
+        days: u32,
+        harness: Option<Harness>,
+        chosen: Option<&str>,
+    ) -> Result<Analysis> {
         if !(1..=366).contains(&days) {
             return Err(Error::Invalid("Ask for 7 or 30 days.".to_owned()));
         }
@@ -552,8 +573,23 @@ impl Core {
             })?
             .collect::<rusqlite::Result<_>>()?;
 
+        let chosen = match chosen {
+            None => None,
+            Some(chosen) => {
+                let mut found = None;
+                for (index, day) in (first..=today).enumerate() {
+                    if date(db, day)? == chosen {
+                        found = Some(index);
+                    }
+                }
+                Some(found.ok_or_else(|| {
+                    Error::Invalid("That day is not among those asked for.".to_owned())
+                })?)
+            }
+        };
         let mut sums = Sums {
-            by_day: (0..days).map(|_| BTreeMap::new()).collect(),
+            by_day: (0..days).map(|_| Default::default()).collect(),
+            chosen,
             ..Sums::default()
         };
         for (id, began) in ids {

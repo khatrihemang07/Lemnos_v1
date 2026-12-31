@@ -403,6 +403,10 @@
 .an-phone-no .an-seg {
   background: none;
 }
+/* No track is drawn here, so the last toggle itself ends on the page's right edge. */
+.an-phone-no .an-controls {
+  margin-right: -2px;
+}
 .an-phone .an-btn {
   min-height: 48px;
   padding: 8px 16px;

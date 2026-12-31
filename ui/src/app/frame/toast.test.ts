@@ -30,3 +30,11 @@ describe('the Mac’s title bar strip', () => {
     expect(read('App.svelte')).toMatch(/\.rail \.drag \{[^}]*var\(--plane\)/);
   });
 });
+
+describe('the right edge on the Mac', () => {
+  it('takes Analysis’ toggles all the way to it, past their 2px of padding', () => {
+    expect(read('analysis/analysis.css')).toMatch(
+      /\.an-phone-no \.an-controls \{\s*margin-right: -2px;/,
+    );
+  });
+});

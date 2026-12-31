@@ -14,6 +14,7 @@ use std::{fs, thread};
 use super::known::{self, Known, KnownFile};
 use super::record::{Asked, Ended, Record};
 use super::runner::{AiAccess, AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
+use super::skills::Skills;
 use super::store::Book;
 use super::types::{AiAbout, AiStatus, AiTarget};
 use crate::engine::lock;
@@ -40,6 +41,8 @@ pub(crate) struct Hub {
     pub(crate) record: Record,
     listener: Arc<Listener>,
     file: KnownFile,
+    /// What each connection's tool listed.
+    pub(crate) skills: Mutex<Skills>,
     pub(crate) runs: Mutex<Runs>,
     moved: Condvar,
     /// One change to the connections at a time, so a key and its settings stay together. The only
@@ -248,6 +251,7 @@ impl Hub {
         listener: Arc<Listener>,
         models: PathBuf,
     ) -> Self {
+        let skills = Mutex::new(Skills::read(models.with_file_name("ai-skills.json")));
         let file = KnownFile::new(models);
         let runs = Runs {
             known: file.read(),
@@ -259,6 +263,7 @@ impl Hub {
             record,
             listener,
             file,
+            skills,
             runs: Mutex::new(runs),
             moved: Condvar::new(),
             edits: Mutex::new(()),

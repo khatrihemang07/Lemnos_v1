@@ -13,6 +13,8 @@ use tauri::Emitter;
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
+mod access;
+#[cfg(desktop)]
 mod count;
 #[cfg(desktop)]
 mod desktop;
@@ -135,6 +137,30 @@ async fn notices(app: tauri::AppHandle, on: Option<bool>) -> Result<notices::Sta
 #[tauri::command]
 async fn open_notice_settings(app: tauri::AppHandle, background: bool) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || notices::open_settings(&app, background))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
+/// Where macOS's Full Disk Access, Accessibility and Screen Recording stand. Never asks.
+#[cfg(desktop)]
+#[tauri::command]
+async fn mac_access() -> Result<access::Access, AppError> {
+    tauri::async_runtime::spawn_blocking(access::status)
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
+/// Opens one of those lists in System Settings. Only when the person asks.
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_access_settings(place: access::Place) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || access::open(place))
         .await
         .map_err(|e| AppError {
             details: Some(e.to_string()),
@@ -319,7 +345,9 @@ pub fn run() {
         open_notice_settings,
         ask_notice_exemption,
         desktop::pick::context_menu,
-        desktop::pick::pick_folder
+        desktop::pick::pick_folder,
+        mac_access,
+        open_access_settings
     ]);
     #[cfg(not(desktop))]
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![

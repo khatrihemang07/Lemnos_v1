@@ -6,6 +6,7 @@ mod command;
 mod drive;
 mod prices;
 mod search_path;
+mod terminal;
 mod tree;
 mod types;
 
@@ -16,6 +17,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+pub use search_path::{LoginShell, login_shell};
+pub use terminal::terminal_command;
 pub use types::*;
 
 /// Receives a run's events, one at a time, on the run's own thread.
@@ -49,7 +52,8 @@ pub trait RunHandle: Send + Sync {
 
 #[derive(Debug)]
 struct Config {
-    search_path: OnceLock<Vec<PathBuf>>,
+    /// Asked of the login shell at the first run, unless it was given.
+    found: OnceLock<LoginShell>,
     environment: Vec<(OsString, OsString)>,
     home: PathBuf,
     /// How long a tool has to leave after being asked.
@@ -69,7 +73,7 @@ impl Default for Harnesses {
 }
 
 impl Harnesses {
-    /// As this process finds them. The login shell is asked for its `PATH` at the first run.
+    /// As this process finds them. The login shell is asked for its variables at the first run.
     pub fn new() -> Self {
         let environment: Vec<_> = std::env::vars_os().collect();
         let home = std::env::var_os("HOME")
@@ -84,17 +88,21 @@ impl Harnesses {
         environment: Vec<(OsString, OsString)>,
         home: PathBuf,
     ) -> Self {
-        Self::config(OnceLock::from(search_path), environment, home)
+        let found = LoginShell {
+            search_path,
+            environment: environment.clone(),
+        };
+        Self::config(OnceLock::from(found), environment, home)
     }
 
     fn config(
-        search_path: OnceLock<Vec<PathBuf>>,
+        found: OnceLock<LoginShell>,
         environment: Vec<(OsString, OsString)>,
         home: PathBuf,
     ) -> Self {
         Self {
             config: Arc::new(Config {
-                search_path,
+                found,
                 environment,
                 home,
                 grace: Duration::from_secs(3),

@@ -407,6 +407,9 @@ pub struct Send {
     pub chat: Option<String>,
     /// The message.
     pub text: String,
+    /// The bare name of the skill the message begins with, as `/name`.
+    #[serde(default)]
+    pub skill: Option<String>,
     /// Another profile hands the chat over.
     #[serde(default)]
     pub profile: Option<String>,

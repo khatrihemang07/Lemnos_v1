@@ -2,7 +2,9 @@
 // data. For the dev page and the tests.
 import { CONTRACT } from '../../lib/client/bindings';
 import type {
+  Access,
   DeviceInfo,
+  MacAccess,
   NoticeStatus,
   Notices,
   Saved,
@@ -237,9 +239,24 @@ export function fakeTransport(options: Options = {}) {
     },
   };
 
+  /** Mac access: what is on, and which lists were asked to be opened. */
+  const access = {
+    status: { fullDisk: false, accessibility: false, screenRecording: false } as MacAccess,
+    opens: [] as (keyof MacAccess)[],
+  };
+  const reach: Access = {
+    status: async () => ({ ...access.status }),
+    open: async (place) => void access.opens.push(place),
+    onChanged(listener) {
+      window.addEventListener('focus', listener);
+      return () => window.removeEventListener('focus', listener);
+    },
+  };
+
   const transport: Transport = {
     host: options.host ?? false,
     notices: options.host || device.platform === 'android' ? controls : undefined,
+    access: options.host && device.platform !== 'android' ? reach : undefined,
     shown: () => calls.push(['shown', null]),
     device: async () => ({ ...device }),
     async send(method, params) {
@@ -317,6 +334,7 @@ export function fakeTransport(options: Options = {}) {
   return {
     transport,
     notices,
+    access,
     chats,
     device,
     calls,

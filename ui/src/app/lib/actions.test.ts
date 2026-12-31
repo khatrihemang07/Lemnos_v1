@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chatItems, taker } from './actions';
-import type { MenuItem, Profile } from './contract';
+import type { ChatRow, MenuItem, Profile } from './contract';
 import { row } from './testing';
 
 const profiles: Profile[] = [
@@ -26,7 +26,7 @@ describe('chatItems', () => {
     const only = give && give !== '-' ? give.sub?.[0] : undefined;
     const item = only && only !== '-' ? only.sub?.[0] : undefined;
     if (!item || item === '-') throw new Error('no item');
-    expect(item.label).toBe('Its own default');
+    expect(item.label).toBe('Default, as in the terminal');
     item.run!();
     expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: undefined });
   });
@@ -38,7 +38,7 @@ describe('chatItems', () => {
     expect(give.label).toBe('Continue with');
     const codex = give.sub?.[1];
     if (codex && codex !== '-') {
-      const model = codex.sub?.[0];
+      const model = codex.sub?.[1];
       if (model && model !== '-') model.run?.();
     }
     expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: 'Luna' });
@@ -77,7 +77,7 @@ describe('chatItems', () => {
     const other = give.sub?.[1];
     expect(own !== '-' && own?.off).toBe(true);
     if (other && other !== '-') {
-      const model = other.sub?.[0];
+      const model = other.sub?.[1];
       if (model && model !== '-') model.run?.();
     }
     expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: 'Luna' });
@@ -115,5 +115,21 @@ describe('chatItems', () => {
   it('picks a taker on another harness', () => {
     expect(taker(row(), profiles)?.id).toBe('codex');
     expect(taker(row(), profiles.slice(0, 1))).toBeUndefined();
+  });
+});
+
+describe('continue in terminal', () => {
+  const chat = { id: 'a', harness: 'claude', state: 'idle' } as ChatRow;
+  const at = { away: false, profiles: [], shown: true };
+  const named = (items: MenuItem[]) =>
+    items.some((i) => i !== '-' && i.label === 'Continue in terminal');
+  const does = { open() {}, act() {}, rename() {}, copy() {}, remove() {} };
+
+  it('is offered where the app can, and never for an own address', () => {
+    expect(named(chatItems(chat, at, { ...does, terminal() {} }))).toBe(true);
+    expect(named(chatItems(chat, at, does))).toBe(false);
+    expect(named(chatItems({ ...chat, harness: 'address' }, at, { ...does, terminal() {} }))).toBe(
+      false,
+    );
   });
 });

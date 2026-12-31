@@ -314,3 +314,12 @@ pub struct AiRequestPage {
     /// Ask with this as `before` for the older ones; absent when there are none.
     pub next: Option<u32>,
 }
+
+/// Something a tool can be asked to do by name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AiSkill {
+    /// Its bare name.
+    pub name: String,
+    /// What the tool says it is for.
+    pub description: String,
+}

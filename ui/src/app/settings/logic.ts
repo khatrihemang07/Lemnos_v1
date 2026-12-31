@@ -51,6 +51,7 @@ const INDEX: [SectionId, string, string, string][] = [
   ['notify', 'notifyFailed', 'When a task fails', 'notification error'],
   ['notify', 'quiet', 'Quiet hours', 'do not disturb night mute'],
   ['data', 'stored', 'What is stored', 'privacy where size'],
+  ['data', 'macAccess', 'Mac access', 'full disk accessibility screen recording permission'],
   ['data', 'keepActivity', 'Keep step details for', 'history retention activity output diffs'],
   ['data', 'export', 'Export', 'download backup'],
   ['data', 'wipe', 'Delete all', 'erase clear remove'],
@@ -64,7 +65,7 @@ export type Kind = 'mac' | 'android' | 'browser';
 
 /** Whether a device of this kind has the row. */
 function has(kind: Kind, section: SectionId, row: string): boolean {
-  if (row === 'soundWhenDone') return kind === 'mac';
+  if (row === 'soundWhenDone' || row === 'macAccess') return kind === 'mac';
   // Opening at login is the Mac's own matter.
   if (row === 'openAtLogin') return kind !== 'browser';
   return section !== 'notify' || kind !== 'browser';

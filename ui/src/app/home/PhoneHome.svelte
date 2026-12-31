@@ -4,7 +4,7 @@
   import AwayNote from '../states/AwayNote.svelte';
   import NewWaiting from '../states/NewWaiting.svelte';
   import NoProfile from '../states/NoProfile.svelte';
-  import { groups, headline } from '../lib/words';
+  import { groups, headline, shortFolder } from '../lib/words';
   import PhoneScreen from './PhoneScreen.svelte';
   import Row from './Row.svelte';
 
@@ -30,6 +30,7 @@
     <button class="line" disabled={shell.away} onclick={() => shell.fresh()}>Find or ask anything</button>
     <button class="who" data-who="home" onclick={(e) => shell.pickProfile('home', e.currentTarget)}><span>{who.name}</span><span>{modelName(who.model)}</span></button>
   </div>
+  <button class="folder" data-folder disabled={shell.away} aria-label="Work folder: {shell.homeFolder}" onclick={() => shell.show(shell.folderItems('home'), 0, 0, 'Work folder')}>Folder: {shortFolder(shell.homeFolder)}</button>
   {#each lists as list, i (list[0]!.id)}
     {#each list as c, j (c.id)}<Row chat={c} gap={i > 0 && j === 0} />{/each}
   {:else}
@@ -38,7 +39,8 @@
 </PhoneScreen>
 
 <style>
-  .askline { display: flex; align-items: flex-end; gap: 12px; margin: 0 20px 24px; }
+  .askline { display: flex; align-items: flex-end; gap: 12px; margin: 0 20px; }
+  .folder { min-height: 48px; margin: 0 20px 16px; max-width: calc(100% - 40px); font-size: 13px; color: var(--l3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .line { flex: 1; min-height: 48px; font-size: 20px; color: var(--l3); border-bottom: 1px solid var(--edge); text-align: left; white-space: nowrap; overflow: hidden; }
   .who { min-height: 48px; max-width: 45%; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; font-size: 13px; line-height: 18px; color: var(--l3); flex: none; }
   .who span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

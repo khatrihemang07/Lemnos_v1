@@ -11,6 +11,7 @@ import type {
   Profile,
   Queries,
   RunRow,
+  Skill,
   Step,
   StepKind,
 } from '../lib/contract';
@@ -104,6 +105,14 @@ const SCRIPTS: Record<string, Script> = {
     text: 'Mostly old build files:\n\n- **38 GB** old build files, in 11 projects\n- **14 GB** phone simulators\n- **11 GB** photos\n\nNothing was deleted. The build files can all be made again.',
     files: [],
   },
+  quick: {
+    steps: Array.from(
+      { length: 12 },
+      (_, i): Plan => ['read', `Reading part ${i + 1}`, `Read part ${i + 1}`, 1],
+    ),
+    text: 'All twelve parts are read.',
+    files: [],
+  },
   any: {
     steps: [
       ['think', 'Thinking', 'Thought about it', 2],
@@ -114,6 +123,24 @@ const SCRIPTS: Record<string, Script> = {
     text: 'Done. I made the change and checked it.',
     files: [{ path: 'main.ts', added: 14, removed: 3, diff: '-const old = 1;\n+const next = 2;' }],
   },
+};
+
+const skill = (name: string, description: string): Skill => ({ name, description });
+const SKILLS: Record<string, Skill[]> = {
+  claude: [
+    skill('tdd', 'Write the test first, then the code that passes it'),
+    skill('code-review', 'Review the changes for bugs and unclear parts'),
+    skill('research', 'Look into a question and write down what was found'),
+    skill('release-notes', 'Turn the last changes into notes a person can read'),
+    skill('tidy', 'Sort a folder and say what moved'),
+  ],
+  codex: [
+    skill('code-review', 'Review the changes for bugs and unclear parts'),
+    skill('tdd-loop', 'Red, green, then tidy'),
+    skill('plan', 'Write the steps before starting'),
+  ],
+  commandCode: [skill('commit', 'Write the commit message and commit')],
+  address: [],
 };
 
 const DAY = 86_400_000;
@@ -195,6 +222,16 @@ export class FakeClient implements Client {
     }
     const answer = (value: unknown) => structuredClone(value) as Queries[N]['answer'];
     if (name === 'folders') return answer(['~/Lemnos', '~/Code/ledger', '~/Pictures/Lisbon']);
+    if (name === 'skills') {
+      const { profile } = input as Queries['skills']['input'];
+      return answer(SKILLS[PROFILES.find((p) => p.id === profile)?.harness ?? 'address']);
+    }
+    if (name === 'terminalCommand') {
+      const { row, runs } = this.#get((input as Queries['terminalCommand']['input']).chat);
+      if (!runs.length) throw new Error('This chat has not started yet.');
+      const tool = row.harness === 'commandCode' ? 'cmd' : row.harness;
+      return answer(`cd ${row.folder} && ${tool} --resume ${row.id}`);
+    }
     if (name === 'list') {
       const archived = !!(input as Queries['list']['input']).archived;
       const rows = this.#chats.map((c) => this.#row(c)).filter((r) => r.archived === archived);
@@ -333,7 +370,7 @@ export class FakeClient implements Client {
     if (!p) return;
     row.profile = p.id;
     row.harness = p.harness;
-    row.model = model ?? p.models[0];
+    row.model = model;
   }
 
   #send({ chat, text, profile, model, folder }: Acts['send']['input']): string {
@@ -342,7 +379,7 @@ export class FakeClient implements Client {
     if (chat) c = this.#get(chat);
     else {
       const id = `n${++this.#n}`;
-      const title = text.length > 34 ? `${text.slice(0, 33).trim()}…` : text;
+      const title = text.length > 80 ? `${text.slice(0, 79).trim()}…` : text;
       c = this.#chat({ id, title, folder: folder || '~/Lemnos' });
       this.#chats.push(c);
     }
@@ -350,7 +387,9 @@ export class FakeClient implements Client {
     this.#say(c, 'user', text);
     c.row.at = this.#now();
     c.row.unread = false;
-    if (!this.#jobs.has(c.row.id) && !this.#queue.includes(c.row.id)) this.#begin(c);
+    // Short steps one after another, to see that the status holds still.
+    const script = text.includes('quickly') ? 'quick' : undefined;
+    if (!this.#jobs.has(c.row.id) && !this.#queue.includes(c.row.id)) this.#begin(c, script);
     return c.row.id;
   }
 

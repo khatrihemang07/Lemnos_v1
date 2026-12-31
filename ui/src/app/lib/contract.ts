@@ -1,6 +1,6 @@
 // The chat module's types, generated from Rust (`make bindings`), and the `Client` that every
 // screen is given. Screens never reach the engine any other way.
-import type { Notices } from '../../lib/client/transport';
+import type { Access, Notices } from '../../lib/client/transport';
 import type * as Rust from '../../modules/chat/types';
 
 /** Rust leaves out what it has not got, so nothing read is ever `null`. */
@@ -23,6 +23,7 @@ export type ChatView = Read<Rust.ChatView>;
 export type RunView = Read<Rust.RunView>;
 export type Analysis = Read<Rust.Analysis>;
 export type Profile = Read<Rust.Profile>;
+export type Skill = Read<Rust.Skill>;
 
 /** `module_query('chat', name, input)` */
 export type Queries = {
@@ -92,6 +93,8 @@ export interface Client {
   pickFolder?(): Promise<string | undefined>;
   /** The Mac and phone apps' notices. */
   notices?: Notices;
+  /** The Mac app's view of what macOS lets it reach. */
+  access?: Access;
 }
 
 /** Said where there is nothing to show: a browser keeps no copy to speak of. */

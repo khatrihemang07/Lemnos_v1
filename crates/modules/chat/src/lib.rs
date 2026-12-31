@@ -13,7 +13,7 @@ use lemnos_chat::{ChatLibrary, Config, Harness, Retention, Runner, SystemClock};
 use lemnos_core::{
     Ai, AiPurpose, AppError, Change, KeepActivity, Manifest, Module, ModuleContext, Note,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::{Type, Types};
 
@@ -43,8 +43,25 @@ pub struct Profile {
     pub is_default: bool,
 }
 
+/// Something the chosen AI can be asked to do by name, with `/`.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct Skill {
+    /// Its bare name.
+    pub name: String,
+    /// What it is for.
+    pub description: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfSkills {
+    profile: String,
+    #[serde(default)]
+    folder: Option<String>,
+}
+
 /// `query` names, with the TypeScript of their input and result.
-pub const QUERIES: [(&str, &str, &str); 9] = [
+pub const QUERIES: [(&str, &str, &str); 11] = [
     ("list", "{ archived?: boolean }", "ChatRow[]"),
     (
         "chat",
@@ -66,6 +83,8 @@ pub const QUERIES: [(&str, &str, &str); 9] = [
     ),
     ("folders", "Record<string, never>", "string[]"),
     ("profiles", "Record<string, never>", "Profile[]"),
+    ("skills", "{ profile: string; folder?: string }", "Skill[]"),
+    ("terminalCommand", "{ chat: string }", "string"),
 ];
 
 /// `act` names, with the TypeScript of their input. The `message` of `send`'s outcome is the
@@ -73,7 +92,7 @@ pub const QUERIES: [(&str, &str, &str); 9] = [
 pub const ACTS: [(&str, &str); 14] = [
     (
         "send",
-        "{ chat?: string; text: string; profile?: string; model?: string; folder?: string }",
+        "{ chat?: string; text: string; skill?: string; profile?: string; model?: string; folder?: string }",
     ),
     ("stop", "{ chat: string }"),
     ("stopAll", "Record<string, never>"),
@@ -117,6 +136,7 @@ pub fn types(types: Types) -> Types {
         .register::<lemnos_chat::ActivityPage>()
         .register::<lemnos_chat::Analysis>()
         .register::<Profile>()
+        .register::<Skill>()
 }
 
 /// The module.
@@ -298,13 +318,31 @@ impl Module for ChatModule {
         Ok(())
     }
 
-    fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
+    fn query(&self, name: &str, mut input: Value) -> Result<Value, AppError> {
         let open = self.open()?;
         // `ended` is for the hosts' notices: the interface has no types for it.
         if name != "ended" && !QUERIES.iter().any(|(query, ..)| *query == name) {
             return Err(AppError::not_found(format!(
                 "There is nothing called {name} to read."
             )));
+        }
+        if name == "skills" {
+            self.expand(&mut input);
+            let of: OfSkills = serde_json::from_value(input)
+                .map_err(|e| AppError::validation(format!("Not understood: {e}")))?;
+            let folder = of
+                .folder
+                .map_or_else(|| self.home.join("Lemnos"), PathBuf::from);
+            let skills: Vec<_> = open
+                .ai
+                .skills(&of.profile, &folder)
+                .into_iter()
+                .map(|s| Skill {
+                    name: s.name,
+                    description: s.description,
+                })
+                .collect();
+            return Ok(json!(skills));
         }
         if name != "profiles" {
             return open.library.query(name, input).map_err(failed);

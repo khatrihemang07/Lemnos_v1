@@ -1,0 +1,3 @@
+{"id":1,"result":{"userAgent":"invented"}}
+{"method":"remoteControl/status/changed","params":{}}
+{"id":2,"result":{"data":[{"cwd":"/work","errors":[],"skills":[{"name":"say-lemon","description":"Say lemon and the word given","enabled":true,"scope":"repo"},{"name":"old-shells","description":"Switched off","enabled":false,"scope":"user"},{"name":"pack:sort-shells","description":"Sort the invented shells","enabled":true,"scope":"user"}]}]}}

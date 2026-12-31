@@ -14,7 +14,7 @@ pub enum Touched {
 }
 
 /// Changes put together, for whoever hears of several at once. It serialises as
-/// `{ "modules": ["mail"] }`, or `{ "modules": null }` for everything.
+/// `{ "modules": ["chat"] }`, or `{ "modules": null }` for everything.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
     everything: bool,

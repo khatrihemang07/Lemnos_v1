@@ -1,0 +1,724 @@
+/** An in-memory engine behind the same `call` API, with invented data and the test modules. */
+import {
+  type ActivityEntry,
+  type AiChoice,
+  type AiConnection,
+  type AiDraft,
+  type AiFound,
+  type AiRequestRow,
+  type AiUsageView,
+  type AiView,
+  type BrowserAccess,
+  CONTRACT,
+  type CoreSettings,
+  type DeviceKind,
+  type EngineInfo,
+  type HomeView,
+  type ModuleInfo,
+  type PairedDevice,
+  type PairingCode,
+} from '../lib/client/bindings';
+import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
+import { type FakeErrands, fakeErrands } from './fake-errands';
+import { fakeLedger } from './fake-ledger';
+import { type FakePost, fakePost } from './fake-post';
+import { CONTRACT as ERRANDS } from './modules/errands';
+import { CONTRACT as LEDGER } from './modules/ledger';
+import { CONTRACT as POST } from './modules/post';
+
+type Params = Record<string, never> & {
+  id: string;
+  enabled: boolean;
+  patch: Partial<CoreSettings>;
+  module: string;
+  name: string;
+  input: Record<string, string>;
+  undo: { module: string; token: string };
+};
+
+type Id = 'post' | 'errands' | 'ledger';
+const NAMES: Record<Id, string> = { post: 'Post', errands: 'Errands', ledger: 'Ledger' };
+const CONTRACTS: Record<Id, string> = { post: POST, errands: ERRANDS, ledger: LEDGER };
+
+const module = (id: Id): ModuleInfo => ({
+  contract: CONTRACTS[id],
+  id,
+  name: NAMES[id],
+  description: `${NAMES[id]} module`,
+  prerequisites: [],
+  status: { state: 'on' },
+  settings: [],
+});
+
+export type FakeOptions = {
+  modules?: Id[];
+  /** What Errands holds. */
+  errands?: FakeErrands;
+  engine?: Partial<EngineInfo>;
+  settings?: Partial<CoreSettings>;
+  /** Modules that failed to start, with why; `retry` is what starting them again reports. */
+  failed?: { id: Id; reason: string; retry: string };
+  /** Offer the first post under Home's new post. */
+  fresh?: boolean;
+  /** Ledger describes a setting the engine can refuse, as some module's might. */
+  limit?: boolean;
+  /** The waiting rows' button archives at once, without opening the item. */
+  quick?: boolean;
+  /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
+  past?: boolean;
+  /** Every module is turned off. */
+  off?: boolean;
+  /** The waiting rows' button label. */
+  action?: string;
+  /** The device the interface runs on; the engine's own Mac unless said. */
+  device?: Partial<DeviceInfo>;
+  /** Activity, newest first. */
+  activity?: Partial<ActivityEntry>[];
+  /** Devices already paired. */
+  paired?: PairedDevice[];
+  browser?: Partial<BrowserAccess>;
+  /** Contracts that differ from this interface's. */
+  contracts?: Partial<Record<Id, string>>;
+  /** What the engine says when pairing is tried. */
+  refuses?: string;
+  /** How long a new code lasts. */
+  secondsLeft?: number;
+  /** AI connections; none, and no tools found, unless said. */
+  ai?: FakeAi;
+  /** Post cannot be turned on until it has an AI connection. */
+  needsAi?: boolean;
+  /** What Post holds, where it differs from three short posts. */
+  post?: FakePost;
+};
+
+export type FakeAi = {
+  tools?: boolean;
+  found?: AiFound[];
+  connections?: (Partial<AiConnection> & Pick<AiConnection, 'id' | 'name' | 'target'>)[];
+  choices?: Record<string, AiChoice>;
+  /** What an endpoint answers when asked for its models; absent when it cannot be asked. */
+  models?: string[];
+  /** What the requests came to; nothing unless said. */
+  usage?: Partial<Record<'month' | 'all', AiUsageView>>;
+  /** The requests made, newest first, listed two at a time. */
+  requests?: AiRequestRow[];
+};
+
+const NO_USAGE: AiUsageView = {
+  total: {
+    requests: 0,
+    failed: 0,
+    tokensIn: null,
+    tokensOut: null,
+    fresh: null,
+    cacheRead: null,
+    cacheWritten: null,
+    thinking: null,
+    usd: null,
+    usdWorkedOut: 0,
+    noCost: 0,
+    priced: 0,
+  },
+  rows: [],
+  models: [],
+  connections: [],
+  days: [],
+  unpriced: [],
+};
+
+export const MAC = 'Sam’s MacBook';
+
+/** A phone paired with the Mac. */
+export const PHONE: Partial<DeviceInfo> = {
+  platform: 'android',
+  name: 'Sam’s phone',
+  role: 'companion',
+  engineName: MAC,
+  canPair: true,
+};
+
+const SAVED = ['engine_info', 'modules_list', 'settings_get', 'home', 'module_query'];
+const PAGE = 3;
+
+const entry = (partial: Partial<ActivityEntry>, id: number): ActivityEntry => ({
+  id,
+  module: 'post',
+  kind: 'reply',
+  title: `Reply ${id}`,
+  detail: 'Ada Vale',
+  at: '2026-12-26T10:00',
+  item: null,
+  device: MAC,
+  here: true,
+  state: 'done',
+  count: 1,
+  undo: null,
+  undoneAt: null,
+  ...partial,
+});
+
+export function fakeEngine(options: FakeOptions = {}) {
+  const ids = options.modules ?? ['post', 'ledger'];
+  const calls: { method: string; params: unknown }[] = [];
+  let settings: CoreSettings = {
+    theme: 'light',
+    textSize: 'standard',
+    scene: 'day',
+    sidebarWidth: 232,
+    sidebarCollapsed: false,
+    figuresCollapsed: false,
+    figuresOrder: [],
+    figuresHidden: [],
+    menuBarIcon: false,
+    openAtLogin: false,
+    ...options.settings,
+  };
+  const modules = ids.map(module);
+  for (const m of modules) {
+    const differs = options.contracts?.[m.id as Id];
+    if (differs) m.contract = differs;
+  }
+  let device: DeviceInfo = {
+    platform: 'macos',
+    name: 'This Mac',
+    role: 'engine',
+    engineName: null,
+    removed: false,
+    canPair: false,
+    ...options.device,
+  };
+  const count = options.activity?.length ?? 0;
+  const activity = (options.activity ?? []).map((a, i) => entry(a, count - i));
+  let paired = [...(options.paired ?? [])];
+  let pairing: PairingCode | null = null;
+  let browser: BrowserAccess = {
+    enabled: false,
+    state: 'off',
+    address: null,
+    ...options.browser,
+  };
+  const devicesView = () => ({ devices: paired, pairing, browser });
+  const copies = new Map<string, Saved>();
+  const copyKey = (method: string, params: unknown) =>
+    `${method} ${JSON.stringify(params ?? null)}`;
+  if (options.off) for (const m of modules) m.status = { state: 'off' };
+  const { failed } = options;
+  if (failed)
+    modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };
+  const postInfo = modules.find((m) => m.id === 'post');
+  if (postInfo) {
+    postInfo.settings = [
+      {
+        key: 'signature',
+        label: 'Signature',
+        help: null,
+        group: 'Writing',
+        control: { type: 'text', default: 'Sam', multiline: false, placeholder: null },
+      },
+    ];
+  }
+  postInfo?.settings.unshift({
+    key: 'frequency',
+    label: 'Check for post',
+    help: null,
+    group: null,
+    control: {
+      type: 'choice',
+      default: '5',
+      options: ['5', '15', '30', '60'].map((value) => ({ value, label: `Every ${value} minutes` })),
+    },
+  });
+  const errandsInfo = modules.find((m) => m.id === 'errands');
+  errandsInfo?.settings.push({
+    key: 'post_codes',
+    label: 'Get sign-up codes from Post',
+    help: null,
+    group: null,
+    control: { type: 'toggle', default: false },
+  });
+  const ledgerInfo = modules.find((m) => m.id === 'ledger');
+  if (ledgerInfo && options.limit) {
+    ledgerInfo.settings = [
+      {
+        key: 'limit',
+        label: 'Monthly limit',
+        help: null,
+        group: null,
+        control: { type: 'text', default: '1800', multiline: false, placeholder: null },
+      },
+    ];
+  }
+  postInfo?.settings.push({
+    key: 'tone',
+    label: 'Writing tone',
+    help: null,
+    group: 'Writing',
+    control: {
+      type: 'choice',
+      default: 'neutral',
+      options: [
+        { value: 'brief', label: 'Brief' },
+        { value: 'neutral', label: 'Neutral' },
+        { value: 'warm', label: 'Warm' },
+      ],
+    },
+  });
+  if (options.needsAi && postInfo) {
+    postInfo.status = { state: 'off' };
+    postInfo.prerequisites = [{ id: 'ai_connection', label: 'An AI connection', met: false }];
+  }
+  let connections: AiConnection[] = (options.ai?.connections ?? []).map((c, i) => ({
+    hasKey: false,
+    status: { state: 'untested' },
+    isDefault: i === 0,
+    ...structuredClone(c),
+  }));
+  const choices: Record<string, AiChoice> = { ...options.ai?.choices };
+  let added = connections.length;
+  const refusals: Record<string, { code: string; message: string }> = {};
+  const aiView = (): AiView => ({
+    tools: options.ai?.tools ?? true,
+    connections,
+    modules: modules.map((m) => ({ module: m.id, choice: choices[m.id] ?? { use: 'default' } })),
+  });
+  const invalid = (text: string) => ({ code: 'validation', message: text, details: null });
+  const connection = (id: string) => {
+    const found = connections.find((c) => c.id === id);
+    if (!found) throw { code: 'not_found', message: 'No such connection.', details: null };
+    return found;
+  };
+  function saveConnection(draft: AiDraft) {
+    const before = draft.id ? connection(draft.id) : null;
+    const { target } = draft;
+    if (!draft.name.trim()) throw invalid('Give this connection a name.');
+    if (target.kind === 'endpoint' && !/^https?:\/\//.test(target.address))
+      throw invalid('Enter a full address starting with http:// or https://');
+    const moved =
+      before?.hasKey &&
+      before.target.kind === 'endpoint' &&
+      target.kind === 'endpoint' &&
+      before.target.address !== target.address;
+    if (moved && draft.key === null) throw invalid('Enter the key again for the new address.');
+    const next: AiConnection = {
+      id: before?.id ?? `c${++added}`,
+      name: draft.name,
+      target,
+      hasKey: target.kind === 'endpoint' && (draft.key === null ? !!before?.hasKey : !!draft.key),
+      status: { state: 'untested' },
+      isDefault: before?.isDefault ?? !connections.length,
+    };
+    connections = before
+      ? connections.map((c) => (c.id === next.id ? next : c))
+      : [...connections, next];
+    return aiView();
+  }
+  function removeConnection(id: string) {
+    const gone_ = connection(id);
+    connections = connections.filter((c) => c.id !== id);
+    for (const [module_, choice] of Object.entries(choices))
+      if (choice.use === 'connection' && choice.id === id) delete choices[module_];
+    const next = gone_.isDefault ? connections[0] : undefined;
+    if (next) next.isDefault = true;
+    const also = next ? ` ${next.name} is now the default.` : '';
+    return { message: `${gone_.name} removed.${also}`, undo: null };
+  }
+  const stored: Record<string, string | boolean> = {};
+  /** Calls waiting to be let through, by method. */
+  const gates: { method: string; open: Promise<void> }[] = [];
+  const post = fakePost(options.post);
+  const errands = fakeErrands(options.errands);
+  const ledger = fakeLedger();
+  const history: (() => void)[] = [];
+  const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
+
+  function home(): HomeView {
+    return {
+      now: { date: '2026-12-26', time: '10:20' },
+      waiting: on('post')
+        ? post.waiting().map((m) => ({
+            item: { module: 'post', id: m.id },
+            title: m.title,
+            subtitle: m.subtitle,
+            since: m.since,
+            action: options.action ?? 'Reply',
+            quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
+          }))
+        : [],
+      figures: modules
+        .filter((m) => m.status.state === 'on')
+        .map((m) => ({
+          module: m.id,
+          figure: {
+            value: '3',
+            unit: m.id === 'post' ? 'unread' : 'things',
+            detail: null,
+            bar: null,
+            link: null,
+          },
+        })),
+      fresh:
+        options.fresh && on('post')
+          ? [
+              {
+                module: 'post',
+                heading: 'New post',
+                rows: [
+                  {
+                    item: { module: 'post', id: 'm2' },
+                    title: 'Ben Orr',
+                    subtitle: 'Draft contract',
+                    when: '09:00',
+                  },
+                ],
+              },
+            ]
+          : [],
+      comingUp: options.past ? [{ date: '2026-12-29', title: 'Rent is due', item: null }] : [],
+      activity: options.past
+        ? [
+            entry(
+              {
+                module: 'ledger',
+                title: 'Corner Market',
+                detail: 'Groceries',
+                undo: { module: 'ledger', token: 'u1' },
+              },
+              1,
+            ),
+          ]
+        : activity.slice(0, 5),
+    };
+  }
+
+  const params = (p: unknown) => p as Record<string, unknown> | null;
+  function answer(method: string, p: Params): unknown {
+    switch (method) {
+      case 'engine_info':
+        return {
+          version: '0.1.0',
+          contract: CONTRACT,
+          sandbox: false,
+          deviceName: 'This Mac',
+          platform: 'macos',
+          status: { state: 'ready' },
+          dataFolder: '/data/lemnos',
+          notice: null,
+          ...options.engine,
+        } satisfies EngineInfo;
+      case 'modules_list':
+        return modules;
+      case 'module_set_enabled': {
+        const found = modules.find((m) => m.id === p.id)!;
+        found.status =
+          p.enabled && failed?.id === p.id
+            ? { state: 'failed', reason: failed.retry }
+            : { state: p.enabled ? 'on' : 'off' };
+        return structuredClone(modules);
+      }
+      case 'settings_get':
+        return settings;
+      case 'settings_set':
+        settings = { ...settings, ...p.patch };
+        return settings;
+      case 'home':
+        return home();
+      case 'module_query':
+        if (p.module === 'post') return post.query(p.name, p.input);
+        if (p.module === 'errands') return errands.query(p.name, p.input);
+        return ledger.query(p.name, p.input);
+      case 'module_settings_get':
+      case 'module_setting_set': {
+        const q = p as unknown as { key?: string; value?: string | boolean };
+        if (q.key === 'limit' && !(Number(q.value) > 0)) {
+          throw { code: 'validation', message: 'Enter a limit above zero.', details: null };
+        }
+        if (q.key) stored[q.key] = q.value!;
+        return { signature: 'Sam', ...stored };
+      }
+      case 'module_data_remove':
+        return { message: 'Data removed.', undo: null };
+      case 'module_act': {
+        const by = { post, errands, ledger }[p.module as Id];
+        const done = by.act(p.name, p.input);
+        if (done.undo) history.push(done.undo);
+        const undo = done.undo ? { module: p.module, token: done.token } : null;
+        return { message: done.message, undo };
+      }
+      case 'undo': {
+        const token = (p.undo as { token: string }).token;
+        const done = activity.find((a) => a.undo?.token === token);
+        if (done) {
+          done.undoneAt = '2026-12-26T10:24';
+          done.undo = null;
+        }
+        history.pop()?.();
+        return { message: 'Undone.', undo: null };
+      }
+      case 'activity_page': {
+        const q = (params(p) ?? {}) as {
+          before?: number;
+          module?: string;
+          device?: string;
+          words?: string;
+        };
+        const nameOf = (m: string | null) => modules.find((x) => x.id === m)?.name ?? 'Lemnos';
+        const words = (q.words ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+        const found = activity.filter(
+          (a) =>
+            (q.before === undefined || a.id < q.before) &&
+            (!q.module || (a.module ?? 'lemnos') === q.module) &&
+            (!q.device || a.device === q.device) &&
+            words.every((w) =>
+              `${a.title} ${a.detail} ${nameOf(a.module)} ${a.device}`.toLowerCase().includes(w),
+            ),
+        );
+        return {
+          entries: found.slice(0, PAGE),
+          next: found.length > PAGE ? found[PAGE - 1]!.id : null,
+          modules: [...new Set(activity.map((a) => a.module ?? 'lemnos'))],
+          devices: [...new Set(activity.map((a) => a.device))],
+        };
+      }
+      case 'devices_list':
+        return devicesView();
+      case 'device_pair_start': {
+        const kind = (p as unknown as { kind: DeviceKind }).kind;
+        const phone = kind === 'android';
+        pairing = {
+          kind,
+          qr: 'M0 0h7v7h-7z',
+          qrSize: 33,
+          address: phone ? 'sams-macbook.local' : 'https://sams-macbook.example.ts.net',
+          code: '4821 0937',
+          secondsLeft: options.secondsLeft ?? 120,
+        };
+        return devicesView();
+      }
+      case 'device_pair_cancel':
+        pairing = null;
+        return devicesView();
+      case 'device_remove':
+        paired = paired.filter((d) => d.id !== p.id);
+        return devicesView();
+      case 'browser_access_set':
+        browser = p.enabled
+          ? { enabled: true, state: 'ready', address: 'https://sams-macbook.example.ts.net' }
+          : { enabled: false, state: 'off', address: null };
+        return devicesView();
+      case 'ai_view':
+        return aiView();
+      case 'ai_usage':
+        return (
+          options.ai?.usage?.[(p as unknown as { period: 'month' | 'all' }).period] ?? NO_USAGE
+        );
+      case 'ai_requests': {
+        const older = (options.ai?.requests ?? []).filter((r) => r.id < Number(p.before ?? 1e9));
+        return { requests: older.slice(0, 2), next: older.length > 2 ? older[1]!.id : null };
+      }
+      case 'ai_found':
+        return options.ai?.found ?? [];
+      case 'ai_models':
+        if (!options.ai?.models) throw invalid('Could not ask for the models.');
+        return options.ai.models;
+      case 'ai_connection_save':
+        return saveConnection((p as unknown as { draft: AiDraft }).draft);
+      case 'ai_connection_remove':
+        return removeConnection(p.id);
+      case 'ai_connection_test':
+        connection(p.id).status = { state: 'testing' };
+        return aiView();
+      case 'ai_default_set':
+        connection(p.id);
+        for (const c of connections) c.isDefault = c.id === p.id;
+        return aiView();
+      case 'ai_module_set':
+        choices[p.module] = (p as unknown as { choice: AiChoice }).choice;
+        return aiView();
+      default:
+        throw { code: 'not_found', message: `No method ${method}.`, details: null };
+    }
+  }
+
+  let down = false;
+  let lost: { code: string; message: string } | null = null;
+  let frozen: Promise<void> | null = null;
+  let changed: (modules?: string[] | null) => void = () => {};
+  let checking = () => {};
+  let silent = () => {};
+
+  function become(next: Partial<DeviceInfo>) {
+    device = { ...device, ...next };
+    return device;
+  }
+  const connect = async (): Promise<DeviceInfo> => {
+    if (options.refuses) throw { code: 'validation', message: options.refuses, details: null };
+    return become({ role: 'companion', engineName: MAC, removed: false });
+  };
+
+  const transport: Transport = {
+    async device() {
+      return { ...device };
+    },
+    async send(method, params) {
+      calls.push({ method, params });
+      // This device's own look is answered by the device itself.
+      const own =
+        device.role !== 'engine' &&
+        method === 'settings_set' &&
+        Object.keys((params as { patch: object }).patch).every(
+          (key) => key === 'theme' || key === 'textSize',
+        );
+      if (down && !own) throw new TypeError('Failed to fetch');
+      // Saying a post was seen is no change the user waits for.
+      const seen = (params as { name?: string } | null)?.name === 'opened';
+      if (frozen && method === 'module_act' && !seen) {
+        const thawed = frozen;
+        frozen = null;
+        await thawed;
+        throw { code: 'unreachable', message: 'Could not reach your Mac.' };
+      }
+      if (lost && method === 'module_act' && !seen) {
+        checking();
+        const error = lost;
+        await new Promise((r) => setTimeout(r, 30));
+        throw error;
+      }
+      const refusal = refusals[method];
+      if (refusal) {
+        delete refusals[method];
+        throw { details: null, ...refusal };
+      }
+      const reply = structuredClone(answer(method, (params ?? {}) as Params));
+      if (SAVED.includes(method)) {
+        const asked = (params as { module?: string } | null)?.module;
+        copies.set(copyKey(method, params), {
+          value: structuredClone(reply),
+          at: Date.now(),
+          contract:
+            method === 'module_query'
+              ? modules.find((m) => m.id === asked)!.contract
+              : (options.engine?.contract ?? CONTRACT),
+        });
+      }
+      const at = gates.findIndex((g) => g.method === method);
+      if (at >= 0) await gates.splice(at, 1)[0]!.open;
+      return reply;
+    },
+    async saved(method, params) {
+      return device.role === 'companion'
+        ? structuredClone(copies.get(copyKey(method, params)) ?? null)
+        : null;
+    },
+    pair: {
+      scan: connect,
+      code: connect,
+      leave: async () => become({ role: 'none', engineName: null }),
+    },
+    onChecking(listener) {
+      checking = listener;
+      return () => {};
+    },
+    onSilence(listener) {
+      silent = listener;
+      return () => {};
+    },
+    subscribe(onChange) {
+      changed = (modules = null) => onChange(modules);
+      return () => {};
+    },
+  };
+
+  return {
+    transport,
+    calls,
+    modules,
+    get settings() {
+      return settings;
+    },
+    /** Hold the answer to the next `method` call until the returned function is called. */
+    hold(method: string) {
+      let release = () => {};
+      gates.push({
+        method,
+        open: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      });
+      return () => release();
+    },
+    /** A device finishes pairing with the code being shown. */
+    pairs(joined: PairedDevice) {
+      paired = [...paired, joined];
+      pairing = null;
+      changed();
+    },
+    /** The engine ends the code, as after three wrong tries. */
+    ends() {
+      pairing = null;
+      changed();
+    },
+    /** This device is removed by the Mac. */
+    remove() {
+      become({ role: 'none', removed: true, engineName: MAC });
+      changed();
+    },
+    /** A connection's test ends: it works, unless there is a reason it did not. */
+    tested(id: string, reason?: string) {
+      connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
+      changed();
+    },
+    /** What Post holds. Call `changed` after touching it. */
+    post,
+    /** The next `method` call is refused. */
+    refuse(method: string, message: string, code = 'validation') {
+      refusals[method] = { code, message };
+    },
+    /** A change's answer is lost, and what is heard in the end. */
+    lose(error: { code: string; message: string }) {
+      lost = error;
+    },
+    /** The next change waits, and ends unsent: the Mac never had it. */
+    freeze() {
+      let release = () => {};
+      frozen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
+    },
+    /** Add an entry to Activity, newest first. */
+    log(partial: Partial<ActivityEntry>) {
+      activity.unshift(entry(partial, (activity[0]?.id ?? 0) + 1));
+      changed();
+    },
+    /** The change stream goes quiet. */
+    silence: () => {
+      down = true;
+      silent();
+    },
+    /** Drop what was saved of one method, as a saved copy that never held it. */
+    forget(method: string) {
+      for (const key of copies.keys()) if (key.startsWith(`${method} `)) copies.delete(key);
+    },
+    /** As if what is saved of one method had been read under another contract. */
+    savedUnder(method: string, contract: string) {
+      for (const [key, copy] of copies) {
+        if (key.startsWith(`${method} `)) copies.set(key, { ...copy, contract });
+      }
+    },
+    /** Answer again. */
+    recover() {
+      down = false;
+    },
+    /** Signal that something changed, as the engine does. */
+    changed: (modules: string[] | null = null) => changed(modules),
+    /** Stop answering without saying so. */
+    drop() {
+      down = true;
+    },
+    /** Make the engine stop answering, then signal a refresh. */
+    stop() {
+      down = true;
+      changed();
+    },
+  };
+}

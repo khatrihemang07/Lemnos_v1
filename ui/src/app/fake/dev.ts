@@ -24,6 +24,8 @@ const fake = fakeTransport({
   },
 });
 if (q.get('mode') === 'away') fake.state.silent = false;
+// ?models=40 gives Command Code a long list.
+fake.state.models = Number(q.get('models') ?? 0);
 fake.chats.play();
 Object.assign(window, { fake });
 mount(Root, {

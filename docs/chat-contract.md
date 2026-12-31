@@ -89,6 +89,8 @@ In these answers a step's output, thinking and diffs are its beginning and end, 
 
 `Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 
+At first launch the engine makes one profile for each harness installed (named Claude, Codex, Command Code, each with this Mac's sign-in; Claude is the default if present, else the first), in the background, so `profiles` may be empty for a few seconds and the change signal follows. It is done once: a removed profile does not come back. The Sandbox keeps its invented ones.
+
 ## Acts, `module_act('chat', name, input)`
 
 Each answers with an `Outcome`, `{ message, undo }`. The `message` of `send` is the chat's id, and of `export` the file written in `~/Downloads`. `send` runs once per request number, also after a restart, and Activity keeps no message text.

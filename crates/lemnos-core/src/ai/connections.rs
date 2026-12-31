@@ -2,11 +2,12 @@
 
 use std::hash::{BuildHasher, RandomState};
 use std::sync::PoisonError;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime};
 
 use toml::Table;
 
-use super::hub::Job;
+use super::hub::{Hub, Job};
 use super::record::{Period, TEST};
 use super::runner::{AiAccess, AiRequest, AiStop};
 use super::store::{self, Book};
@@ -80,7 +81,76 @@ fn address(target: &AiTarget) -> Option<&str> {
     }
 }
 
+/// What the profile made for an installed tool is called.
+const fn tool_name(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "Claude",
+        AiTool::Codex => "Codex",
+        AiTool::CommandCode => "Command Code",
+    }
+}
+
+/// One connection for each tool found, each with this computer's own sign-in, unless there are
+/// connections already. Claude is the default if it is there, else the first. Finding none is
+/// not remembered, so that a later launch looks again.
+fn add_found(hub: &Hub) {
+    let found = hub.runner.found();
+    let _edit = hub.edits.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut store = lock(&hub.store);
+    let empty = Book::read(&store).connections.is_empty();
+    if empty && found.is_empty() {
+        return;
+    }
+    let first = found
+        .iter()
+        .find(|f| f.tool == AiTool::Claude)
+        .or_else(|| found.first())
+        .map(|f| f.tool);
+    let mut added = Vec::new();
+    if empty {
+        for AiFound { tool, .. } in found {
+            let target = AiTarget::Tool {
+                tool,
+                model: None,
+                token_file: None,
+                config_folder: None,
+            };
+            let Ok(written) = Table::try_from(&target) else {
+                return;
+            };
+            added.push((new_id(&[]), tool, written));
+        }
+    }
+    let saved = store.update(|doc| {
+        for (id, tool, written) in &added {
+            store::put(doc, id, tool_name(*tool), written, Some(*tool) == first);
+        }
+        store::set_looked(doc);
+    });
+    drop(store);
+    if saved.is_ok() && !added.is_empty() {
+        hub.signal();
+    }
+}
+
 impl Engine {
+    /// At first launch: a connection for each installed tool, looked for on a thread of its own
+    /// so that starting does not wait. It happens once; a connection removed later stays
+    /// removed. Answers with the thread when there is something to look for.
+    pub fn ai_find_profiles(&self) -> Option<JoinHandle<()>> {
+        if self.require_engine().is_err()
+            || !self.ai.runner.tools()
+            || store::looked(&lock(&self.store))
+        {
+            return None;
+        }
+        let hub = self.ai.clone();
+        thread::Builder::new()
+            .name("lemnos-find-ai".into())
+            .spawn(move || add_found(&hub))
+            .ok()
+    }
+
     /// Everything the AI page shows.
     #[must_use]
     pub fn ai_view(&self) -> AiView {

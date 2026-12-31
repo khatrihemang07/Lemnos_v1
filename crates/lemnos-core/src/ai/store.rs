@@ -16,6 +16,8 @@ const SECTION: &str = "ai";
 const CONNECTIONS: &str = "connections";
 const DEFAULT: &str = "default";
 const MODULES: &str = "modules";
+/// The installed tools have been looked for, so a connection removed since stays away.
+const LOOKED: &str = "looked_for_tools";
 /// The keys an [`AiTarget`] is written with.
 const TARGET: [&str; 7] = [
     "kind",
@@ -204,6 +206,20 @@ pub(crate) fn remove(doc: &mut Table, id: &str, next_default: Option<&str>) {
 pub(crate) fn set_default(doc: &mut Table, id: &str) {
     if let Some(ai) = table_mut(doc, SECTION) {
         ai.insert(DEFAULT.into(), id.into());
+    }
+}
+
+pub(crate) fn looked(store: &Store) -> bool {
+    store
+        .table(SECTION)
+        .and_then(|t| t.get(LOOKED))
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
+pub(crate) fn set_looked(doc: &mut Table) {
+    if let Some(ai) = table_mut(doc, SECTION) {
+        ai.insert(LOOKED.into(), true.into());
     }
 }
 

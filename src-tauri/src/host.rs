@@ -94,6 +94,8 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
 #[cfg(not(feature = "sandbox"))]
 pub fn start(engine: &Engine) {
     engine.start_modules();
+    // A profile for each harness installed here, the first time; nothing waits for it.
+    let _ = engine.ai_find_profiles();
 }
 
 #[cfg(all(not(feature = "sandbox"), target_os = "android"))]

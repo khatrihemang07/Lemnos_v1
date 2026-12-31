@@ -12,6 +12,7 @@
     ([['Needs you', g.needs], ['Working', g.working], ['Earlier', g.rest]] as [string, ChatRow[]][]).filter((s) => s[1].length),
   );
   const second = (c: ChatRow): [string, string] => {
+    if (c.asks) return [status(c, shell.away).text, 'need'];
     if (c.state === 'working' && !shell.away) return [status(c).text, 'work'];
     if (c.state === 'limited') return [`${profileName(shell.store.profiles, c.profile, c.harness)} reached its limit`, 'need'];
     if (c.state !== 'idle') return [status(c, shell.away).text, status(c, shell.away).tone];

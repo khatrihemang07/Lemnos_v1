@@ -26,8 +26,9 @@ export function opened(c: ChatRow, view: ChatView | undefined, account: string):
   let answer = plain(said ?? '') || undefined;
   if (answer && bare(answer) === bare(ask)) answer = undefined;
   const busy = c.state === 'working' || c.state === 'queued';
-  const reason =
-    c.state === 'waiting' && c.resetsAt
+  const reason = c.asks
+    ? c.asks.questions[0]?.question
+    : c.state === 'waiting' && c.resetsAt
       ? `${c.reason ?? ''} It will try again at ${clock(c.resetsAt)}.`.trim()
       : c.state !== 'idle' && !busy
         ? c.reason

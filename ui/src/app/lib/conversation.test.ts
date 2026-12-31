@@ -148,3 +148,33 @@ describe('turns', () => {
     expect(list.map((t) => t.steps.length)).toEqual([0, 1]);
   });
 });
+
+describe('a message sent in mid-work', () => {
+  const working = run({ id: 'r1', began: 10, outcome: 'working', steps: 2 });
+  const steps = [step({ id: 's1', began: 11 }), step({ id: 's2', began: 30 })];
+  const first = message({ id: 'm1', at: 9, run: 'r1', state: 'done' });
+  const mid = message({ id: 'm2', at: 20, run: 'r1' });
+  const drawn = (messages: ReturnType<typeof message>[], runs = [working], all = steps) =>
+    turns(view({ messages, runs, steps: all })).map(
+      (t) => `${t.message?.id ?? ''}[${t.steps.map((s) => s.id)}]`,
+    );
+
+  it('stands after the steps so far, and the later ones follow it', () => {
+    expect(drawn([first, mid])).toEqual(['m1[]', '[s1]', 'm2[]', '[s2]']);
+    expect(drawn([first, mid], [working], [steps[0]!])).toEqual(['m1[]', '[s1]', 'm2[]', '[]']);
+  });
+  it('goes to the end when the tool did not take it, and stays there', () => {
+    const waiting = { ...mid, run: undefined };
+    const answer = message({ id: 'a1', at: 25, from: 'ai', run: 'r1', state: 'writing' });
+    expect(drawn([first, waiting, answer])).toEqual(['m1[]', 'a1[s1,s2]', 'm2[]']);
+    const done = run({ id: 'r1', began: 10, ended: 40 });
+    const next = run({ id: 'r2', began: 41, outcome: 'working' });
+    const taken = { ...mid, run: 'r2' };
+    expect(drawn([first, taken, answer], [done, next])).toEqual([
+      'm1[]',
+      'a1[s1,s2]',
+      'm2[]',
+      '[]',
+    ]);
+  });
+});

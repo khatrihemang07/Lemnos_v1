@@ -4,7 +4,7 @@
   import { keeps } from '../lib/contract';
   import { modelName } from '../lib/models';
   import { findLast } from '../lib/last';
-  import { busy } from '../lib/actions';
+  import { busy, canClose, takes } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import Skills from '../frame/Skills.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -23,6 +23,8 @@
   const who = $derived(shell.who('chat'));
   const text = $derived(shell.store.drafts[key] ?? '');
   const running = $derived(!!chat && busy(chat));
+  // A skill is always its own run.
+  const next = $derived(running && !(takes(chat!) && !text.startsWith('/')));
   const gone = $derived(!shell.away && shell.gone);
   const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
   let talk = $state<Talk>();
@@ -70,7 +72,7 @@
   <Side />
   <header class="chead">
     <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
-    <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{profileName(shell.store.profiles, chat.profile, chat.harness)} · {headerState(chat, shell.away)}{/if}</span>
+    <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{profileName(shell.store.profiles, chat.profile, chat.harness)} · <span class:asks={!!chat.asks}>{headerState(chat, shell.away)}</span>{#if canClose(chat) && !shell.away} · <button class="open" title="What this means, and how to close it" onclick={() => shell.openInfo(chat)}>Open</button>{/if}{/if}</span>
     <button class="btn panel" disabled={!chat} aria-expanded={panel} aria-label={panel ? 'Hide What it did' : 'Show What it did'} title="{panel ? 'Hide' : 'Show'} What it did" onclick={() => shell.toggleDid()}>
       <Icon name={panel ? 'panelOn' : 'panel'} /><span class="k">⌥⌘B</span>
     </button>
@@ -99,7 +101,7 @@
         {#if shell.away}
           <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
-          <div class="status"><span>{profileName(shell.store.profiles, chat.profile, chat.harness)} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+          <div class="status"><span class:asks={!!chat.asks}>{#if chat.asks}{status(chat).text}{:else}{profileName(shell.store.profiles, chat.profile, chat.harness)} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'queued'}
           <div class="status"><span>{status(chat).text}{#if chat.queuePlace}, number {chat.queuePlace} in line{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'waiting'}
@@ -110,7 +112,7 @@
           <button class="btn quiet ai" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
             <span class="who"><span>{who.name}</span><small>{modelName(who.model)}</small></span><Icon name="down" />
           </button>
-          <button class="btn main" disabled={shell.away || gone || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
+          <button class="btn main" disabled={shell.away || gone || !text.trim()} onclick={send}>{next ? 'Send next' : 'Send'} <span class="k">Return</span></button>
         </div>
       </div>
       <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft(key, t)} />
@@ -140,6 +142,9 @@
   :global(.lm.tight) .chead h1 { grid-area: title; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   :global(.lm.tight) .chead .panel { grid-area: panel; align-self: start; }
   :global(.lm.tight) .state { grid-area: state; margin-left: 0; font-size: 13px; line-height: 20px; min-height: 20px; }
+  .asks { color: var(--need); }
+  .open { font-size: inherit; color: var(--l4); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; min-height: 28px; }
+  @media (hover: hover) and (pointer: fine) { .open:hover { color: var(--l1); } }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }
   .box:focus-within { box-shadow: 0 0 0 1px var(--lamp); }

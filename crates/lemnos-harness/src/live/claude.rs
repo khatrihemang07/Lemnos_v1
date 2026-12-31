@@ -2,23 +2,11 @@
 //! when each message is taken up, which is what tells the turn a `result` belongs to.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 
-use super::protocol::{Out, Protocol, Signal};
+use super::protocol::{Out, Protocol, Signal, uuid};
 use crate::{Answers, Choice, Question, RunEvent, RunRequest};
-
-/// A message id in the shape Claude asks for.
-fn uuid() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let time = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let low = time & 0xffff_ffff;
-    format!("{low:08x}-{:04x}-4000-8000-{n:012x}", std::process::id() & 0xffff)
-}
 
 #[derive(Default)]
 pub(super) struct Claude {
@@ -30,8 +18,8 @@ pub(super) struct Claude {
     lifecycle: bool,
     /// Messages said and not yet taken up, by their id here.
     said: HashMap<String, String>,
-    /// Each open question's input.
-    asked: HashMap<String, Value>,
+    /// Each open question's request id and input.
+    asked: HashMap<String, (String, Value)>,
 }
 
 impl Claude {
@@ -59,14 +47,24 @@ impl Claude {
             return;
         }
         let input = &request["input"];
+        // In work of its own, between turns, there is nobody to ask.
+        if request["tool_name"] == "AskUserQuestion" && !self.started {
+            out.send(
+                &json!({"type": "control_response", "response": {"subtype": "success",
+                "request_id": id, "response": {"behavior": "deny",
+                "message": "The user is not there to answer."}}}),
+            );
+            return;
+        }
         if request["tool_name"] == "AskUserQuestion" {
             let questions = questions(input);
             if !questions.is_empty() {
-                self.asked.insert(id.into(), input.clone());
+                let ours = uuid();
+                self.asked.insert(ours.clone(), (id.into(), input.clone()));
                 out.event(
                     &self.chat,
                     RunEvent::Asked {
-                        id: id.into(),
+                        id: ours,
                         questions,
                     },
                 );
@@ -78,8 +76,10 @@ impl Claude {
 }
 
 fn allow(out: &mut Out, id: &str, input: &Value) {
-    out.send(&json!({"type": "control_response", "response": {"subtype": "success",
-        "request_id": id, "response": {"behavior": "allow", "updatedInput": input}}}));
+    out.send(
+        &json!({"type": "control_response", "response": {"subtype": "success",
+        "request_id": id, "response": {"behavior": "allow", "updatedInput": input}}}),
+    );
 }
 
 pub(super) fn questions(input: &Value) -> Vec<Question> {
@@ -135,7 +135,7 @@ impl Protocol for Claude {
     }
 
     fn answer(&mut self, _: &str, question: &str, answers: &Answers, out: &mut Out) {
-        let Some(mut input) = self.asked.remove(question) else {
+        let Some((request, mut input)) = self.asked.remove(question) else {
             return;
         };
         let by_question: Map<String, Value> = questions(&input)
@@ -144,7 +144,7 @@ impl Protocol for Claude {
             .map(|(q, a)| (q.question, a.join(", ").into()))
             .collect();
         input["answers"] = by_question.into();
-        allow(out, question, &input);
+        allow(out, &request, &input);
     }
 
     fn line(&mut self, line: &str, out: &mut Out) {
@@ -154,10 +154,15 @@ impl Protocol for Claude {
         match event["type"].as_str() {
             Some("control_request") => self.request(&event, out),
             Some("control_cancel_request") => {
-                if let Some(id) = event["request_id"].as_str()
-                    && self.asked.remove(id).is_some()
-                {
-                    out.event(&self.chat, RunEvent::AskEnded { id: id.into() });
+                let cancelled = event["request_id"].as_str();
+                let ours = self
+                    .asked
+                    .iter()
+                    .find(|(_, (request, _))| Some(request.as_str()) == cancelled)
+                    .map(|(ours, _)| ours.clone());
+                if let Some(id) = ours {
+                    self.asked.remove(&id);
+                    out.event(&self.chat, RunEvent::AskEnded { id });
                 }
             }
             Some("control_response") => {}
@@ -173,6 +178,7 @@ impl Protocol for Claude {
                 } else if let Some(said) = self.said.remove(id)
                     && matches!(state, "started" | "completed")
                 {
+                    self.started = true;
                     out.event(&self.chat, RunEvent::Took { id: said });
                 }
             }
@@ -187,6 +193,8 @@ impl Protocol for Claude {
                 }
                 out.signal(&self.chat, Signal::Feed(line.into()));
                 if kind == Some("result") {
+                    // What follows is its own work until a message of ours is taken up.
+                    self.started = false;
                     out.signal(
                         &self.chat,
                         Signal::Done {

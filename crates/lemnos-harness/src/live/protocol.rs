@@ -1,9 +1,26 @@
 //! What a kept-open tool speaks. A protocol turns turns, messages and answers into lines for the
 //! tool, and its lines into [`Signal`]s. It does no input or output itself.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde_json::Value;
 
 use crate::{Answers, RunEvent, RunRequest};
+
+/// An id never given before, in the shape Claude asks for of a message. Questions are named by
+/// it too: a tool's own request ids start over with each process.
+pub(super) fn uuid() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let low = time & 0xffff_ffff;
+    format!(
+        "{low:08x}-{:04x}-4000-8000-{n:012x}",
+        std::process::id() & 0xffff
+    )
+}
 
 pub(super) enum Signal {
     /// A line for the turn's adapter.

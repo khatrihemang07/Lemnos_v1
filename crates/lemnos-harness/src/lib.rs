@@ -43,7 +43,8 @@ pub trait Runner: Send + Sync {
         Vec::new()
     }
 
-    /// Closes a chat's tool, with every process it started; a turn under way ends as stopped.
+    /// Closes a chat's tool, with every process it started. Nothing is done while a turn that
+    /// was not asked to stop is under way, so that a late close cannot end a newer turn.
     /// Returns at once.
     fn close(&self, _chat: &str) {}
 

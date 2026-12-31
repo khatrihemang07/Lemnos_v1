@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::protocol::{Out, Protocol, Signal};
+use super::protocol::{Out, Protocol, Signal, uuid};
 use crate::{Answers, Choice, Question, RunEvent, RunRequest};
 
 /// How often a command's new output is passed on.
@@ -105,8 +105,10 @@ impl Codex {
             return;
         };
         let request = &thread.request;
+        // Without the feature it cannot ask the user outside its plan mode.
         let mut params = json!({"cwd": request.folder, "approvalPolicy": "never",
-            "sandbox": "danger-full-access"});
+            "sandbox": "danger-full-access",
+            "config": {"features.default_mode_request_user_input": true}});
         if let Some(model) = &request.model {
             params["model"] = model.clone().into();
         }
@@ -279,7 +281,7 @@ impl Codex {
                         })
                     })
                     .collect();
-                let key = format!("codex-{id}");
+                let key = uuid();
                 self.questions
                     .insert(key.clone(), (chat.clone(), id.clone(), ids));
                 out.event(&chat, RunEvent::Asked { id: key, questions });
@@ -304,11 +306,19 @@ impl Codex {
             .map(|(chat, _)| chat.clone())
     }
 
+    // One arm for each notification.
+    #[allow(clippy::too_many_lines)]
     fn told(&mut self, method: &str, params: &Value, out: &mut Out) {
         if method == "serverRequest/resolved" {
             let id = &params["requestId"];
-            let key = format!("codex-{id}");
-            if let Some((chat, ..)) = self.questions.remove(&key) {
+            let resolved = self
+                .questions
+                .iter()
+                .find(|(_, (_, request, _))| request == id)
+                .map(|(key, _)| key.clone());
+            if let Some(key) = resolved
+                && let Some((chat, ..)) = self.questions.remove(&key)
+            {
                 out.event(&chat, RunEvent::AskEnded { id: key });
             }
             return;
@@ -331,10 +341,9 @@ impl Codex {
                     && let Some(id) = item["id"].as_str()
                 {
                     if method == "item/started" {
-                        thread.commands.insert(
-                            id.into(),
-                            (item.clone(), String::new(), Instant::now()),
-                        );
+                        thread
+                            .commands
+                            .insert(id.into(), (item.clone(), String::new(), Instant::now()));
                     } else {
                         thread.commands.remove(id);
                     }

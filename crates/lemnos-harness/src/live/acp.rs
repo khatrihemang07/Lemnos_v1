@@ -87,12 +87,12 @@ impl Acp {
         self.calls.clear();
         self.prompting = Some(self.call(out, "session/prompt", &params));
         out.signal(&self.chat, Signal::Started);
-        self.feed(out, &json!({"type": "run_start", "sessionId": self.session}));
+        self.feed(
+            out,
+            &json!({"type": "run_start", "sessionId": self.session}),
+        );
         if let Some(model) = &self.model {
-            self.feed(
-                out,
-                &json!({"type": "model_request_start", "model": model}),
-            );
+            self.feed(out, &json!({"type": "model_request_start", "model": model}));
         }
     }
 
@@ -232,8 +232,10 @@ impl Protocol for Acp {
     }
 
     fn hello(&mut self, out: &mut Out) {
-        out.send(&json!({"jsonrpc": "2.0", "id": INIT, "method": "initialize",
-            "params": {"protocolVersion": 1, "clientCapabilities": {}}}));
+        out.send(
+            &json!({"jsonrpc": "2.0", "id": INIT, "method": "initialize",
+            "params": {"protocolVersion": 1, "clientCapabilities": {}}}),
+        );
     }
 
     fn turn(&mut self, chat: &str, request: &RunRequest, out: &mut Out) {
@@ -261,12 +263,7 @@ impl Protocol for Acp {
         match (message["method"].as_str(), message.get("id")) {
             (Some("session/request_permission"), Some(id)) => {
                 let options = params["options"].as_array();
-                let of = |kind: &str| {
-                    options
-                        .into_iter()
-                        .flatten()
-                        .find(|o| o["kind"] == kind)
-                };
+                let of = |kind: &str| options.into_iter().flatten().find(|o| o["kind"] == kind);
                 let pick = of("allow_always")
                     .or_else(|| of("allow_once"))
                     .or_else(|| options.and_then(|o| o.first()));

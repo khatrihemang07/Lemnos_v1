@@ -19,7 +19,7 @@ use super::{Command, Job, Shelf, Tool, lock};
 use crate::adapter::{Adapter, End};
 use crate::drive::{DRAIN, LOOK, STDERR_KEPT, Said, TICK, read_errors, read_lines};
 use crate::tree::Tree;
-use crate::{Config, Harness, RunEvent, command, drive};
+use crate::{Config, Harness, RunEvent, StepKind, command, drive};
 
 /// A turn at work.
 struct Working {
@@ -33,6 +33,8 @@ struct Working {
     lull: Option<Instant>,
     /// Processes told to the sink.
     told: usize,
+    /// A command or helper has begun in this turn.
+    ran: bool,
 }
 
 #[derive(Default)]
@@ -59,8 +61,10 @@ struct Running<'a> {
     protocol: Box<dyn Protocol>,
     places: HashMap<String, Place>,
     open: Option<Open>,
-    /// Processes there before any work: the tool's own servers.
-    own: Option<HashSet<i32>>,
+    /// The tool's own servers: what appeared while no command had been begun.
+    own: HashSet<i32>,
+    /// Every process looked at before.
+    known: HashSet<i32>,
     codex_home: std::path::PathBuf,
     looked: Instant,
     /// The tool is given up once nothing is at work.
@@ -205,11 +209,7 @@ impl Running<'_> {
     }
 
     fn signal(&mut self, chat: &str, signal: Signal) {
-        let Some(working) = self
-            .places
-            .get_mut(chat)
-            .and_then(|p| p.working.as_mut())
-        else {
+        let Some(working) = self.places.get_mut(chat).and_then(|p| p.working.as_mut()) else {
             return;
         };
         match signal {
@@ -223,6 +223,8 @@ impl Running<'_> {
                             seat.session = Some(id.clone());
                         }
                     }
+                    working.ran |= matches!(&event, RunEvent::Step { step }
+                        if matches!(step.kind, StepKind::Run | StepKind::Helper));
                     emit(&working.job, event);
                 }
             }
@@ -242,11 +244,6 @@ impl Running<'_> {
                 working.started = true;
                 // Claude without `command_lifecycle` cannot tell, so what was held is let go.
                 lock(&working.job.turn.inbox).accepting = self.protocol.says();
-                if self.own.is_none()
-                    && let Some(open) = &mut self.open
-                {
-                    self.own = Some(open.tree.look().iter().map(|&(pid, _)| pid).collect());
-                }
             }
             Signal::Done { pending } => {
                 let stopping = working.job.turn.stop.load(Ordering::SeqCst);
@@ -347,6 +344,7 @@ impl Running<'_> {
             interrupted: None,
             lull: None,
             told: 0,
+            ran: false,
             job,
         });
         let Some(working) = &place.working else {
@@ -379,6 +377,17 @@ impl Running<'_> {
 
     /// As [`Self::leave`], when the runner has already given up the seat.
     fn closed(&mut self, chat: &str) {
+        // A turn under way in a tool of its own: the tool goes before the turn is said to have
+        // ended, so that nothing it holds runs after.
+        let alone =
+            self.places.len() == 1 && self.places.get(chat).is_some_and(|p| p.working.is_some());
+        if alone {
+            self.retire();
+            if let Some(open) = &mut self.open {
+                open.tree.end(Some(&mut open.child), self.config.grace);
+            }
+            self.hear_out();
+        }
         self.finish(chat, &End::Stopped);
         let Some(place) = self.places.remove(chat) else {
             return;
@@ -420,13 +429,23 @@ impl Running<'_> {
             .then(|| self.places.keys().next().cloned())
             .flatten()
             .or_else(|| (at_work.len() == 1).then(|| at_work[0].clone()));
-        // A child of its own group is work it started; its servers share the tool's.
+        let running = self
+            .places
+            .values()
+            .any(|p| p.working.as_ref().is_some_and(|w| w.ran));
+        for &(pid, _) in &alive {
+            if self.known.insert(pid) && !running {
+                self.own.insert(pid);
+            }
+        }
+        // A child of its own group is work it started, unless it is a server of the tool's.
         let work: HashSet<i32> = alive
             .iter()
             .filter(|&&(pid, group)| {
                 pid != root
                     && group != root
-                    && self.own.as_ref().is_some_and(|own| !own.contains(&pid))
+                    && !self.own.contains(&pid)
+                    && !self.own.contains(&group)
             })
             .map(|&(pid, _)| pid)
             .collect();
@@ -504,7 +523,11 @@ impl Running<'_> {
                     // It does not stop when asked: its place goes, and with the last, the tool.
                     if at.elapsed() >= grace {
                         self.retire();
-                        self.leave(&chat);
+                        if self.places.len() == 1 {
+                            self.cut = Some((chat.clone(), End::Stopped));
+                        } else {
+                            self.leave(&chat);
+                        }
                     }
                 } else {
                     working.interrupted = Some(Instant::now());
@@ -668,7 +691,8 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         protocol,
         places: HashMap::new(),
         open: None,
-        own: None,
+        own: HashSet::new(),
+        known: HashSet::new(),
         codex_home: std::path::PathBuf::new(),
         looked: Instant::now(),
         spent: false,

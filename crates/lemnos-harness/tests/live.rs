@@ -21,6 +21,8 @@ esac
 here=$(dirname "$0")
 [ -e "$here/refuse" ] && exit 1
 echo $$ >> "$here/pids"
+# A server of its own, in a group of its own, is not work.
+set -m; sleep 30 >/dev/null 2>&1 & echo $! >> "$here/own"; set +m
 started() { echo '{"type":"command_lifecycle","command_uuid":"'$1'","state":"started"}'
   echo '{"type":"system","subtype":"init","session_id":"s-1","model":"invented"}'; }
 id_of() { printf '%s' "$1" | sed -n 's/.*"uuid":"\([^"]*\)".*/\1/p'; }
@@ -32,6 +34,9 @@ while read -r line; do
   *'"type":"user"'*)
     started "$(id_of "$line")"
     case $line in
+    *hold*) read -r more; echo "$more" > "$here/queued"; read -r stop
+      echo '{"type":"control_response","response":{"subtype":"success","response":{"still_queued":["'$(id_of "$more")'"]}}}'
+      result error_during_execution; sleep 1; echo ran > "$here/ran";;
     *mid-work*) read -r more; started "$(id_of "$more")"; say both; result success;;
     *late*) read -r more; say first; result success; sleep 0.2
       started "$(id_of "$more")"; say second; result success;;
@@ -43,7 +48,8 @@ while read -r line; do
     *deaf*) deaf=1;;
     *crash*) exit 7;;
     *leave*) say bye; result success; exit 0;;
-    *serve*) sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; say serving; result success;;
+    *serve*) echo '{"type":"assistant","session_id":"s-1","message":{"id":"r","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"serve"}}]}}'
+      sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; say serving; result success;;
     *) say hello; result success;;
     esac;;
   esac
@@ -139,7 +145,10 @@ fn a_chats_tool_serves_its_next_turn_and_is_begun_anew_for_another_folder_or_mod
 
 #[test]
 fn a_message_in_mid_work_is_taken_in_and_a_late_one_keeps_the_run_for_its_turn() {
-    for (prompt, said) in [("mid-work", vec!["both"]), ("late", vec!["first", "second"])] {
+    for (prompt, said) in [
+        ("mid-work", vec!["both"]),
+        ("late", vec!["first", "second"]),
+    ] {
         let world = world();
         let runner = world.harnesses();
         let (handle, events) = start(&runner, ask(&world, "a", prompt));
@@ -151,6 +160,30 @@ fn a_message_in_mid_work_is_taken_in_and_a_late_one_keeps_the_run_for_its_turn()
         assert!(!handle.say("Too late.", "m2"));
         runner.close_all();
     }
+}
+
+#[test]
+fn a_stop_drops_a_message_the_tool_had_not_taken_in() {
+    let world = world();
+    let runner = world.harnesses();
+    let (handle, events) = start(&runner, ask(&world, "a", "hold"));
+    say(&*handle, "And this.");
+    until("queued", || world.path("bin/queued").exists());
+    handle.stop();
+    let all = drain(&events);
+    assert_eq!(ended(&all).0, Ending::Stopped);
+    assert!(
+        !all.iter().any(|e| matches!(e, RunEvent::Took { .. })),
+        "{all:?}"
+    );
+    thread::sleep(Duration::from_millis(1500));
+    assert!(!world.path("bin/ran").exists(), "the tool went on");
+    assert_eq!(
+        ended(&run(&runner, resume(&world, "a", "Hi"))).0,
+        Ending::Done
+    );
+    assert_eq!(pids(&world), 2);
+    runner.close_all();
 }
 
 #[test]
@@ -167,9 +200,23 @@ fn a_question_is_asked_and_answered_and_is_no_step() {
     assert!(!handle.answer(&id, vec![vec!["Tea".into()]]));
     let all = drain(&events);
     assert_eq!(ended(&all).0, Ending::Done);
-    assert!(all.contains(&RunEvent::AskEnded { id }));
+    assert!(all.contains(&RunEvent::AskEnded { id: id.clone() }));
     assert!(steps(&all).is_empty(), "{all:?}");
     assert!(read(&world.path("bin/reply")).contains(r#""Tea or coffee?":"Coffee""#));
+    // The tool's own request id comes again from a new process; ours does not.
+    runner.close("a");
+    let (handle, events) = start(&runner, resume(&world, "a", "question"));
+    let again = wait_for(&events, |e| matches!(e, RunEvent::Asked { .. }));
+    assert!(
+        matches!(&again, RunEvent::Asked { id: other, .. } if *other != id),
+        "{again:?}"
+    );
+    // A close that comes late leaves a turn nobody stopped.
+    runner.close("a");
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(runner.open(), ["a"]);
+    handle.stop();
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
     runner.close_all();
 }
 
@@ -195,12 +242,18 @@ fn stop_interrupts_and_the_tool_stays_but_a_deaf_one_is_ended() {
 fn a_tool_that_dies_fails_its_turn_and_the_next_one_begins_another() {
     let world = world();
     let runner = world.harnesses();
-    assert_eq!(ended(&run(&runner, ask(&world, "a", "leave"))).0, Ending::Done);
+    assert_eq!(
+        ended(&run(&runner, ask(&world, "a", "leave"))).0,
+        Ending::Done
+    );
     until("closed", || runner.open().is_empty());
     let (outcome, reason) = ended(&run(&runner, resume(&world, "a", "crash")));
     assert_eq!(outcome, Ending::Failed, "{reason:?}");
     until("closed", || runner.open().is_empty());
-    assert_eq!(ended(&run(&runner, resume(&world, "a", "Hi"))).0, Ending::Done);
+    assert_eq!(
+        ended(&run(&runner, resume(&world, "a", "Hi"))).0,
+        Ending::Done
+    );
     assert_eq!(pids(&world), 3);
     runner.close_all();
 }
@@ -221,7 +274,10 @@ fn no_more_than_three_are_open_and_an_idle_one_closes() {
     let world = world();
     let runner = world.harnesses();
     for chat in ["a", "b", "c", "d"] {
-        assert_eq!(ended(&run(&runner, ask(&world, chat, "Hi"))).0, Ending::Done);
+        assert_eq!(
+            ended(&run(&runner, ask(&world, chat, "Hi"))).0,
+            Ending::Done
+        );
     }
     until("three", || runner.open().len() == 3);
     assert!(!runner.open().contains(&"a".into()));
@@ -230,6 +286,9 @@ fn no_more_than_three_are_open_and_an_idle_one_closes() {
     let runner = world.harnesses().idle(Duration::from_millis(300));
     run(&runner, ask(&world, "a", "Hi"));
     until("idle", || runner.open().is_empty());
+    for pid in read(&world.path("bin/own")).lines() {
+        until("its servers go with it", || !alive(pid));
+    }
 }
 
 #[test]

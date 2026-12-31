@@ -111,6 +111,8 @@ struct Seat {
     model: Option<String>,
     session: Option<String>,
     in_turn: bool,
+    /// The latest turn.
+    turn: Arc<Turn>,
     /// Something it started still runs.
     busy: bool,
     idle_since: Instant,
@@ -171,7 +173,11 @@ impl Shelf {
         tools
             .flat_map(|t| {
                 let state = lock(&t.state);
-                state.seats.iter().map(|s| s.chat.clone()).collect::<Vec<_>>()
+                state
+                    .seats
+                    .iter()
+                    .map(|s| s.chat.clone())
+                    .collect::<Vec<_>>()
             })
             .collect()
     }
@@ -198,8 +204,19 @@ impl Shelf {
         None
     }
 
+    /// Closes the chat's tool, unless a turn of it that nobody has stopped is under way: a
+    /// close that comes late must not end a turn begun after it was meant.
     pub(crate) fn close(&self, chat: &str) {
         let registry = lock(&self.registry);
+        let working = registry.tools.iter().any(|tool| {
+            lock(&tool.state)
+                .seats
+                .iter()
+                .any(|s| s.chat == chat && s.in_turn && !s.turn.stop.load(Ordering::SeqCst))
+        });
+        if working {
+            return;
+        }
         Self::remove(&registry, chat);
     }
 
@@ -213,7 +230,11 @@ impl Shelf {
                 .iter()
                 .flat_map(|t| {
                     let state = lock(&t.state);
-                    state.seats.iter().map(|s| s.chat.clone()).collect::<Vec<_>>()
+                    state
+                        .seats
+                        .iter()
+                        .map(|s| s.chat.clone())
+                        .collect::<Vec<_>>()
                 })
                 .collect();
             for chat in chats {
@@ -306,6 +327,7 @@ impl Shelf {
                     && seat.session == request.session;
                 if fits {
                     seat.in_turn = true;
+                    seat.turn = Arc::clone(&job.turn);
                     same = Some(Arc::clone(tool));
                 }
             }
@@ -325,6 +347,7 @@ impl Shelf {
             model: request.model.clone(),
             session: request.session.clone(),
             in_turn: true,
+            turn: Arc::clone(&job.turn),
             busy: false,
             idle_since: Instant::now(),
         };
@@ -351,7 +374,8 @@ impl Shelf {
             gone: Latch::default(),
         });
         let (owner, settings, theirs) = (Arc::clone(self), Arc::clone(config), Arc::clone(&tool));
-        let spawned = thread::Builder::new().spawn(move || tool::run(&owner, &settings, &theirs, job));
+        let spawned =
+            thread::Builder::new().spawn(move || tool::run(&owner, &settings, &theirs, job));
         let Ok(thread) = spawned else {
             return false;
         };

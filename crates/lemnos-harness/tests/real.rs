@@ -10,7 +10,9 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lemnos_harness::{Ending, Harness, Harnesses, ProfileAccess, RunRequest, StepKind};
+use lemnos_harness::{
+    Ending, Harness, Harnesses, ProfileAccess, RunEvent, RunRequest, Runner, StepKind,
+};
 use support::*;
 
 /// pid -> (parent, group, command line).
@@ -179,4 +181,80 @@ fn the_installed_tools_run_resume_and_stop() {
     ];
     let failed: Vec<bool> = all.into_iter().map(|t| t.join().is_err()).collect();
     assert_eq!(failed, [false; 3], "claude, codex, command code");
+}
+
+/// A kept-open tool: a message in mid-work, then a second turn in the same process.
+fn open_check(harness: Harness, model: &str) {
+    let harnesses = Harnesses::new();
+    let folder = tempfile::tempdir().unwrap();
+    let mut request = RunRequest {
+        chat: "real".into(),
+        profile: ProfileAccess {
+            harness,
+            ..ProfileAccess::default()
+        },
+        model: Some(model.into()),
+        folder: folder.path().display().to_string(),
+        session: None,
+        prompt: "Run the shell command `sleep 6; echo a` once, then reply with one short sentence."
+            .into(),
+    };
+    let (send, events) = std::sync::mpsc::channel();
+    let handle = harnesses.start(
+        request.clone(),
+        Box::new(move |event| drop(send.send(event))),
+    );
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let said = handle.say("Also end your reply with the word PAPAYA.", "m1");
+    let first: Vec<_> = events.iter().collect();
+    println!("{harness:?} said {said}, took {}", took(&first));
+    println!(
+        "{harness:?} first: {:?} {:?} usage {:?} session {:?} steps {:?}",
+        ended(&first),
+        answers(&first),
+        usage(&first),
+        session(&first),
+        steps(&first)
+            .iter()
+            .map(|s| (&s.label, s.state))
+            .collect::<Vec<_>>()
+    );
+    let kept = harnesses.open_processes();
+    request.session = session(&first).map(Into::into);
+    request.prompt = "Which command did you run? Answer with the command alone.".into();
+    let second = collect(&harnesses, request);
+    println!(
+        "{harness:?} second: {:?} {:?} usage {:?}",
+        ended(&second),
+        answers(&second),
+        usage(&second)
+    );
+    let now = harnesses.open_processes();
+    println!(
+        "{harness:?} same process: {}",
+        kept.first().and_then(|p| p.first()) == now.first().and_then(|p| p.first())
+    );
+    harnesses.close_all();
+}
+
+fn took(events: &[RunEvent]) -> bool {
+    events.iter().any(|e| matches!(e, RunEvent::Took { .. }))
+}
+
+#[test]
+#[ignore = "uses the plan"]
+fn open_claude() {
+    open_check(Harness::Claude, "haiku");
+}
+
+#[test]
+#[ignore = "uses the plan"]
+fn open_codex() {
+    open_check(Harness::Codex, "gpt-6-luna");
+}
+
+#[test]
+#[ignore = "uses the plan"]
+fn open_command_code() {
+    open_check(Harness::CommandCode, "deepseek/deepseek-v4-flash");
 }

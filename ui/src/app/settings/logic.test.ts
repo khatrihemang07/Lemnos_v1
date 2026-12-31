@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { accountLine, countdown, findSettings, profileProblems, summaryOf } from './logic';
+import {
+  accountLine,
+  countdown,
+  findSettings,
+  noticeSummary,
+  profileProblems,
+  summaryOf,
+} from './logic';
 
 describe('find a setting', () => {
   it('finds by name and by other words', () => {
     expect(findSettings('dark', false).map((h) => h.row)).toEqual(['theme']);
-    // Notifications are not offered yet.
-    expect(findSettings('quiet', false)).toEqual([]);
+    expect(findSettings('quiet', false).map((h) => h.row)).toEqual(['quiet']);
     expect(findSettings('erase', false)[0]).toMatchObject({ section: 'data', row: 'wipe' });
     expect(findSettings('', false)).toEqual([]);
   });
@@ -13,6 +19,35 @@ describe('find a setting', () => {
     expect(findSettings('shortcut', true)).toEqual([]);
     expect(findSettings('rail', true)).toEqual([]);
     expect(findSettings('rail', false).map((h) => h.row)).toEqual(['nav']);
+  });
+});
+
+describe('notices', () => {
+  it('are found only where the row is', () => {
+    expect(findSettings('quiet', false, 'browser')).toEqual([]);
+    expect(findSettings('noise', false, 'browser')).toEqual([]);
+    expect(findSettings('sound', false, 'mac').map((h) => h.row)).toEqual(['soundWhenDone']);
+    expect(findSettings('sound', true, 'android')).toEqual([]);
+    expect(findSettings('quiet', true, 'android').map((h) => h.row)).toEqual(['quiet']);
+  });
+  it('show their state in the list', () => {
+    const s = { notifyDone: true, notifyNeeds: true, notifyFailed: true, quietHours: false };
+    const at = { on: true, permission: 'granted', restricted: false } as const;
+    expect(noticeSummary('browser', null, s)).toBe('Mac and phone apps');
+    expect(noticeSummary('mac', null, s)).toBe('');
+    expect(noticeSummary('mac', { ...at, on: false }, s)).toBe('Off on this Mac');
+    expect(noticeSummary('android', { ...at, on: false }, s)).toBe('Off on this phone');
+    expect(noticeSummary('android', at, s)).toBe('All on');
+    expect(noticeSummary('android', { ...at, permission: 'denied' }, s)).toBe(
+      'Held back by the system',
+    );
+    expect(noticeSummary('android', { ...at, restricted: true }, s)).toBe(
+      'Held back by the system',
+    );
+    expect(noticeSummary('mac', { ...at, permission: 'prompt' }, s)).toBe('Not allowed yet');
+    expect(noticeSummary('mac', { ...at, permission: 'unavailable' }, s)).toBe(
+      'Not available here',
+    );
   });
 });
 

@@ -1,6 +1,7 @@
 // The chat contract over the engine: `module_query` and `module_act` on 'chat', and the saved
 // copy where a phone cannot reach its Mac.
 import { ApiError, type Client as Link } from '../../lib/client/client';
+import type { Notices } from '../../lib/client/transport';
 import { CONTRACT } from '../../modules/chat/types';
 import {
   type Acts,
@@ -58,6 +59,7 @@ export class EngineClient implements Client {
   #listeners = new Set<() => void>();
   contextMenu?: (items: MenuItem[], at: { x: number; y: number }) => void;
   pickFolder?: () => Promise<string | undefined>;
+  notices?: Notices;
 
   constructor(
     private link: Link,
@@ -66,6 +68,7 @@ export class EngineClient implements Client {
   ) {
     this.contextMenu = native.contextMenu;
     this.pickFolder = native.pickFolder;
+    this.notices = link.notices ?? undefined;
   }
 
   device(): Device {

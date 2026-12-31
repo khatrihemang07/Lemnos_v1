@@ -145,6 +145,12 @@ export class Shell {
     this.#seen(id);
   }
 
+  /** The chat of a tapped notice, from anywhere. Back then leads home. */
+  openByNotice(id: string): void {
+    this.go('home');
+    this.open(id);
+  }
+
   /** A new chat. */
   fresh(): void {
     this.close();

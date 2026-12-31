@@ -796,7 +796,7 @@ impl Core {
             }
         };
         let mut sums = Sums {
-            by_day: (0..days).map(|_| Default::default()).collect(),
+            by_day: (0..days).map(|_| Day::default()).collect(),
             chosen,
             ..Sums::default()
         };

@@ -178,20 +178,16 @@ export class Shell {
     );
   }
 
-  /** An act whose failure is told to the user. Answers undefined when refused, or unknown. */
-  async run<N extends keyof Acts>(
-    name: N,
-    input: Acts[N]['input'],
-  ): Promise<Acts[N]['answer'] | undefined> {
+  /** An act whose failure is told to the user. False when refused, or not yet confirmed. */
+  async run<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<boolean> {
     try {
-      if (name === 'carryOn' || name === 'giveTo') {
-        const sent = await this.store.send(name, input as never);
-        return sent.done ? (sent.answer as Acts[N]['answer']) : undefined;
-      }
-      return await this.store.act(name, input);
+      if (name === 'carryOn' || name === 'giveTo')
+        return (await this.store.send(name, input as never)).done;
+      await this.store.act(name, input);
+      return true;
     } catch (e) {
       this.say(e instanceof Error ? e.message : String(e));
-      return undefined;
+      return false;
     }
   }
 
@@ -282,18 +278,13 @@ export class Shell {
     if (!to) return;
     const model = to.models[0];
     delete this.chosen[id];
-    const sent = await this.run('giveTo', { chat: id, profile: to.id, model });
-    if (!this.store.outbox.list.some((e) => e.input.chat === id) && sent === undefined)
+    if (await this.run('giveTo', { chat: id, profile: to.id, model }))
       this.say(`${to.name} has it now.`);
   }
 
   stop(id: string): void {
     this.#sure('Stop this chat?', 'What was done so far is kept.', 'Stop', async () => {
-      if (
-        (await this.run('stop', { chat: id })) === undefined &&
-        this.store.row(id)?.state === 'working'
-      )
-        return;
+      if (!(await this.run('stop', { chat: id }))) return;
       haptic('done');
       this.say('Stopped. What was done is kept.');
     });
@@ -338,8 +329,9 @@ export class Shell {
             },
         act: async (name, input) => {
           if (name === 'stop') return this.stop((input as Acts['stop']['input']).chat);
-          await this.run(name, input);
+          if (!(await this.run(name, input))) return;
           if (name === 'archive') {
+            if (this.phone) haptic('done');
             const { chat, on } = input as Acts['archive']['input'];
             if (on && this.openId === chat) this.openId = null;
             if (this.sel === chat) this.sel = null;

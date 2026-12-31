@@ -27,6 +27,27 @@ export function inline(text: string): Inline[] {
   return out;
 }
 
+const ADDRESS =
+  /(?:https?:\/\/|mailto:|www\.)\S+|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d+(?:\.\d+){3}/iu;
+const bare = (s: string) =>
+  s
+    .trim()
+    .replace(/^(https?:\/\/|mailto:)/i, '')
+    .replace(/\/$/, '')
+    .toLowerCase();
+
+/** Where a link really goes, and whether its words look like some other address. */
+export function destination(text: string, href: string): { real: string; misleads: boolean } {
+  let real = href;
+  try {
+    // Look-alike letters in a name are spelled out.
+    real = new URL(href).href;
+  } catch {
+    // Shown as written.
+  }
+  return { real, misleads: ADDRESS.test(text) && bare(text) !== bare(real) };
+}
+
 const ITEM = /^\s*([-*]|\d+[.)])\s+(.*)$/;
 
 export function parse(source: string): Block[] {

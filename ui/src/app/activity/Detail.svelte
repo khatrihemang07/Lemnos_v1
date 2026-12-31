@@ -49,6 +49,8 @@
   const KIND = { think: 'Thinking', read: 'Read', change: 'Change', run: 'Command', web: 'Web', helper: 'Helper', plan: 'Plan', other: 'Step' };
   const narrowed = $derived(filter !== 'all' || !!q);
   const found = $derived(findings(run, steps));
+  // Only of a run whose every step is here: an earlier one may have failed or been blocked.
+  const clean = $derived(run.outcome === 'done' && !older && !run.blocked && !found.length);
   const files = $derived(filesOf(run, steps));
   const items = $derived(timeline(steps, { filter, q, all }));
   const said = $derived(!!answer && (!narrowed || (filter === 'all' && has([answer], q))));
@@ -154,7 +156,7 @@
     {#if phone}<h2><Marked text={run.title} {q} /></h2>{/if}
     <p class="ac-sub"><Marked text={profile} {q} />, {run.model || 'model not given'}</p>
     <p class="ac-ask"><span class="ac-sub">{'You asked: '}</span><Marked text={run.ask} {q} /></p>
-    {#if found.length || run.outcome === 'done'}
+    {#if found.length || clean}
       <section class="ac-sec">
         <h3>Worth knowing</h3>
         <ul class="ac-notes">

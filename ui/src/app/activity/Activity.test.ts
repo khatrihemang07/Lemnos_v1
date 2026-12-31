@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { describe, expect, it, vi } from 'vitest';
 import { fakeEngine } from '../settings/fake';
 import Activity from './Activity.svelte';
-import { fakeClient, NOW } from './fake';
+import Detail from './Detail.svelte';
+import { fakeClient, NOW, RUNS } from './fake';
 
 const open = async (over: { phone?: boolean; empty?: boolean; fail?: boolean } = {}) => {
   const fake = fakeClient(over);
@@ -138,5 +139,90 @@ describe('Activity', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByText('Every step')).toBeNull();
     expect(document.activeElement?.getAttribute('data-run')).toBe('seeds');
+  });
+});
+
+describe('Worth knowing', () => {
+  const through = 'Every step it reported went through.';
+  const says = (over: { older?: boolean; blocked?: number; failed?: boolean }) => {
+    const one = RUNS.find((f) => f.run.id === 'helper')!;
+    const steps = one.steps.map((s) => ({ ...s, state: 'done' as const }));
+    const { container, unmount } = render(Detail, {
+      run: { ...one.run, outcome: 'done', blocked: over.blocked ?? 0 },
+      steps: over.failed
+        ? [{ ...steps[0]!, id: 'bad', state: 'failed' as const }, ...steps]
+        : steps,
+      answer: '',
+      profile: 'Claude work',
+      phone: false,
+      filter: 'all',
+      q: '',
+      now: NOW,
+      opened: {},
+      all: false,
+      oncopy: () => {},
+      older: !!over.older,
+      onolder: () => {},
+      onall: async () => {},
+      onwhole: () => {},
+    });
+    const said = container.textContent!.includes(through);
+    unmount();
+    return said;
+  };
+  it('says every step went through only when all are loaded and none was stopped', () => {
+    expect(says({})).toBe(true);
+    expect(says({ older: true })).toBe(false);
+    expect(says({ blocked: 1 })).toBe(false);
+    expect(says({ failed: true })).toBe(false);
+  });
+});
+
+describe('Show older', () => {
+  /** The newest run now, the older one only when `give` is called. */
+  async function paged() {
+    const fake = fakeClient();
+    const [first, second] = [RUNS[0]!.run, RUNS[1]!.run];
+    const waiting: (() => void)[] = [];
+    const real = fake.client.query.bind(fake.client);
+    const asked = vi.fn();
+    fake.client.query = (async (name: string, input: { before?: number; search?: string }) => {
+      if (name !== 'activity') return real(name as never, input as never);
+      const counts = { all: 2, files: 0, commands: 0, web: 0, trouble: 0 };
+      if (input.search) return { runs: [], counts, more: false };
+      if (!input.before) return { runs: [first], counts, more: true };
+      asked();
+      await new Promise<void>((r) => waiting.push(r));
+      return { runs: [second], counts, more: true };
+    }) as never;
+    const view = render(Activity, { client: fake.client, phone: false, now: () => NOW });
+    const button = await screen.findByRole('button', { name: 'Show older' });
+    const give = async () => {
+      for (const r of waiting.splice(0)) r();
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    return { ...view, button, asked, give };
+  }
+
+  it('asks once at a time and lists no run twice', async () => {
+    const { container, button, asked, give } = await paged();
+    await fireEvent.click(button);
+    await fireEvent.click(button);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await give();
+    expect(items(container)).toHaveLength(2);
+    // The same page answered again adds nothing.
+    await fireEvent.click(button);
+    await give();
+    expect(items(container)).toHaveLength(2);
+  });
+
+  it('drops an answer to a search that has since changed', async () => {
+    const { container, button, give } = await paged();
+    await fireEvent.click(button);
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'leeks' } });
+    await screen.findByText('Nothing matches.');
+    await give();
+    expect(items(container)).toHaveLength(0);
   });
 });

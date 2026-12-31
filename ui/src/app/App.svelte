@@ -192,7 +192,7 @@
   {:else if shell.place === 'analysis'}
     <Analysis {client} {phone} />
   {:else if engine}
-    <Settings {client} {engine} {phone} {toast} {onsettings} onconnect={prefs.connect} start={shell.section} />
+    <Settings {client} {engine} {phone} {toast} ask={(a) => (shell.ask = a)} {onsettings} onconnect={prefs.connect} start={shell.section} />
   {/if}
 {/snippet}
 

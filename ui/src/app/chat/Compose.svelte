@@ -75,6 +75,6 @@
   h3 { font-size: 17px; font-weight: 600; color: var(--l1); padding: 32px 0 12px; }
   .found { margin: 0 -20px; }
   .ex { display: flex; align-items: center; width: 100%; min-height: 56px; padding: 8px 16px; border-radius: var(--r2); background: var(--plane); margin-top: 8px; font-size: 16px; color: var(--l1); }
-  .foot { padding: 8px 20px calc(8px + var(--safe-bottom)); background: var(--plane); }
+  .foot { padding: 8px 20px calc(8px + var(--safe-bottom) + var(--toast, 0px)); background: var(--plane); }
   .foot :global(.btn) { width: 100%; font-size: 16px; }
 </style>

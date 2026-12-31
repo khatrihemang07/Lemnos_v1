@@ -268,7 +268,7 @@
   .phone { position: fixed; left: var(--safe-left); right: var(--safe-right); top: 0; height: calc(100dvh - var(--keyboard)); overflow: clip; transform: translateZ(0); }
   /* `clip`, not `hidden`: a box that only hides can still be scrolled by giving something in it
      the focus, which would carry the banner's first line under the clock. */
-  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: clip; display: flex; flex-direction: column; }
+  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom) + var(--toast, 0px)); overflow: clip; display: flex; flex-direction: column; }
   .mod .banner-top { flex: none; padding-top: calc(var(--safe-top) + 8px); }
   .mod .fill { position: relative; flex: 1; min-height: 0; }
   .mod .fill.under :global(.lm-scroll) { top: 0; }

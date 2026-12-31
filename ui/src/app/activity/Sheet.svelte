@@ -82,7 +82,7 @@
   .grab { touch-action: none; padding: 0 20px; }
   .grab::before { content: ''; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--l4); margin: 0 auto; position: relative; top: 12px; }
   .grab h3 { font-size: 20px; font-weight: 600; color: var(--l1); padding: 28px 0 8px; }
-  .phone .sbody { padding: 0 20px calc(16px + var(--safe-bottom)); }
+  .phone .sbody { padding: 0 20px calc(16px + var(--safe-bottom) + var(--toast, 0px)); }
   @keyframes side { from { transform: translateX(40px); opacity: 0; } }
   @keyframes up { from { transform: translateY(100%); } }
 </style>

@@ -339,6 +339,11 @@ impl ChatLibrary {
         self.core.folders()
     }
 
+    /// `terminalCommand`: the line for the user's shell that continues the chat there.
+    pub fn terminal_command(&self, chat: &str) -> Result<String> {
+        self.core.terminal_command(chat)
+    }
+
     /// `send`: answers with the chat's id.
     pub fn send(&self, send: Send) -> Result<String> {
         self.core.send(send)
@@ -430,6 +435,10 @@ impl ChatLibrary {
             "message" => answer(self.message(&input::<OfStep>(value)?.id)?),
             "step" => answer(self.step(&input::<OfStep>(value)?.id)?),
             "folders" => answer(self.folders()?),
+            "terminalCommand" => {
+                let of: OfChat = input(value)?;
+                answer(self.terminal_command(&of.chat)?)
+            }
             _ => Err(Error::Invalid(format!("No query is called {name}."))),
         }
     }

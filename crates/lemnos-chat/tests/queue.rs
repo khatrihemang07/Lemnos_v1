@@ -78,7 +78,13 @@ fn the_first_message_makes_the_title() {
     let world = World::new();
     let chat = world.start("Some invoices are one cent too high since yesterday.\nFind out why.");
     let title = world.lib().chat(&chat, None).unwrap().chat.title;
-    assert_eq!(title, "Some invoices are one cent too hi…");
+    assert_eq!(
+        title,
+        "Some invoices are one cent too high since yesterday. Find out why."
+    );
+    let long = world.start(&"word ".repeat(40));
+    let long = world.lib().chat(&long, None).unwrap().chat.title;
+    assert!(long.chars().count() <= 80 && long.ends_with('…'));
     world.say(&chat, "More");
     world.lib().rename(&chat, "Invoices").unwrap();
     assert_eq!(

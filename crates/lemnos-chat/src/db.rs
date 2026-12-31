@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS message (
     run TEXT,
     harness TEXT,
     state TEXT NOT NULL,
-    pending INTEGER NOT NULL DEFAULT 0
+    pending INTEGER NOT NULL DEFAULT 0,
+    skill TEXT
 );
 CREATE INDEX IF NOT EXISTS message_chat ON message (chat, seq);
 CREATE INDEX IF NOT EXISTS message_rev ON message (chat, rev);
@@ -111,6 +112,7 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("run", "commands", "INTEGER NOT NULL DEFAULT 0"),
     ("run", "web", "INTEGER NOT NULL DEFAULT 0"),
     ("run", "failed", "INTEGER NOT NULL DEFAULT 0"),
+    ("message", "skill", "TEXT"),
 ];
 
 /// What Activity filters by, for runs stored before their rows said it.
@@ -212,7 +214,7 @@ pub(crate) fn reader(dir: &Path) -> Result<Connection> {
 /// Every column that is used.
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
     c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, c.session_for, m.seq, m.chat,
-    m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
+    m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, m.skill, r.id, r.chat, r.profile,
     r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, r.processes, r.changed, r.commands, r.web, r.failed, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value
     FROM chat c, message m, run r, step s, meta x LIMIT 0";

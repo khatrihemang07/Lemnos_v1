@@ -10,9 +10,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, ProcessId, Profile, Profiles,
-    Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepKind, StepReport, StepState,
-    Usage, bounds, handover, queries, search,
+    ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome, ProcessId, Profile,
+    Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepKind, StepReport,
+    StepState, Usage, bounds, handover, queries, search,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -48,6 +48,8 @@ pub(crate) struct Active {
     harness: Harness,
     /// Whether the tool has said anything: until then its messages are still waiting.
     taken: bool,
+    /// Whether messages were left for a later run when this one took its own.
+    split: bool,
     /// Which start of this run is working: a second one follows a session that was not there.
     attempt: u8,
     /// Whether it was asked to resume a session, and was told there is none.
@@ -189,8 +191,20 @@ fn insert_message(
 }
 
 /// Stores a message of the user's and gives the chat a place in the queue.
-pub(crate) fn enqueue(db: &Connection, chat: &str, text: &str, now: i64) -> rusqlite::Result<()> {
-    insert_message(db, chat, "user", text, now, None, None, "sent")?;
+pub(crate) fn enqueue(
+    db: &Connection,
+    chat: &str,
+    text: &str,
+    skill: Option<&str>,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let seq = insert_message(db, chat, "user", text, now, None, None, "sent")?;
+    if skill.is_some() {
+        db.execute(
+            "UPDATE message SET skill = ?2 WHERE seq = ?1",
+            params![seq, skill],
+        )?;
+    }
     let place = next(db, "queue")?;
     db.execute(
         "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
@@ -233,7 +247,47 @@ pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result
     if reached != Some(true) && holds(db, chat)? {
         queue(db, chat, now)
     } else {
-        enqueue(db, chat, CARRY_ON, now)
+        enqueue(db, chat, CARRY_ON, None, now)
+    }
+}
+
+/// The waiting messages the next run takes: a message with a skill goes alone.
+fn waiting(db: &Connection, chat: &str) -> rusqlite::Result<Waiting> {
+    let mut held = db.prepare(
+        "SELECT seq, text, skill FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq",
+    )?;
+    let mut rows = held.query([chat])?;
+    let mut taken = Waiting::default();
+    let mut texts: Vec<String> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let skill: Option<String> = row.get(2)?;
+        if !texts.is_empty() && (skill.is_some() || taken.skill.is_some()) {
+            taken.more = true;
+            break;
+        }
+        taken.last = row.get(0)?;
+        texts.push(row.get(1)?);
+        taken.skill = skill;
+    }
+    taken.ask = texts.join("\n\n");
+    Ok(taken)
+}
+
+#[derive(Default)]
+struct Waiting {
+    ask: String,
+    skill: Option<String>,
+    /// The number of the last one taken.
+    last: i64,
+    /// Whether some are left for a later run.
+    more: bool,
+}
+
+/// `text`, which begins `/skill`, as the harness is called with a skill.
+fn called(harness: Harness, text: &str) -> String {
+    match (harness, text.strip_prefix('/')) {
+        (Harness::Codex, Some(rest)) => format!("${rest}"),
+        _ => text.to_owned(),
     }
 }
 
@@ -383,7 +437,7 @@ fn store_step(
         None => report,
     };
     let ended = (report.state != StepState::Working).then_some(now);
-    let json = serde_json::to_string(&report).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    let json = serde_json::to_string(&report).map_err(|e| Error::Storage(e.to_string()))?;
     let seq = db.query_row(
         "INSERT INTO step (run, chat, key, rev, began, ended, report)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -435,7 +489,7 @@ fn add_to_totals(
             files.push(path);
         }
     }
-    let json = serde_json::to_string(&files).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    let json = serde_json::to_string(&files).map_err(|e| Error::Storage(e.to_string()))?;
     db.execute("UPDATE run SET files = ?2 WHERE id = ?1", [run, &json])?;
     Ok(())
 }
@@ -702,7 +756,7 @@ impl Core {
         let db = &state.db;
         let now = self.clock.now();
         let limit = state.config.handover_chars;
-        let (run, request, harness, session_for) = Self::change(db, || {
+        let (run, request, harness, session_for, split) = Self::change(db, || {
             let mut row = queries::chat_record(db, &chat)?;
             let profile = self.profiles.profile(&row.profile);
             // A profile edited to another harness cannot keep its model, and a session is
@@ -723,11 +777,8 @@ impl Core {
                     db.execute("UPDATE chat SET session = NULL WHERE id = ?1", [&chat])?;
                 }
             }
-            let asked: Vec<String> = db
-                .prepare("SELECT text FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq")?
-                .query_map([&chat], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let ask = asked.join("\n\n");
+            let taken = waiting(db, &chat)?;
+            let ask = taken.ask.clone();
             let run = format!("r{}", next(db, "id")?);
             db.execute(
                 "INSERT INTO run (id, chat, profile, harness, model, ask, outcome, began)
@@ -744,19 +795,24 @@ impl Core {
             )?;
             let request = profile
                 .as_ref()
-                .map(|profile| Self::request(db, &chat, profile, &ask, limit))
+                .map(|profile| {
+                    let skill = taken.skill.is_some();
+                    Self::request(db, &chat, profile, &ask, skill, limit)
+                })
                 .transpose()?;
             db.execute(
-                "UPDATE message SET run = ?2, harness = ?3, rev = ?4 WHERE chat = ?1 AND pending = 1",
-                params![chat, run, word(row.harness), next(db, "rev")?],
+                "UPDATE message SET run = ?2, harness = ?3, rev = ?4
+                 WHERE chat = ?1 AND pending = 1 AND seq <= ?5",
+                params![chat, run, word(row.harness), next(db, "rev")?, taken.last],
             )?;
+            // With messages left over the chat keeps its place, and runs them after this.
             db.execute(
-                "UPDATE chat SET queued = NULL, rest = 'idle', reason = NULL, resets_at = NULL,
-                     at = ?2 WHERE id = ?1",
-                params![chat, now],
+                "UPDATE chat SET queued = CASE WHEN ?3 THEN queued END, rest = 'idle',
+                     reason = NULL, resets_at = NULL, at = ?2 WHERE id = ?1",
+                params![chat, now, taken.more],
             )?;
             let session_for = profile.as_ref().map(session_of).unwrap_or_default();
-            Ok((run, request, row.harness, session_for))
+            Ok((run, request, row.harness, session_for, taken.more))
         })?;
         state.active.insert(
             run.clone(),
@@ -771,6 +827,7 @@ impl Core {
                 limit: None,
                 harness,
                 taken: false,
+                split,
                 attempt: 0,
                 resumed: request.as_ref().is_some_and(|r| r.session.is_some()),
                 missing: false,
@@ -814,12 +871,18 @@ impl Core {
         chat: &str,
         profile: &Profile,
         ask: &str,
+        skill: bool,
         handover_chars: usize,
     ) -> Result<RunRequest> {
         let row = queries::chat_record(db, chat)?;
+        let ask = if skill {
+            called(profile.access.harness, ask)
+        } else {
+            ask.to_owned()
+        };
         let prompt = match &row.session {
-            Some(_) => ask.to_owned(),
-            None => handover::prompt(db, chat, ask, handover_chars)?,
+            Some(_) => ask,
+            None => handover::prompt(db, chat, &ask, skill, handover_chars)?,
         };
         Ok(RunRequest {
             profile: profile.access.clone(),
@@ -828,6 +891,31 @@ impl Core {
             session: row.session,
             prompt,
         })
+    }
+
+    /// The chat's session resumed in the user's own terminal.
+    pub(crate) fn terminal_command(&self, chat: &str) -> Result<String> {
+        let row = queries::chat_record(&self.state().db, chat)?;
+        let profile = self
+            .profiles
+            .profile(&row.profile)
+            .ok_or_else(|| Error::Refused("That AI profile is no longer set up.".into()))?;
+        if profile.access.harness == Harness::Address {
+            return Err(Error::Refused(
+                "This AI has no terminal to continue in.".into(),
+            ));
+        }
+        // Another account or harness than began it cannot resume it.
+        let began_it = row.session_for.as_deref();
+        let session = row
+            .session
+            .filter(|_| began_it.is_none_or(|by| by == session_of(&profile)))
+            .ok_or_else(|| Error::Refused("This chat has no session yet.".into()))?;
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        lemnos_harness::terminal_command(&profile.access, &row.folder, &session, &home)
+            .map_err(Error::Refused)
     }
 
     /// The same run once more, without the session the tool does not have.
@@ -846,7 +934,15 @@ impl Core {
                 })?;
             self.profiles
                 .profile(&id)
-                .map(|profile| Self::request(db, &chat, &profile, &ask, limit))
+                .map(|profile| {
+                    let skill: bool = db.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM message
+                             WHERE run = ?1 AND skill IS NOT NULL)",
+                        [run],
+                        |r| r.get(0),
+                    )?;
+                    Self::request(db, &chat, &profile, &ask, skill, limit)
+                })
                 .transpose()
         })?;
         (active.resumed, active.missing) = (false, false);
@@ -960,7 +1056,7 @@ impl Core {
                 }
                 RunEvent::Processes { processes } => {
                     let json = serde_json::to_string(&processes)
-                        .map_err(|e| crate::Error::Storage(e.to_string()))?;
+                        .map_err(|e| Error::Storage(e.to_string()))?;
                     db.execute("UPDATE run SET processes = ?2 WHERE id = ?1", [run, &json])?;
                     false
                 }
@@ -1059,7 +1155,9 @@ impl Core {
                     resets_at,
                     now,
                     outcome == Outcome::Stopped,
-                    outcome == Outcome::Limited,
+                    // Messages left for a later run would otherwise start the same one for ever.
+                    outcome == Outcome::Limited
+                        || (active.split && !active.taken && outcome != Outcome::Done),
                 ],
             )?;
             Ok(())
@@ -1247,8 +1345,8 @@ impl Core {
                 for file in report.files.iter_mut().flatten() {
                     file.diff = None;
                 }
-                let json = serde_json::to_string(&report)
-                    .map_err(|e| crate::Error::Storage(e.to_string()))?;
+                let json =
+                    serde_json::to_string(&report).map_err(|e| Error::Storage(e.to_string()))?;
                 db.execute(
                     "UPDATE step SET report = ?2, trimmed = 1, rev = ?3 WHERE seq = ?1",
                     params![seq, json, next(db, "rev")?],
@@ -1298,7 +1396,7 @@ enum Next {
 }
 
 fn store_usage(db: &Connection, run: &str, usage: Usage) -> Result<()> {
-    let json = serde_json::to_string(&usage).map_err(|e| crate::Error::Storage(e.to_string()))?;
+    let json = serde_json::to_string(&usage).map_err(|e| Error::Storage(e.to_string()))?;
     db.execute("UPDATE run SET usage = ?2 WHERE id = ?1", [run, &json])?;
     Ok(())
 }

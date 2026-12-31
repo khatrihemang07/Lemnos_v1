@@ -83,6 +83,16 @@ fn an_older_database_opens_with_its_chats_runs_and_totals() {
         "and the tax\n\nCarry on from where it stopped."
     );
     runner.last().done();
+    // And it takes what was added since, such as a skill.
+    let send = lemnos_chat::Send {
+        chat: Some("c2".into()),
+        text: "/tdd the tax".into(),
+        skill: Some("tdd".into()),
+        ..lemnos_chat::Send::default()
+    };
+    library.send(send).unwrap();
+    assert_eq!(runner.last().request.prompt, "/tdd the tax");
+    runner.last().done();
     drop(library);
     // It can give space back from now on.
     let db = Connection::open(data.join("chat.db")).unwrap();

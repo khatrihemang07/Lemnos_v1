@@ -150,6 +150,11 @@ export type RunView = {
 
 export type Sender = "user" | "ai";
 
+export type Skill = {
+	name: string,
+	description: string,
+};
+
 export type Step = {
 	id: string,
 	run: string,
@@ -199,11 +204,13 @@ export type ChatQueries = {
 	analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; result: Analysis };
 	folders: { input: Record<string, never>; result: string[] };
 	profiles: { input: Record<string, never>; result: Profile[] };
+	skills: { input: { profile: string; folder?: string }; result: Skill[] };
+	terminalCommand: { input: { chat: string }; result: string };
 };
 
 /** `module_act` names and inputs. Each returns an `Outcome`. */
 export type ChatActs = {
-	send: { input: { chat?: string; text: string; profile?: string; model?: string; folder?: string } };
+	send: { input: { chat?: string; text: string; skill?: string; profile?: string; model?: string; folder?: string } };
 	stop: { input: { chat: string } };
 	stopAll: { input: Record<string, never> };
 	carryOn: { input: { chat: string } };
@@ -219,4 +226,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "e834baaa0d76";
+export const CONTRACT = "27f089aa7661";

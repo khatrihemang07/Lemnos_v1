@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rusqlite::params;
 
 use crate::runs::{Core, State, enqueue, hold_queued, holds, next, queue, requeue, word};
-use crate::{ChatState, Error, Profile, Result, Send, queries};
+use crate::{ChatState, Error, Profile, Result, Send, bounds, queries, search};
 
 const TITLE: usize = 34;
 const BUSY: &str = "Still working. Stop it first, or wait.";
@@ -62,6 +62,10 @@ impl Core {
         let text = send.text.trim();
         if text.is_empty() {
             return Err(refused("There is nothing to send."));
+        }
+        // What is typed is never cut.
+        if text.len() > bounds::MESSAGE {
+            return Err(refused("That message is too long."));
         }
         let profile = send
             .profile
@@ -317,6 +321,13 @@ impl Core {
             queries::chat_record(&state.db, chat)?;
             let db = &state.db;
             Self::change(db, || {
+                let runs: Vec<String> = db
+                    .prepare("SELECT id FROM run WHERE chat = ?1")?
+                    .query_map([chat], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for run in runs {
+                    search::forget(db, &run)?;
+                }
                 for table in ["step", "run", "message"] {
                     db.execute(&format!("DELETE FROM {table} WHERE chat = ?1"), [chat])?;
                 }
@@ -345,6 +356,7 @@ impl Core {
                 db.execute_batch(
                     "DELETE FROM step; DELETE FROM run; DELETE FROM message; DELETE FROM chat",
                 )?;
+                search::clear(db)?;
                 Ok(())
             })?;
             let mut handles: Vec<_> = chats

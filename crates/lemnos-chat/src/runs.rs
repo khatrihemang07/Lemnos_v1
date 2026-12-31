@@ -1,7 +1,7 @@
 //! The queue and the running runs: starting them, taking their reports and ending them.
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -11,8 +11,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::notify::{Bell, GROUP};
 use crate::{
     ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, ProcessId, Profile, Profiles,
-    Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage,
-    bounds, handover, queries,
+    Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepKind, StepReport, StepState,
+    Usage, bounds, handover, queries, search,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -54,6 +54,12 @@ pub(crate) struct Active {
     session_for: String,
 }
 
+/// What is not in the database, as it was when a question began.
+pub(crate) struct Snapshot {
+    pub(crate) working: HashSet<String>,
+    pub(crate) default_folder: PathBuf,
+}
+
 pub(crate) struct State {
     pub(crate) db: Connection,
     pub(crate) config: Config,
@@ -80,6 +86,8 @@ impl State {
 
 pub(crate) struct Core {
     state: Mutex<State>,
+    /// Asked on, so that a long question holds nothing a report waits for.
+    reader: Mutex<Connection>,
     pub(crate) bell: Bell,
     runner: Arc<dyn Runner>,
     pub(crate) profiles: Arc<dyn Profiles>,
@@ -243,11 +251,25 @@ fn store_words(
     if active.held.is_empty() || active.deleted {
         return Ok(false);
     }
+    bounds::ends(&mut active.held, bounds::MESSAGE);
     if let Some(message) = active.writing {
-        db.execute(
-            "UPDATE message SET text = text || ?2, rev = ?3 WHERE seq = ?1",
+        let length: i64 = db.query_row(
+            "UPDATE message SET text = text || ?2, rev = ?3 WHERE seq = ?1
+             RETURNING octet_length(text)",
             params![message, active.held, next(db, "rev")?],
+            |row| row.get(0),
         )?;
+        if usize::try_from(length).unwrap_or(usize::MAX) > bounds::MESSAGE {
+            let mut text: String =
+                db.query_row("SELECT text FROM message WHERE seq = ?1", [message], |r| {
+                    r.get(0)
+                })?;
+            bounds::ends(&mut text, bounds::MESSAGE);
+            db.execute(
+                "UPDATE message SET text = ?2 WHERE seq = ?1",
+                params![message, text],
+            )?;
+        }
     } else {
         active.writing = Some(insert_message(
             db,
@@ -278,6 +300,9 @@ fn store_answer(
     now: i64,
 ) -> rusqlite::Result<()> {
     active.held.clear();
+    let mut text = text.to_owned();
+    bounds::ends(&mut text, bounds::MESSAGE);
+    let text = text.as_str();
     if let Some(message) = active.writing.take() {
         db.execute(
             "UPDATE message SET text = ?2, state = 'done', rev = ?3 WHERE seq = ?1",
@@ -337,15 +362,18 @@ fn store_step(
     };
     let ended = (report.state != StepState::Working).then_some(now);
     let json = serde_json::to_string(&report).map_err(|e| crate::Error::Storage(e.to_string()))?;
-    db.execute(
+    let seq = db.query_row(
         "INSERT INTO step (run, chat, key, rev, began, ended, report)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (run, key) DO UPDATE SET rev = excluded.rev, report = excluded.report,
              trimmed = 0,
              ended = CASE WHEN excluded.ended IS NULL THEN NULL
-                          ELSE coalesce(step.ended, excluded.ended) END",
+                          ELSE coalesce(step.ended, excluded.ended) END
+         RETURNING seq",
         params![run, chat, report.key, next(db, "rev")?, now, ended, json],
+        |row| row.get(0),
     )?;
+    search::step(db, run, seq, &report)?;
     db.execute("UPDATE chat SET at = ?2 WHERE id = ?1", params![chat, now])?;
     Ok(())
 }
@@ -358,12 +386,19 @@ fn add_to_totals(
     new: &StepReport,
 ) -> Result<()> {
     let blocked = |report: &StepReport| i64::from(report.state == StepState::Blocked);
+    let failed = |report: &StepReport| i64::from(report.state == StepState::Failed);
     db.execute(
-        "UPDATE run SET steps = steps + ?2, blocked = blocked + ?3 WHERE id = ?1",
+        "UPDATE run SET steps = steps + ?2, blocked = blocked + ?3, failed = failed + ?4,
+             changed = changed OR ?5, commands = commands OR ?6, web = web OR ?7
+         WHERE id = ?1",
         params![
             run,
             i64::from(old.is_none()),
-            blocked(new) - old.map_or(0, blocked)
+            blocked(new) - old.map_or(0, blocked),
+            failed(new) - old.map_or(0, failed),
+            new.kind == StepKind::Change || new.files.as_ref().is_some_and(|f| !f.is_empty()),
+            new.kind == StepKind::Run || new.command.is_some(),
+            new.kind == StepKind::Web,
         ],
     )?;
     if new.files.iter().flatten().next().is_none() {
@@ -398,6 +433,12 @@ fn close_steps(
         )?
         .query_map([run], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    if state == "failed" {
+        db.execute(
+            "UPDATE run SET failed = failed + ?2 WHERE id = ?1",
+            params![run, i64::try_from(working.len()).unwrap_or(i64::MAX)],
+        )?;
+    }
     // A `rev` each, so that a page of changes can end between any two.
     for seq in working {
         db.execute(
@@ -414,6 +455,7 @@ fn close_steps(
 impl Core {
     pub(crate) fn new(
         db: Connection,
+        reader: Connection,
         config: Config,
         runner: Arc<dyn Runner>,
         profiles: Arc<dyn Profiles>,
@@ -428,6 +470,7 @@ impl Core {
                 left: Vec::new(),
                 trimmed_at: None,
             }),
+            reader: Mutex::new(reader),
             bell: Bell::default(),
             runner,
             profiles,
@@ -437,6 +480,32 @@ impl Core {
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Asks on the reading connection, which sees one moment: that of the running runs it is
+    /// given. Writing goes on meanwhile.
+    pub(crate) fn ask<T>(
+        &self,
+        ask: impl FnOnce(&Connection, &Snapshot) -> Result<T>,
+    ) -> Result<T> {
+        // Never taken while the state is locked, so the state never waits for a question.
+        let reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        let db = reader.unchecked_transaction()?;
+        let now = {
+            let state = self.state();
+            // The first read fixes what all the others see.
+            db.query_row("SELECT count(*) FROM meta", [], |_| Ok(()))?;
+            Snapshot {
+                working: state
+                    .active
+                    .values()
+                    .filter(|a| !a.deleted)
+                    .map(|a| a.chat.clone())
+                    .collect(),
+                default_folder: state.config.default_folder.clone(),
+            }
+        };
+        ask(&db, &now)
     }
 
     /// Runs `work` as one change: all of it or nothing.
@@ -493,6 +562,7 @@ impl Core {
                      WHERE run = ?1 AND state = 'writing'",
                     params![run, next(db, "rev")?],
                 )?;
+                search::answers(db, &run)?;
                 db.execute(
                     "UPDATE chat SET rest = 'interrupted', reason = ?2, queued = NULL, unread = 1
                      WHERE id = ?1",
@@ -939,6 +1009,7 @@ impl Core {
                 "UPDATE message SET state = 'done', rev = ?2 WHERE run = ?1 AND state = 'writing'",
                 params![run, next(db, "rev")?],
             )?;
+            search::answers(db, run)?;
             if outcome == Outcome::Done {
                 close_steps(db, run, now, "done", None)?;
             } else {
@@ -1054,9 +1125,9 @@ impl Core {
         let db = &state.db;
         let cutoff = now - days * DAY;
         let chats = Self::change(db, || {
-            let old: Vec<(i64, String, String)> = db
+            let old: Vec<(i64, String, String, String)> = db
                 .prepare(
-                    "SELECT seq, chat, report FROM step
+                    "SELECT seq, chat, report, run FROM step
                      WHERE began < ?1
                        AND run NOT IN (SELECT id FROM run WHERE outcome = 'working')
                        AND (json_extract(report, '$.output') IS NOT NULL
@@ -1064,10 +1135,12 @@ impl Core {
                             OR EXISTS (SELECT 1 FROM json_each(report, '$.files')
                                        WHERE json_extract(value, '$.diff') IS NOT NULL))",
                 )?
-                .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .query_map([cutoff], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+                })?
                 .collect::<rusqlite::Result<_>>()?;
             let mut chats = Vec::new();
-            for (seq, chat, json) in old {
+            for (seq, chat, json, run) in old {
                 let Ok(mut report) = serde_json::from_str::<StepReport>(&json) else {
                     continue;
                 };
@@ -1081,6 +1154,12 @@ impl Core {
                 db.execute(
                     "UPDATE step SET report = ?2, trimmed = 1, rev = ?3 WHERE seq = ?1",
                     params![seq, json, next(db, "rev")?],
+                )?;
+                search::step(
+                    db,
+                    &run,
+                    seq,
+                    &serde_json::from_str(&json).unwrap_or_default(),
                 )?;
                 chats.push(chat);
             }

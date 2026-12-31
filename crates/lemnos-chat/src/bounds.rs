@@ -4,6 +4,8 @@ use crate::{FileChange, StepReport};
 
 const MARK: &str = "\n…\n";
 const KIB: usize = 1024;
+/// The most kept of one message.
+pub(crate) const MESSAGE: usize = KIB * KIB;
 
 /// The most of each part of a step.
 struct Limits {

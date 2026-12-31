@@ -70,6 +70,8 @@ pub struct ChatRow {
     /// `step`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    /// Steps now at work; `step` names the one of them that began first.
+    pub steps_working: u32,
     /// `queue_place`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_place: Option<u32>,
@@ -102,6 +104,8 @@ pub struct ChatView {
     pub older: bool,
     /// More has changed than fitted: ask again with `after` this `rev`.
     pub more: bool,
+    /// There are messages before these: ask with `before` the first one's id.
+    pub older_messages: bool,
 }
 
 /// Who said a message.
@@ -153,6 +157,8 @@ pub struct Message {
     pub harness: Option<Harness>,
     /// `state`.
     pub state: MessageState,
+    /// Whether only the beginning and end are here; the query `message` gives it whole.
+    pub cut: bool,
 }
 
 /// A stored step.

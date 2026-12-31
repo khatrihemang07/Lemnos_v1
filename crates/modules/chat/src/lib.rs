@@ -44,7 +44,7 @@ pub struct Profile {
 }
 
 /// `query` names, with the TypeScript of their input and result.
-pub const QUERIES: [(&str, &str, &str); 8] = [
+pub const QUERIES: [(&str, &str, &str); 9] = [
     ("list", "{ archived?: boolean }", "ChatRow[]"),
     (
         "chat",
@@ -58,6 +58,7 @@ pub const QUERIES: [(&str, &str, &str); 8] = [
         "RunView",
     ),
     ("step", "{ id: string }", "Step"),
+    ("message", "{ id: string }", "Message"),
     (
         "analysis",
         "{ days: 7 | 30; harness?: Harness; day?: string }",

@@ -45,7 +45,9 @@ fn build(
             items.push(Box::new(PredefinedMenuItem::separator(app)?));
             continue;
         };
-        let id = entry.id.map_or_else(String::new, |id| format!("{PREFIX}{id}"));
+        let id = entry
+            .id
+            .map_or_else(String::new, |id| format!("{PREFIX}{id}"));
         if let Some(below) = entry.items.as_deref().filter(|_| depth < DEEPEST) {
             let below = build(app, below, depth + 1)?;
             let below: Vec<&dyn IsMenuItem<Wry>> = below.iter().map(AsRef::as_ref).collect();

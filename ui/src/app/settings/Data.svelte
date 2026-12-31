@@ -52,7 +52,7 @@
 <section class="se-group">
   <h2>History</h2>
   <div class="se-card">
-    <Choice {phone} id="keepActivity" name="Keep activity for" help="Older activity is removed" lit={lit === 'keepActivity'} options={[['forever', 'Forever'], ['year', '1 year'], ['days90', '90 days']]} value={model.settings!.keepActivity} onchange={(v) => void model.set({ keepActivity: v as CoreSettings['keepActivity'] })} />
+    <Choice {phone} id="keepActivity" name="Keep step details for" help="Then only the output, thinking and diffs of old steps are removed. Messages, answers and runs stay." lit={lit === 'keepActivity'} options={[['forever', 'Forever'], ['year', '1 year'], ['days90', '90 days']]} value={model.settings!.keepActivity} onchange={(v) => void model.set({ keepActivity: v as CoreSettings['keepActivity'] })} />
   </div>
 </section>
 <section class="se-group">

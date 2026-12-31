@@ -8,7 +8,7 @@
   import Data from './Data.svelte';
   import Devices from './Devices.svelte';
   import type { CoreSettings, Engine, TextSize, Theme } from './engine';
-  import { findSettings, GROUPS, SECTIONS, type SectionId, size, summaryOf, titleOf } from './logic';
+  import { findSettings, GROUPS, offered, SECTIONS, type SectionId, size, summaryOf, titleOf } from './logic';
   import { Model, type Toast } from './model.svelte';
   import Switch from './Switch.svelte';
   import './tokens.css';
@@ -64,7 +64,7 @@
   let litTimer = 0;
 
   const s = $derived(model.settings);
-  const sections = $derived(SECTIONS.filter(([id]) => !phone || id !== 'keys'));
+  const sections = $derived(SECTIONS.filter(([id]) => offered(id) && (!phone || id !== 'keys')));
   const caret = $derived(sections.findIndex(([id]) => id === section));
   const hits = $derived(findSettings(q, phone));
   const sizeName = $derived(SIZES.find((o) => o[0] === s?.textSize)?.[1].toLowerCase() ?? '');
@@ -240,7 +240,7 @@
       <h2>While working</h2>
       <div class="se-card">
         <Switch {phone} id="askBeforeStop" name="Ask before stopping a task" help="So a task is not stopped by mistake" lit={lit === 'askBeforeStop'} checked={s.askBeforeStop} onchange={(v) => void model.set({ askBeforeStop: v })} />
-        <Switch {phone} id="soundWhenDone" name="Sound when a task is done" help="A short, quiet chime" lit={lit === 'soundWhenDone'} checked={s.soundWhenDone} onchange={(v) => void model.set({ soundWhenDone: v })} />
+        {#if offered('soundWhenDone')}<Switch {phone} id="soundWhenDone" name="Sound when a task is done" help="A short, quiet chime" lit={lit === 'soundWhenDone'} checked={s.soundWhenDone} onchange={(v) => void model.set({ soundWhenDone: v })} />{/if}
       </div>
     </section>
   {:else if id === 'look'}
@@ -348,7 +348,7 @@
       <div class="se se-phone {slide}">
         <h1 class="se-big">Settings</h1>
         {@render find()}
-        {#each GROUPS as group (group[0])}<div class="se-card se-index">{#each group as id (id)}{@render navItem(id)}{/each}</div>{/each}
+        {#each GROUPS as group (group[0])}<div class="se-card se-index">{#each group.filter(offered) as id (id)}{@render navItem(id)}{/each}</div>{/each}
       </div>
     {:else}
       <div class="se se-phone {slide}">

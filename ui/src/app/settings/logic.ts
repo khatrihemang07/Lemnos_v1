@@ -25,6 +25,16 @@ export const GROUPS: SectionId[][] = [
   ['general', 'look', 'notify'],
   ['data', 'about'],
 ];
+/** Built, but not offered until the engine sends notifications. */
+const HIDDEN = new Set([
+  'notify',
+  'soundWhenDone',
+  'notifyDone',
+  'notifyNeeds',
+  'notifyFailed',
+  'quiet',
+]);
+export const offered = (id: string) => !HIDDEN.has(id);
 export const titleOf = (id: SectionId) => SECTIONS.find(([s]) => s === id)?.[1] ?? '';
 
 // [section, row, label, other words]
@@ -49,7 +59,7 @@ const INDEX: [SectionId, string, string, string][] = [
   ['notify', 'notifyFailed', 'When a task fails', 'notification error'],
   ['notify', 'quiet', 'Quiet hours', 'do not disturb night mute'],
   ['data', 'stored', 'What is stored', 'privacy where size'],
-  ['data', 'keepActivity', 'Keep activity for', 'history retention'],
+  ['data', 'keepActivity', 'Keep step details for', 'history retention activity output diffs'],
   ['data', 'export', 'Export', 'download backup'],
   ['data', 'wipe', 'Delete all', 'erase clear remove'],
   ['keys', 'keys', 'Keyboard shortcuts', 'keys'],
@@ -62,6 +72,7 @@ export function findSettings(q: string, phone: boolean) {
   if (!w) return [];
   return INDEX.filter(
     ([section, row, name, more]) =>
+      offered(row) &&
       !(phone && (section === 'keys' || row === 'nav')) &&
       `${name} ${more} ${titleOf(section)}`.toLowerCase().includes(w),
   )

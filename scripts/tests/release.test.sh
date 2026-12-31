@@ -17,7 +17,7 @@ git config --global init.defaultBranch main
 BIN="$TMP/bin"
 mkdir -p "$BIN"
 export PATH="$BIN:$PATH" TOOLS="$TMP"
-unset DRY_RUN PHONE ANDROID_HOME MAKEFLAGS MAKELEVEL
+unset DRY_RUN PHONE PHONE_INSTALL ANDROID_HOME MAKEFLAGS MAKELEVEL
 
 stub() { # <name>, the script on standard input
   { echo '#!/bin/bash'; cat; } >"$BIN/$1"
@@ -30,6 +30,11 @@ echo "gh $*" >>"$STUB/calls"
 [ "$1" = release ] || exit 2
 cmd=$2
 shift 2
+if [ "$cmd" = list ]; then
+  [ -f "$STUB/gh-list-fails" ] && { echo "HTTP 500" >&2; exit 1; }
+  /usr/bin/python3 -I -c 'import json,os,sys; d=sys.argv[1]; print(json.dumps([{"tagName": n} for n in sorted(os.listdir(d))]))' "$STUB/releases"
+  exit
+fi
 tag=""
 case "${1:-}" in v*) tag=$1; shift ;; esac
 dir="$STUB/releases/${tag:-$(cat "$STUB/latest")}"
@@ -134,6 +139,7 @@ case "$*" in
     sed -n 2p "${@: -1}" >"$STUB/phone-version"
     ;;
   *dumpsys*)
+    [ -f "$STUB/phone-silent" ] && exit 1
     [ -f "$STUB/phone-version" ] && echo "    versionName=$(cat "$STUB/phone-version")" ||
       echo "Unable to find package: ${@: -1}"
     ;;
@@ -221,6 +227,9 @@ make_world() {
   sqlite3 "$w/data/ai.db" "CREATE TABLE request (id INTEGER PRIMARY KEY, outcome TEXT);
     INSERT INTO request (outcome) VALUES ('ok')"
   echo "invented" >"$w/data/modules/chat/chats"
+  sqlite3 "$w/data/modules/chat/chat.db" "CREATE TABLE chat (id TEXT PRIMARY KEY, queued INTEGER);
+    CREATE TABLE run (id TEXT PRIMARY KEY, outcome TEXT NOT NULL);
+    INSERT INTO chat VALUES ('one', NULL); INSERT INTO run VALUES ('r1', 'done')"
   cd "$TMP" || exit 1
   mv "$w" "$TMP/pristine"
 }
@@ -234,7 +243,7 @@ fresh() { # <number>: a copy of the world of its own
   export STUB="$W/stub" HOME="$W/home" LEMNOS_APP="$W/Lemnos.app" LEMNOS_DATA_DIR="$W/data"
   export LEMNOS_BACKUPS="$W/backups" LEMNOS_WAIT_SECONDS=0 LEMNOS_POLL_SECONDS=0 LEMNOS_QUIT_SECONDS=0
   export HEAVY_STEP_LOCK="$W/heavy.lock"
-  unset DRY_RUN PHONE HEAVY_STEP_HELD
+  unset DRY_RUN PHONE PHONE_INSTALL HEAVY_STEP_HELD
 }
 
 NAME=""
@@ -867,6 +876,176 @@ case_219() { # a phone that fails twice stops the release, and the next run fini
   release
   passes
   [ "$(cat "$STUB/phone-version")" = 1.0.1 ] || fail "the phone was not updated"
+}
+
+case_220() { # waits for a chat that is working
+  NAME="waits for a chat that is working"
+  busy_case modules/chat/chat.db "INSERT INTO run VALUES ('r2', 'working')"
+  says "Chat runs working or queued: 1"
+}
+
+case_221() { # waits for a chat that is queued
+  NAME="waits for a chat that is queued"
+  busy_case modules/chat/chat.db "UPDATE chat SET queued = 1"
+}
+
+case_222() { # a chat database that cannot be read counts as work
+  NAME="a chat database that cannot be read counts as work"
+  touch "$STUB/running"
+  echo garbage >"$LEMNOS_DATA_DIR/modules/chat/chat.db"
+  release
+  passes
+  says "NOT INSTALLED, because work was still running"
+}
+
+# No release, no tag and no installed app.
+never_released() {
+  rm -rf "$STUB/releases/v1.0.0" "$STUB/latest" "$LEMNOS_APP"
+  git tag -d v1.0.0 >/dev/null
+  git push -q origin :refs/tags/v1.0.0
+  versions 0.1.0 0.1.0
+  commit first
+}
+first_published() {
+  [ -f "$STUB/releases/v0.1.0/Lemnos-0.1.0-macos-aarch64.dmg" ] || fail "no disk image published"
+  [ -f "$STUB/releases/v0.1.0/Lemnos-0.1.0-android-arm64.apk" ] || fail "no APK published"
+  [ -n "$(git ls-remote --tags origin v0.1.0)" ] || fail "the tag was not pushed"
+}
+
+case_300() { # the first release, with nothing installed and no app on the phone
+  NAME="the first release, with nothing installed and no app on the phone"
+  never_released
+  release
+  passes
+  says "the first release"
+  called "make build CI=true"
+  called "make android"
+  not_called "release download"
+  not_called "hdiutil"
+  not_called "adb .*install"
+  says "a first install needs PHONE_INSTALL=1"
+  installed 0.1.0
+  called "open $LEMNOS_APP"
+  [ ! -e "$LEMNOS_BACKUPS/before-0.1.0" ] || fail "something was backed up"
+  [ "$(cat "$LEMNOS_BACKUPS/installed")" = "0.1.0 $(sum "$LEMNOS_APP/Contents/MacOS/lemnos-app")" ] || fail "not recorded"
+  first_published
+  release
+  fails
+  says "already released"
+}
+
+case_301() { # PHONE_INSTALL=1 puts the first app on the phone
+  NAME="PHONE_INSTALL=1 puts the first app on the phone"
+  never_released
+  PHONE_INSTALL=1 release
+  passes
+  [ "$(cat "$STUB/phone-version")" = 0.1.0 ] || fail "the phone was not installed"
+}
+
+case_302() { # a phone that has the app already is updated by the first release
+  NAME="a phone that has the app already is updated by the first release"
+  never_released
+  echo 0.0.9 >"$STUB/phone-version"
+  release
+  passes
+  [ "$(cat "$STUB/phone-version")" = 0.1.0 ] || fail "the phone was not updated"
+}
+
+case_303() { # an app already installed is backed up by the first release
+  NAME="an app already installed is backed up by the first release"
+  never_released
+  "$TMP/app" "$LEMNOS_APP" 0.0.9
+  release
+  passes
+  installed 0.1.0
+  [ -d "$LEMNOS_BACKUPS/before-0.1.0/Lemnos.app" ] || fail "the old app was not backed up"
+  [ -f "$LEMNOS_BACKUPS/before-0.1.0/data/settings.json" ] || fail "the data was not backed up"
+}
+
+case_304() { # a release or a tag refuses the first-release path
+  NAME="a release or a tag refuses the first-release path"
+  never_released
+  mkdir "$STUB/releases/v0.0.1"
+  echo v0.0.1 >"$STUB/latest"
+  rm -rf "$LEMNOS_APP"
+  refused "cannot read the version"
+  rm -rf "$STUB/releases/v0.0.1"
+  git tag v0.0.1 && git push -q origin v0.0.1 && git tag -d v0.0.1 >/dev/null
+  refused "there are version tags: v0.0.1"
+}
+
+case_305() { # a list of releases that fails is not an empty one
+  NAME="a list of releases that fails is not an empty one"
+  never_released
+  touch "$STUB/gh-list-fails"
+  refused "cannot list the releases"
+}
+
+case_306() { # a first release that fails to publish is finished by a second run
+  NAME="a first release that fails to publish is finished by a second run"
+  never_released
+  touch "$STUB/gh-breaks-off"
+  release
+  fails
+  says "FAILED in step 'publish'"
+  rm "$STUB/gh-breaks-off"
+  : >"$STUB/calls"
+  release
+  passes
+  not_called "^make"
+  called "release upload v0.1.0 .*--clobber"
+  first_published
+}
+
+case_307() { # a failed first copy leaves nothing behind
+  NAME="a failed first copy leaves nothing behind"
+  never_released
+  touch "$STUB/copy-fails"
+  release
+  fails
+  says "what was copied is removed"
+  [ ! -e "$LEMNOS_APP" ] || fail "a part of the app was left"
+  not_called "release create"
+  rm "$STUB/copy-fails"
+  release
+  passes
+  installed 0.1.0
+}
+
+case_308() { # DRY_RUN of the first release installs and publishes nothing
+  NAME="DRY_RUN of the first release installs and publishes nothing"
+  never_released
+  DRY_RUN=1 release
+  passes
+  [ ! -e "$LEMNOS_APP" ] || fail "installed"
+  not_called "release create"
+  [ -z "$(git tag -l v0.1.0)" ] || fail "a tag was made"
+}
+
+case_309() { # the release after the first behaves as any other
+  NAME="the release after the first behaves as any other"
+  never_released
+  PHONE_INSTALL=1 release
+  passes
+  versions 0.1.1 0.1.1
+  commit next
+  : >"$STUB/calls"
+  release
+  passes
+  says "Releasing 0.1.1 after 0.1.0"
+  called "release download v0.1.0"
+  [ -d "$LEMNOS_BACKUPS/before-0.1.1/Lemnos.app" ] || fail "not backed up"
+  installed 0.1.1
+}
+
+case_310() { # a phone that cannot be asked gets no first install
+  NAME="a phone that cannot be asked gets no first install"
+  never_released
+  touch "$STUB/phone-silent"
+  release
+  fails
+  says "cannot ask the phone"
+  not_called "adb .*install"
 }
 
 make_world

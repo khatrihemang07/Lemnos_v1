@@ -88,8 +88,9 @@ const fn update(tool: AiTool) -> &'static str {
     }
 }
 
-/// The flags that decide what a tool may do, for each level a module can ask for
-/// (docs/adr/0005). This is the one place to change.
+/// The flags that decide what a tool may do, for each level a module can ask for.
+/// Text written by someone else is only answered, so that it cannot steer a tool into acting.
+/// This is the one place to change.
 ///
 /// What [`AiAccess::Answer`] gives each tool was checked against the real programs with
 /// `tests/access.rs`: run it again when one of them changes.

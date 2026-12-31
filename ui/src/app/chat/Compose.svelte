@@ -7,6 +7,8 @@
   import Waiting from './Waiting.svelte';
   import Unsent from './Unsent.svelte';
   import { useShell } from '../lib/shell.svelte';
+  import { clean, shortFolder } from '../lib/words';
+  import Skills from '../frame/Skills.svelte';
   import { EXAMPLES } from './examples';
 
   const shell = useShell();
@@ -27,7 +29,8 @@
     const area = e.currentTarget as HTMLTextAreaElement;
     const at = /(^|\s)@$/.test(area.value);
     if (at) area.value = area.value.slice(0, -1);
-    const value = area.value;
+    const value = clean(area.value);
+    if (value !== area.value) area.value = value;
     shell.store.draft('new', value);
     if (at) {
       box?.blur();
@@ -49,8 +52,9 @@
     <textarea bind:this={box} aria-label="Message" placeholder="What should it do?" value={text} oninput={typed}></textarea>
     <div class="chips">
       <button class="chip" data-who="chat" onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {modelName(who.model)}</button>
-      <button class="chip" data-folder onclick={() => shell.show(shell.folderItems(), 0, 0, 'Work folder')}>Folder: {shell.folder}</button>
+      <button class="chip" data-folder onclick={() => shell.show(shell.folderItems(), 0, 0, 'Work folder')}>Folder: {shortFolder(shell.folder)}</button>
     </div>
+    <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft('new', t)} />
     {#if found.length}
       <h3>Your chats</h3>
       <div class="found">{#each found as c (c.id)}<Row chat={c} />{/each}</div>

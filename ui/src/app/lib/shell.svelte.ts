@@ -13,7 +13,8 @@ import {
   type Profile,
 } from './contract';
 import { haptic } from './host';
-import { named } from './models';
+import { choices, lastModel } from './models';
+import { asSent } from './skills';
 import { Store } from './store.svelte';
 import { profileName } from './words';
 
@@ -78,6 +79,10 @@ export class Shell {
   sel = $state<string | null>(null);
   chosen = $state<Record<string, Choice>>({});
   folder = $state('~/Lemnos');
+  /** The folder of a chat begun from Home's line. */
+  homeFolder = $state('~/Lemnos');
+  /** The skill picked for a box, by that box. */
+  picked: Record<string, string> = $state({});
   nolist = $state(false);
   /** The phone's new chat page. */
   composing = $state(false);
@@ -226,9 +231,9 @@ export class Shell {
       const home = this.chosen.home;
       if (this.place === 'home' && home) this.chosen.new = { ...home };
     }
+    this.folder = this.phone && this.place === 'home' ? this.homeFolder : '~/Lemnos';
     this.openId = null;
     this.did = null;
-    this.folder = '~/Lemnos';
     this.place = 'chat';
   }
 
@@ -279,7 +284,8 @@ export class Shell {
     return {
       id,
       name: profileName(this.store.profiles, id, chat?.harness),
-      model: choice?.model ?? chat?.model ?? profile?.models[0] ?? '',
+      // Nothing chosen is the tool's own default; a new chat takes what was last used.
+      model: choice?.model ?? (chat ? (chat.model ?? '') : lastModel(profile, this.store.rows)),
     };
   }
 
@@ -319,24 +325,34 @@ export class Shell {
     }
     const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
     const who = this.who(where);
-    const folder = where === 'chat' && !chat ? this.folder : undefined;
+    const folder = chat ? undefined : where === 'home' ? this.homeFolder : this.folder;
     const key = chat ?? 'new';
+    const picked = this.picked[box];
     if (where === 'chat') this.store.draft(key, '');
     else {
       this.find = '';
       this.sel = null;
     }
+    delete this.picked[box];
     let sent: Awaited<ReturnType<Store['send']>>;
     try {
+      let words: { text: string; skill?: string } = { text };
+      if (text.startsWith('/') && who.id) {
+        const at = chat ? this.store.row(chat)?.folder : folder;
+        const has =
+          this.store.skills[`${who.id}\n${at ?? ''}`] ?? (await this.store.loadSkills(who.id, at));
+        words = asSent(text, has, picked);
+      }
       sent = await this.store.send('send', {
         chat,
-        text,
+        ...words,
         profile: who.id || undefined,
         model: who.model || undefined,
         folder,
       });
     } catch (e) {
       this.#back(where, key, raw);
+      if (picked) this.picked[box] = picked;
       this.store.unsent[box] = `Not sent. ${e instanceof Error ? e.message : String(e)}`;
       // It may have been refused because the chat has gone: then the words move on.
       void this.store.refresh();
@@ -345,8 +361,10 @@ export class Shell {
     if (!sent.done) return;
     const id = sent.answer as string;
     haptic('done');
-    if (where === 'home') this.say(`Sent to ${who.name}`);
-    else if (!chat) await this.#began(id);
+    if (where === 'home') {
+      this.homeFolder = '~/Lemnos';
+      this.say(`Sent to ${who.name}`);
+    } else if (!chat) await this.#began(id);
     return id;
   }
 
@@ -384,10 +402,8 @@ export class Shell {
     const row = this.store.row(id);
     const to = row && this.heir(row);
     if (!to) return;
-    const model = to.models[0];
     delete this.chosen[id];
-    if (await this.run('giveTo', { chat: id, profile: to.id, model }))
-      this.say(`${to.name} has it now.`);
+    if (await this.run('giveTo', { chat: id, profile: to.id })) this.say(`${to.name} has it now.`);
   }
 
   stop(id: string): void {
@@ -421,6 +437,15 @@ export class Shell {
       () => this.say(said),
       () => this.say('Could not copy'),
     );
+  }
+
+  async toTerminal(chat: string): Promise<void> {
+    try {
+      const line = await this.store.client.query('terminalCommand', { chat });
+      this.copy(line, 'Copied. Paste it in your terminal.');
+    } catch (e) {
+      this.say(e instanceof Error ? e.message : String(e));
+    }
   }
 
   items(row: ChatRow, shown = this.place === 'chat' && this.openId === row.id): MenuItem[] {
@@ -464,6 +489,10 @@ export class Shell {
           };
         },
         copy: (text) => this.copy(text),
+        terminal:
+          !this.phone && this.store.device.kind === 'mac'
+            ? (c) => void this.toTerminal(c.id)
+            : undefined,
         remove: (c) => {
           this.ask = {
             title: 'Delete this chat?',
@@ -501,20 +530,26 @@ export class Shell {
     return this.store.profiles.map((p) => ({
       label: p.name,
       check: p.id === now.id,
-      sub: named(p.models).map(({ id: model, name, full }) => ({
-        label: full ?? name,
+      sub: choices(p.models).map(({ id: model, name, full }) => ({
+        label: model ? (full ?? name) : `${name}, ${full}`,
         check: p.id === now.id && model === now.model,
         run: () => this.choose(key, p.id, model),
       })),
     }));
   }
 
-  folderItems(): MenuItem[] {
+  folderItems(where: 'home' | 'chat' = 'chat'): MenuItem[] {
+    const now = where === 'home' ? this.homeFolder : this.folder;
     const set = (folder: string) => {
-      this.folder = folder;
+      if (where === 'home') this.homeFolder = folder;
+      else this.folder = folder;
     };
+    // One chosen with the dialog stands in the list though no chat has used it yet.
+    const all = this.store.folders.includes(now)
+      ? this.store.folders
+      : [...this.store.folders, now];
     return [
-      ...this.store.folders.map((f) => ({ label: f, check: f === this.folder, run: () => set(f) })),
+      ...all.map((f) => ({ label: f, check: f === now, run: () => set(f) })),
       '-',
       {
         label: 'Choose a folder…',
@@ -528,8 +563,8 @@ export class Shell {
             this.ask = {
               title: 'Work folder on your Mac',
               confirm: 'Use this folder',
-              value: this.folder,
-              run: (f) => set(f.trim() || this.folder),
+              value: now,
+              run: (f) => set(f.trim() || now),
             };
         },
       },

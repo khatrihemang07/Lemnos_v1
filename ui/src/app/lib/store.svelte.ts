@@ -11,9 +11,11 @@ import {
   type Device,
   keeps,
   type Profile,
+  type Skill,
 } from './contract';
 import { earlier, merge } from './conversation';
 import { type Kept, type Kind, Outbox } from './outbox.svelte';
+import { Steady } from './steady';
 import { onSeen, unseen } from './unseen';
 
 /** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
@@ -45,6 +47,13 @@ export class Store {
   views = $state<Record<string, ChatView>>({});
   profiles = $state<Profile[]>([]);
   folders = $state<string[]>([]);
+  /** The skills last read, by profile and folder. */
+  skills = $state<Record<string, Skill[]>>({});
+  /** The list of skills that is open, asked again after a change. */
+  #asked: { profile: string; folder?: string } | undefined;
+  #steady = new Steady((id, step) => {
+    this.rows = this.rows.map((r) => (r.id === id ? { ...r, step } : r));
+  });
   /** The profiles have been read, so that none means there is none. */
   profilesRead = $state(false);
   drafts = $state<Record<string, string>>({});
@@ -136,10 +145,28 @@ export class Store {
         seen();
         off();
         clearInterval(timer);
+        this.#steady.stop();
         clearTimeout(this.#later);
         this.#later = undefined;
       },
     });
+  }
+
+  /** Reads what a profile can do in a folder. One that cannot say has none. */
+  async loadSkills(profile: string, folder?: string): Promise<Skill[]> {
+    const key = `${profile}\n${folder ?? ''}`;
+    this.#asked = { profile, folder };
+    try {
+      const list = await this.client.query('skills', { profile, folder });
+      this.skills[key] = list;
+      return list;
+    } catch {
+      return this.skills[key] ?? [];
+    }
+  }
+
+  closeSkills(): void {
+    this.#asked = undefined;
   }
 
   /** Keeps a chat's view up to date; the last few stay held. */
@@ -287,7 +314,8 @@ export class Store {
     if (list.status === 'rejected') throw list.reason;
     const rows = list.value;
     const old = archived.status === 'fulfilled' ? archived.value : this.archived;
-    this.rows = rows.filter((r) => !r.archived);
+    this.rows = rows.filter((r) => !r.archived).map((r) => this.#steady.row(r));
+    if (this.#asked) void this.loadSkills(this.#asked.profile, this.#asked.folder);
     this.archived = old.filter((r) => r.archived);
     if (profiles.status === 'fulfilled') {
       this.profiles = profiles.value;

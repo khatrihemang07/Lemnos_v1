@@ -129,3 +129,12 @@ export const firstSentence = (text: string): string => plain(text).split(/(?<=[.
 /** A removed profile is named after its harness. */
 export const profileName = (profiles: Profile[], id: string, harness?: Harness): string =>
   profiles.find((p) => p.id === id)?.name ?? (harness ? HARNESS[harness] : id);
+
+/** Keys such as Ctrl+S leave control characters, which no line is to keep. */
+export const clean = (text: string): string =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out.
+  text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\uf700-\uf8ff]/g, '');
+
+/** A folder's name, short enough to stand beside the AI. */
+export const shortFolder = (path: string): string =>
+  path.length <= 20 ? path : `…/${path.split('/').filter(Boolean).at(-1) ?? path}`;

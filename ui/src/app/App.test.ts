@@ -97,9 +97,10 @@ describe('Home', () => {
     const who = () => document.querySelector('[data-who=home]')!.textContent;
     await user.type(screen.getByRole('textbox', { name: 'Find or ask anything' }), '@');
     expect(screen.getByRole('tab', { selected: true }).textContent).toContain('Claude');
-    expect(screen.getAllByRole('option')).toHaveLength(5);
+    expect(screen.getAllByRole('option')).toHaveLength(7);
     await user.keyboard('{ArrowRight}');
     expect(screen.getAllByRole('option').map((x) => x.textContent!.trim())).toEqual([
+      'Default as in the terminal',
       'GPT 6 Luna',
       'GPT 5.6 Luna',
     ]);
@@ -167,7 +168,6 @@ describe('Chat', () => {
     expect(act).toHaveBeenCalledWith('giveTo', {
       chat: 'recipes',
       profile: 'claude-work',
-      model: 'Opus 5.6',
     });
   });
   it('plays live steps with seconds and stops', async () => {
@@ -296,7 +296,7 @@ describe('a profile whose models are not known', () => {
     const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
     await user.type(find, '@');
     await user.click(await screen.findByRole('tab', { name: 'Codex' }));
-    await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
+    await user.click(await screen.findByRole('option', { name: /My server.*Default/ }));
     await user.type(find, 'Tidy my desk{Enter}');
     expect(act).toHaveBeenCalledWith(
       'send',
@@ -311,7 +311,7 @@ describe('a profile whose models are not known', () => {
     await user.click(await screen.findByRole('option', { name: /My server/ }));
     await user.click(screen.getByRole('button', { name: /Find or ask anything/ }));
     expect(document.querySelector('.chip[data-who="chat"]')!.textContent).toBe(
-      'My server, Its own default',
+      'My server, Default',
     );
   });
   it('can be chosen on the phone', async () => {
@@ -319,10 +319,8 @@ describe('a profile whose models are not known', () => {
     await bare(true);
     await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
     await user.click(await screen.findByRole('tab', { name: 'Codex' }));
-    await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
-    expect(document.querySelector('[data-who="home"]')!.textContent).toBe(
-      'My serverIts own default',
-    );
+    await user.click(await screen.findByRole('option', { name: /My server.*Default/ }));
+    expect(document.querySelector('[data-who="home"]')!.textContent).toBe('My serverDefault');
   });
 });
 
@@ -413,7 +411,7 @@ describe('a chat whose AI was removed', () => {
     await press('ArrowDown');
     await press('ArrowDown');
     await vi.waitFor(() =>
-      expect(document.querySelector('.row.sel .with')?.textContent).toMatch(/^Codex\b/),
+      expect(document.querySelector('.row.sel .facts')?.textContent).toMatch(/^Codex\b/),
     );
   });
 });

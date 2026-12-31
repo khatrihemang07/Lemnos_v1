@@ -4,6 +4,7 @@
 use std::convert::Infallible;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Limited};
 use hyper::body::{Bytes, Incoming};
@@ -178,7 +179,16 @@ async fn route(
         (&Method::POST, "/call", Who::Paired { id, name }) => {
             call(inner, id, name, request.into_body()).await
         }
-        (&Method::GET, "/changes", Who::Paired { id, .. }) => changes(inner, id, end),
+        (&Method::GET, "/changes", Who::Paired { id, .. }) => {
+            // A companion listening from behind asks for this.
+            let quiet = request.uri().query() == Some("quiet");
+            let heartbeat = if quiet {
+                inner.config.pace.quiet_heartbeat
+            } else {
+                inner.config.pace.heartbeat
+            };
+            changes(inner, id, heartbeat, end)
+        }
         (_, _, Who::Removed) => reply::removed(),
         (_, _, Who::Paired { .. }) => reply::refused(StatusCode::NOT_FOUND),
         (_, _, Who::Stranger) => reply::refused(StatusCode::FORBIDDEN),
@@ -488,6 +498,7 @@ impl Drop for Open {
 pub(crate) fn changes(
     inner: Arc<Inner>,
     id: String,
+    heartbeat: Duration,
     mut end: watch::Receiver<bool>,
 ) -> Response<Reply> {
     *inner.state().open.entry(id.clone()).or_default() += 1;
@@ -522,7 +533,7 @@ pub(crate) fn changes(
                     .next(&inner)
                     .unwrap_or_else(|| Bytes::from_static(ALIVE)),
                 Ok(()) = revoked.changed() => Bytes::from_static(ALIVE),
-                () = tokio::time::sleep(inner.config.pace.heartbeat) => {
+                () = tokio::time::sleep(heartbeat) => {
                     inner.seen(&id);
                     Bytes::from_static(ALIVE)
                 }

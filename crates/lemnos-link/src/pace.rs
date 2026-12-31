@@ -13,6 +13,12 @@ pub struct Pace {
     pub heartbeat: Duration,
     /// Silence after which a companion gives up on a change stream.
     pub silence: Duration,
+    /// Between those comments for a companion that listens from behind, to spare its battery.
+    pub quiet_heartbeat: Duration,
+    /// Silence after which such a companion gives up on its stream.
+    pub quiet_silence: Duration,
+    /// The least such a companion waits before reaching for the engine again.
+    pub quiet_retry: Duration,
     /// To reach one address.
     pub connect: Duration,
     /// For one answer to a call, before it counts as lost.
@@ -46,6 +52,9 @@ impl Default for Pace {
             request: secs(10),
             heartbeat: secs(10),
             silence: secs(25),
+            quiet_heartbeat: secs(60),
+            quiet_silence: secs(150),
+            quiet_retry: secs(60),
             connect: secs(5),
             answer: secs(20),
             retry_for: secs(30),

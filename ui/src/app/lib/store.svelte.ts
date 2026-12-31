@@ -4,6 +4,7 @@
 import { busy } from './actions';
 import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
 import { earlier, merge } from './conversation';
+import { type Kept, type Kind, Outbox } from './outbox.svelte';
 
 /** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
 const WHOLE_EVERY = 20_000;
@@ -19,6 +20,7 @@ const read = (): Record<string, string> => {
 const inMemory = new WeakMap<object, Record<string, string>>();
 const saves = (client: Client) =>
   !(client.device().kind === 'browser' && client.device().companion);
+const waiting = new WeakMap<object, { list?: Kept[] }>();
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Store {
@@ -46,9 +48,32 @@ export class Store {
   #running: Promise<void> | undefined;
   #again = false;
 
+  /** What was sent from a phone or browser and is not yet confirmed. */
+  outbox: Outbox;
+
   constructor(readonly client: Client) {
     this.device = client.device();
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
+    let memory = waiting.get(client);
+    if (!memory) {
+      memory = {};
+      waiting.set(client, memory);
+    }
+    this.outbox = new Outbox(client, saves(client), memory);
+  }
+
+  /**
+   * Sends what starts work. A phone or browser keeps it until the Mac has confirmed it: a lost
+   * answer is then asked for again, never sent a second time.
+   */
+  async send<N extends Kind>(
+    name: N,
+    input: Acts[N]['input'],
+  ): Promise<{ done: true; answer: Acts[N]['answer'] } | { done: false }> {
+    if (!this.client.device().companion) return { done: true, answer: await this.act(name, input) };
+    const result = await this.outbox.send(name, input as Kept['input']);
+    await this.refresh();
+    return result as { done: true; answer: Acts[N]['answer'] } | { done: false };
   }
 
   /** Returns the way to stop. */
@@ -129,7 +154,11 @@ export class Store {
           this.unread[id] = words(e);
         }
       }
-      if (!this.device.away) this.#heard = true;
+      if (!this.device.away) {
+        this.#heard = true;
+        // Back with the Mac: ask again for what was not confirmed, under the same numbers.
+        if (this.outbox.list.some((e) => e.state === 'unconfirmed')) void this.#replay();
+      }
       this.error = '';
     } catch (e) {
       // While the Mac is asked, a copy that cannot be vouched for is not yet anything to say.
@@ -223,6 +252,17 @@ export class Store {
       now = merge(now, next);
     }
     this.views[id] = now;
+  }
+
+  #replaying = false;
+  async #replay(): Promise<void> {
+    if (this.#replaying) return;
+    this.#replaying = true;
+    try {
+      await this.outbox.replay();
+    } finally {
+      this.#replaying = false;
+    }
   }
 
   async act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']> {

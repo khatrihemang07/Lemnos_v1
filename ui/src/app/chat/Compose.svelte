@@ -4,6 +4,7 @@
   import { modelName } from '../lib/models';
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
+  import Waiting from './Waiting.svelte';
   import { useShell } from '../lib/shell.svelte';
   import { EXAMPLES } from './examples';
 
@@ -33,7 +34,7 @@
     }
   }
   async function send() {
-    if (await shell.send('chat', text)) shell.store.draft('new', '');
+    await shell.send('chat', text);
   }
 </script>
 
@@ -43,6 +44,7 @@
     <h2>New chat</h2>
   </header>
   <div class="body">
+    <Waiting />
     <textarea bind:this={box} aria-label="Message" placeholder="What should it do?" value={text} oninput={typed}></textarea>
     <div class="chips">
       <button class="chip" data-who="chat" onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {modelName(who.model)}</button>

@@ -138,13 +138,7 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
         eat();
         if (shell.sel && shell.sel !== 'ask') shell.open(shell.sel);
         else if (shell.find.trim() && !shell.away) {
-          const said = shell.find;
-          void shell.send('home', said).then((id) => {
-            if (id && shell.find === said) {
-              shell.find = '';
-              shell.sel = null;
-            }
-          });
+          void shell.send('home', shell.find);
         }
         return;
       }

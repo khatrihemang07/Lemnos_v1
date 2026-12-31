@@ -237,6 +237,14 @@ describe('the browser client', () => {
   }
   const running = () => new Response('{}', { status: 202 });
 
+  it('sends an act under the number it brings, and not as one of its parameters', async () => {
+    const { mac, transport } = await changing();
+    await transport.send('module_act', { module: 'chat', name: 'send', request: 'ab12' });
+    const sent = mac.calls.findLast((c) => c.body?.method === 'module_act')!.body!;
+    expect(sent.request).toBe('ab12');
+    expect(sent.params).toEqual({ module: 'chat', name: 'send' });
+  });
+
   it('keeps asking under the same number for as long as the Mac says it is still running', async () => {
     const { mac, checking, outcome, send, numbers } = await changing();
     mac.state.next = Array.from({ length: 40 }, running);

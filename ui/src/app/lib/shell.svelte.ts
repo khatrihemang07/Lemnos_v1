@@ -94,6 +94,15 @@ export class Shell {
     readonly prefs: Prefs,
   ) {
     this.store = new Store(client);
+    this.store.outbox.onsent = (entry, answer) => {
+      haptic('done');
+      this.say('Sent.');
+      if (entry.name === 'send' && !entry.input.chat) void this.#began(answer as string);
+    };
+    this.store.outbox.onrefused = (entry, why) => {
+      if (entry.input.text) this.#back('chat', entry.input.chat ?? 'new', entry.input.text);
+      this.say(`Not sent. ${why}`, undefined, true);
+    };
   }
 
   get nav(): 'dock' | 'rail' {
@@ -169,12 +178,16 @@ export class Shell {
     );
   }
 
-  /** An act whose failure is told to the user. Answers undefined when refused. */
+  /** An act whose failure is told to the user. Answers undefined when refused, or unknown. */
   async run<N extends keyof Acts>(
     name: N,
     input: Acts[N]['input'],
   ): Promise<Acts[N]['answer'] | undefined> {
     try {
+      if (name === 'carryOn' || name === 'giveTo') {
+        const sent = await this.store.send(name, input as never);
+        return sent.done ? (sent.answer as Acts[N]['answer']) : undefined;
+      }
       return await this.store.act(name, input);
     } catch (e) {
       this.say(e instanceof Error ? e.message : String(e));
@@ -204,35 +217,63 @@ export class Shell {
     this.chosen[key] = { profile, model };
   }
 
-  /** Sends from Home's line (which begins a chat) or from the open chat's box. */
+  /**
+   * Sends from Home's line (which begins a chat) or from a chat's box. The words leave the box at
+   * once and come back only where it is known that nothing was sent. Answers the chat's id.
+   */
   async send(where: 'home' | 'chat', raw: string): Promise<string | undefined> {
     const text = raw.trim();
     if (!text) return;
-    if (this.away) {
-      this.say('Your Mac is away');
+    if (this.away || navigator.onLine === false) {
+      this.say('Your Mac cannot be reached.');
       return;
     }
     const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
     const who = this.who(where);
     const folder = where === 'chat' && !chat ? this.folder : undefined;
-    const id = await this.run('send', {
-      chat,
-      text,
-      profile: who.id || undefined,
-      model: who.model || undefined,
-      folder,
-    });
-    if (!id) return;
+    const key = chat ?? 'new';
+    if (where === 'chat') this.store.draft(key, '');
+    else {
+      this.find = '';
+      this.sel = null;
+    }
+    let sent: Awaited<ReturnType<Store['send']>>;
+    try {
+      sent = await this.store.send('send', {
+        chat,
+        text,
+        profile: who.id || undefined,
+        model: who.model || undefined,
+        folder,
+      });
+    } catch (e) {
+      this.#back(where, key, raw);
+      this.say(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (!sent.done) return;
+    const id = sent.answer as string;
     haptic('done');
     if (where === 'home') this.say(`Sent to ${who.name}`);
-    else if (!chat) {
-      delete this.chosen.new;
-      this.composing = false;
-      this.openId = id;
-      this.sel = id;
-      await this.store.watch(id);
-    }
+    else if (!chat) await this.#began(id);
     return id;
+  }
+
+  /** The words go back to where they were typed, before anything typed since. */
+  #back(where: 'home' | 'chat', key: string, text: string): void {
+    const join = (now: string) => (now ? `${text}\n${now}` : text);
+    if (where === 'home') this.find = join(this.find);
+    else this.store.draft(key, join(this.store.drafts[key] ?? ''));
+  }
+
+  /** A first message has made its chat: it is opened where the new one is on screen. */
+  async #began(id: string): Promise<void> {
+    delete this.chosen.new;
+    if (this.openId || this.place !== 'chat') return;
+    this.composing = false;
+    this.openId = id;
+    this.sel = id;
+    await this.store.watch(id);
   }
 
   async give(id: string): Promise<void> {
@@ -241,8 +282,9 @@ export class Shell {
     if (!to) return;
     const model = to.models[0];
     delete this.chosen[id];
-    await this.run('giveTo', { chat: id, profile: to.id, model });
-    this.say(`${to.name} has it now.`);
+    const sent = await this.run('giveTo', { chat: id, profile: to.id, model });
+    if (!this.store.outbox.list.some((e) => e.input.chat === id) && sent === undefined)
+      this.say(`${to.name} has it now.`);
   }
 
   stop(id: string): void {

@@ -67,7 +67,7 @@
         <button class={shell.phone ? 'did' : 'btn'} onclick={showDid}>See what it did{#if shell.phone}{' '}({count} {count === 1 ? 'step' : 'steps'}){/if}</button>
       </div>
     {/if}
-    {#if tail && !shell.away}
+    {#if tail && !shell.away && !shell.store.outbox.list.some((e) => e.input.chat === chat.id)}
       {#if stuck}
         <div class="acts">
           {#if to}<button class="btn main" onclick={() => shell.give(chat.id)}>Give it to {to.name}</button>{/if}

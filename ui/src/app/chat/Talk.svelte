@@ -6,6 +6,7 @@
   import { turns } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
   import Turn from './Turn.svelte';
+  import Waiting from './Waiting.svelte';
 
   let { id, column = false, beside, end = $bindable(true), newchat }: { id: string | null; column?: boolean; beside?: string; end?: boolean; newchat?: import('svelte').Snippet } = $props();
   const shell = useShell();
@@ -66,6 +67,7 @@
 <div class="talk" bind:this={box} onscroll={scrolled}>
   <div class="turns" bind:this={inner}>
     {#if !id}
+      <Waiting />
       {@render newchat?.()}
     {:else if chat && !view && shell.store.unread[id]}
       <p class="unread" role="status">{shell.store.unread[id]}</p>
@@ -81,6 +83,7 @@
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}
+      <Waiting chat={id} messages={view?.messages} />
     {/if}
   </div>
 </div>

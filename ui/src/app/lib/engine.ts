@@ -115,11 +115,20 @@ export class EngineClient implements Client {
     return copy.value as Queries[N]['answer'];
   }
 
-  async act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']> {
+  async act<N extends keyof Acts>(
+    name: N,
+    input: Acts[N]['input'],
+    request?: string,
+  ): Promise<Acts[N]['answer']> {
     const refused = this.standing.refusal();
     if (refused) throw new Error(refused);
     try {
-      const outcome = await this.link.call('module_act', { module: 'chat', name, input });
+      const outcome = await this.link.call('module_act', {
+        module: 'chat',
+        name,
+        input,
+        ...(request ? { request } : {}),
+      });
       this.standing.reached();
       noteChange();
       // `send` answers with the chat's id and `export` with where it went, in the message.

@@ -333,7 +333,7 @@ function renderDid(c) {
   const el = $('#did'); el.hidden = !c || S.nodid; if (el.hidden) return;
   const ais = c.messages.slice(Math.max(0, didAt(c))).slice(0, didAt(c) < 0 ? 0 : 1), steps = ais.flatMap((m) => m.steps), files = ais.flatMap((m) => m.files);
   const paid = ais.filter((m) => m.cost != null), cost = paid.length ? '$' + paid.reduce((a, m) => a + m.cost, 0).toFixed(2) : 'cost not reported';
-  morph(el, `<header><h2>What it did</h2><button class="btn quiet" data-do="did" aria-label="Close What it did" title="Close">${ICON.close}</button></header><p class="sub">${steps.length} steps · ${cost}</p><h3>Steps</h3>${steps.length ? `<ul class="tl">${steps.map((s) => `<li><span>${esc(s.label)}</span><span>${Chat.time(s.secs)}</span></li>`).join('')}</ul>` : '<p class="sub">No steps yet.</p>'}<h3>Files</h3>${files.length ? `<ul class="tl">${files.map((x) => `<li><span>${esc(x.name)}</span><span><b class="add">+${x.plus}</b> <b class="del">-${x.minus}</b></span></li>`).join('')}</ul>` : '<p class="sub">No files changed.</p>'}`);
+  morph(el, `<header><h2>What it did</h2><button class="btn quiet" data-do="did" aria-label="Close What it did" title="Close">${ICON.close}</button></header><p class="sub">${steps.length} steps · ${cost}</p><h3>Steps</h3>${steps.length ? `<ul class="tl">${steps.map((s) => `<li><span>${esc(s.label)}</span><span>${Chat.time(s.secs)}</span></li>`).join('')}</ul>` : '<p class="sub">No steps yet.</p>'}<h3>Files</h3>${files.length ? `<ul class="tl">${files.map((x) => `<li><span>${esc(x.name)}</span><span><b class="add">+${x.plus}</b> <b class="del">-${x.minus}</b></span></li>`).join('')}</ul>` : '<p class="sub">No files reported.</p>'}`);
 }
 
 /* ---------- list width ---------- */
@@ -446,7 +446,7 @@ function sheet({ title, html, onMount, onClose }) {
 $('#panel').onclick = (e) => { if (e.target === $('#panel')) S.sheet?.close(); };
 function stepSheet(i) {
   const c = f.chat(), m = c.messages[i];
-  sheet({ title: 'What it did', html: `<p class="sub">${esc(c.ai)} · ${m.steps.length} steps · ${Chat.time(m.secs)} · ${m.cost == null ? 'cost not reported' : '$' + m.cost.toFixed(2)}</p><h3>Steps</h3><ul class="tl">${m.steps.map((s) => `<li><span>${esc(s.label)}</span><span>${Chat.time(s.secs)}</span></li>`).join('')}</ul><h3>Files</h3>${m.files.length ? `<ul class="tl">${m.files.map((x) => `<li><span>${esc(x.name)}</span><span><b class="add">+${x.plus}</b> <b class="del">-${x.minus}</b></span></li>`).join('')}</ul>` : '<p class="sub">No files changed.</p>'}` });
+  sheet({ title: 'What it did', html: `<p class="sub">${esc(c.ai)} · ${m.steps.length} steps · ${Chat.time(m.secs)} · ${m.cost == null ? 'cost not reported' : '$' + m.cost.toFixed(2)}</p><h3>Steps</h3><ul class="tl">${m.steps.map((s) => `<li><span>${esc(s.label)}</span><span>${Chat.time(s.secs)}</span></li>`).join('')}</ul><h3>Files</h3>${m.files.length ? `<ul class="tl">${m.files.map((x) => `<li><span>${esc(x.name)}</span><span><b class="add">+${x.plus}</b> <b class="del">-${x.minus}</b></span></li>`).join('')}</ul>` : '<p class="sub">No files reported.</p>'}` });
 }
 
 function send(where, text) {

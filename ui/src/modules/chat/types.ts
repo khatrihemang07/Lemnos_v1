@@ -45,6 +45,25 @@ export type ChatRow = {
 	queuePlace?: number | null,
 	resetsAt?: number | null,
 	reason?: string | null,
+	open: boolean,
+	asks?: Asks | null,
+};
+
+export type Asks = {
+	id: string,
+	questions: Question[],
+};
+
+export type Question = {
+	question: string,
+	header?: string | null,
+	options: QuestionOption[],
+	multi: boolean,
+};
+
+export type QuestionOption = {
+	label: string,
+	description?: string | null,
 };
 
 export type ChatState = "idle" | "queued" | "working" | "limited" | "waiting" | "failed" | "stopped" | "interrupted";
@@ -226,6 +245,8 @@ export type ChatActs = {
 	delete: { input: { chat: string } };
 	deleteAll: { input: Record<string, never> };
 	export: { input: Record<string, never> };
+	answer: { input: { chat: string; id: string; answers: string[][] } };
+	close: { input: { chat: string } };
 };
 
 export const CONTRACT = "66d41b9a6c10";

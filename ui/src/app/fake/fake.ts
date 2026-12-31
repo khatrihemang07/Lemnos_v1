@@ -10,6 +10,7 @@ import type {
   Message,
   Profile,
   Queries,
+  Question,
   RunRow,
   Skill,
   Step,
@@ -17,13 +18,15 @@ import type {
 } from '../lib/contract';
 import { findLast } from '../lib/last';
 
-export type Mode = 'home' | 'chat' | 'quiet' | 'away' | 'empty' | 'error' | 'states';
+export type Mode = 'home' | 'chat' | 'quiet' | 'away' | 'empty' | 'error' | 'states' | 'asks';
 type Chat = { row: ChatRow; messages: Message[]; runs: RunRow[]; steps: Step[] };
 type Plan = [StepKind, string, string, number];
 type Script = {
   steps: Plan[];
   text: string;
   files: { path: string; added: number; removed: number; diff: string }[];
+  /** Asked when this step is reached; the work waits for the answer. */
+  ask?: { at: number; questions: Question[] };
 };
 type Job = {
   script: Script;
@@ -32,6 +35,8 @@ type Job = {
   secs: number;
   words: number;
   answer?: Message;
+  /** Messages given to the tool and not yet taken in. */
+  said: Message[];
 };
 
 const PROFILES: Profile[] = [
@@ -113,6 +118,62 @@ const SCRIPTS: Record<string, Script> = {
     text: 'All twelve parts are read.',
     files: [],
   },
+  drink: {
+    steps: [
+      ['think', 'Thinking', 'Thought about it', 2],
+      ['change', 'Writing the order', 'Wrote the order', 4],
+    ],
+    text: 'Noted. The order is written.',
+    files: [],
+    ask: {
+      at: 1,
+      questions: [
+        {
+          question: 'Tea or coffee?',
+          options: [
+            { label: 'Tea', description: 'A pot for the table' },
+            { label: 'Coffee', description: 'Filter, made fresh' },
+          ],
+          multi: false,
+        },
+      ],
+    },
+  },
+  breakfast: {
+    steps: [
+      ['read', 'Reading team.csv', 'Read team.csv', 3],
+      ['change', 'Writing order.md', 'Wrote order.md', 5],
+    ],
+    text: 'The order is in `order.md`.',
+    files: [],
+    ask: {
+      at: 1,
+      questions: [
+        {
+          question: 'Which day should the breakfast be?',
+          header: 'Day',
+          options: [
+            { label: 'Tuesday', description: 'Nine people are in the office' },
+            {
+              label: 'Thursday',
+              description: 'Twelve people are in, but the room is taken until ten',
+            },
+          ],
+          multi: false,
+        },
+        {
+          question: 'What should be on the table?',
+          header: 'Food',
+          options: [
+            { label: 'Bread and cheese' },
+            { label: 'Fruit' },
+            { label: 'Pastries', description: 'From the bakery around the corner' },
+          ],
+          multi: true,
+        },
+      ],
+    },
+  },
   any: {
     steps: [
       ['think', 'Thinking', 'Thought about it', 2],
@@ -174,6 +235,8 @@ export class FakeClient implements Client {
   /** How far `tick` has moved past the real clock. */
   #skip = 0;
   contextMenu?: Client['contextMenu'];
+  /** When each open tool last had a turn. */
+  #used = new Map<string, number>();
 
   constructor(
     mode: Mode = 'home',
@@ -307,6 +370,9 @@ export class FakeClient implements Client {
       if (skip) this.#skip += 1000;
       for (const [id, job] of [...this.#jobs]) this.#advance(this.#get(id), job);
       this.#next();
+      // Ten quiet minutes, and the tool is closed.
+      for (const [id, at] of this.#used)
+        if (!this.#jobs.has(id) && this.#now() - at >= 600_000) this.#close(id);
     }
     this.#changed();
   }
@@ -334,6 +400,7 @@ export class FakeClient implements Client {
       return;
     }
     if (name === 'deleteAll') {
+      this.#used.clear();
       this.#chats = [];
       this.#jobs.clear();
       this.#queue = [];
@@ -342,7 +409,15 @@ export class FakeClient implements Client {
     if (name === 'export') return structuredClone(this.#chats);
     const c = this.#get(data.chat!);
     const row = c.row;
-    if (name === 'stop') {
+    if (name === 'answer') {
+      const { id, answers } = input as unknown as Acts['answer']['input'];
+      const job = this.#jobs.get(row.id);
+      if (!job || row.asks?.id !== id) throw new Error('This question was already answered.');
+      this.#answered(c, job, answers);
+    } else if (name === 'close') {
+      if (this.#jobs.has(row.id)) throw new Error('It is still working.');
+      this.#close(row.id);
+    } else if (name === 'stop') {
       this.#queue = this.#queue.filter((id) => id !== row.id);
       if (this.#jobs.has(row.id)) this.#end(c, 'stopped');
       else this.#settle(c, 'stopped');
@@ -360,6 +435,7 @@ export class FakeClient implements Client {
     else if (name === 'archive') row.archived = data.on;
     else if (name === 'read') row.unread = !data.on;
     else if (name === 'delete') {
+      this.#close(row.id);
       this.#jobs.delete(row.id);
       this.#chats = this.#chats.filter((x) => x !== c);
     }
@@ -373,7 +449,49 @@ export class FakeClient implements Client {
     row.model = row.chosen = model;
   }
 
-  #send({ chat, text, profile, model, folder }: Acts['send']['input']): string {
+  #open(row: ChatRow): void {
+    if (row.harness === 'address') return;
+    row.open = true;
+    this.#used.set(row.id, this.#now());
+    // Three at most: the longest idle goes first.
+    const idle = [...this.#used].filter(([id]) => !this.#jobs.has(id) && id !== row.id);
+    for (const [id] of idle.sort((a, b) => a[1] - b[1])) {
+      if (this.#used.size <= 3) break;
+      this.#close(id);
+    }
+  }
+
+  #close(id: string): void {
+    this.#used.delete(id);
+    const chat = this.#chats.find((c) => c.row.id === id);
+    if (chat) chat.row.open = false;
+  }
+
+  /** One quiet step for each question, with what was answered. */
+  #answered(c: Chat, job: Job, answers?: string[][]): void {
+    const asks = c.row.asks!;
+    const now = this.#now();
+    asks.questions.forEach((q, i) => {
+      const key = `ask:${asks.id}:${i}`;
+      c.steps.push({
+        id: key,
+        key,
+        run: job.run.id,
+        rev: ++this.#rev,
+        kind: 'other',
+        label: `${q.question} ${answers?.[i]?.join(', ') ?? 'Not answered'}`,
+        state: 'done',
+        began: now,
+        ended: now,
+        trimmed: false,
+        cut: false,
+      });
+    });
+    job.run.steps = c.steps.filter((s) => s.run === job.run.id).length;
+    c.row.asks = undefined;
+  }
+
+  #send({ chat, text, skill, profile, model, folder }: Acts['send']['input']): string {
     if (chat && folder) throw new Error('A chat keeps its folder.');
     let c: Chat;
     if (chat) c = this.#get(chat);
@@ -384,11 +502,23 @@ export class FakeClient implements Client {
       this.#chats.push(c);
     }
     this.#use(c.row, profile, model);
-    this.#say(c, 'user', text);
+    const message = this.#say(c, 'user', text);
     c.row.at = this.#now();
     c.row.unread = false;
+    // Claude and Codex take a message in at their next step; a skill is always its own run.
+    const job = this.#jobs.get(c.row.id);
+    const takes = c.row.harness === 'claude' || c.row.harness === 'codex';
+    if (job && takes && !skill && job.i < job.script.steps.length) {
+      message.run = job.run.id;
+      message.at = Math.max(message.at, job.run.began + 1);
+      job.said.push(message);
+    }
     // Short steps one after another, to see that the status holds still.
-    const script = text.includes('quickly') ? 'quick' : undefined;
+    const script = text.includes('quickly')
+      ? 'quick'
+      : /tea or coffee/i.test(text)
+        ? 'drink'
+        : undefined;
     if (!this.#jobs.has(c.row.id) && !this.#queue.includes(c.row.id)) this.#begin(c, script);
     return c.row.id;
   }
@@ -415,6 +545,7 @@ export class FakeClient implements Client {
         latest: '',
         at: this.#now(),
         stepsWorking: 0,
+        open: false,
         ...row,
       },
       messages: [],
@@ -450,8 +581,6 @@ export class FakeClient implements Client {
       this.#queue.push(row.id);
       return;
     }
-    for (const m of c.messages)
-      if (m.state === 'sent') Object.assign(m, { state: 'done', rev: ++this.#rev });
     const plan = SCRIPTS[script === 'any' && row.id === 'invoice' ? 'notes' : script]!;
     const began = this.#now();
     const run: RunRow = {
@@ -469,9 +598,12 @@ export class FakeClient implements Client {
       steps: 0,
     };
     c.runs.push(run);
-    const job: Job = { script: plan, run, i: from, secs: 0, words: 0 };
+    for (const m of c.messages)
+      if (m.state === 'sent') Object.assign(m, { state: 'done', run: run.id, rev: ++this.#rev });
+    const job: Job = { script: plan, run, i: from, secs: 0, words: 0, said: [] };
     this.#jobs.set(row.id, job);
     Object.assign(row, { state: 'working', began, at: began });
+    this.#open(row);
     for (let i = 0; i < from; i++) this.#step(c, job, i, 'done');
     this.#step(c, job, from, 'working');
   }
@@ -509,12 +641,16 @@ export class FakeClient implements Client {
 
   #advance(c: Chat, job: Job): void {
     const { script } = job;
+    if (c.row.asks) return;
     job.secs += 1;
     if (job.i < script.steps.length) {
       if (job.secs < script.steps[job.i]![3]) return;
       this.#step(c, job, job.i, 'done');
       job.secs = 0;
       job.i += 1;
+      for (const m of job.said.splice(0)) Object.assign(m, { state: 'done', rev: ++this.#rev });
+      if (script.ask?.at === job.i)
+        c.row.asks = { id: `q${++this.#n}`, questions: script.ask.questions };
       if (job.i < script.steps.length) this.#step(c, job, job.i, 'working');
       else c.row.step = 'Writing the answer';
       return;
@@ -534,6 +670,9 @@ export class FakeClient implements Client {
 
   #end(c: Chat, outcome: 'done' | 'stopped'): void {
     const job = this.#jobs.get(c.row.id)!;
+    if (c.row.asks) this.#answered(c, job);
+    // Given and never taken in: it waits again.
+    for (const m of job.said.splice(0)) Object.assign(m, { run: undefined, rev: ++this.#rev });
     this.#jobs.delete(c.row.id);
     const working = c.steps.find((s) => s.run === job.run.id && s.state === 'working');
     if (working) Object.assign(working, { state: 'done', ended: this.#now(), rev: ++this.#rev });
@@ -554,6 +693,7 @@ export class FakeClient implements Client {
     if (job.answer) Object.assign(job.answer, { state: 'done', rev: ++this.#rev });
     else this.#say(c, 'ai', '', { run: job.run.id, harness: job.run.harness });
     this.#settle(c, outcome === 'done' ? 'idle' : 'stopped');
+    if (c.row.open) this.#used.set(c.row.id, this.#now());
     c.row.unread = outcome === 'done';
     // A message sent while it worked starts its own run.
     if (outcome === 'done' && c.messages.some((m) => m.state === 'sent')) this.#begin(c);
@@ -786,6 +926,14 @@ export class FakeClient implements Client {
       invoice.row.at = Date.now();
       page.row.at = Date.now() - 1;
       disk.row.at = Date.now() - 2;
+    }
+    if (mode === 'asks') {
+      const breakfast = make({ id: 'breakfast', title: 'Plan the team breakfast' });
+      this.#past(breakfast, 'Who is in next week?', 'Nine on Tuesday, twelve on Thursday.', 60_000);
+      ask(breakfast, 'Plan a breakfast for the team next week and write down the order.');
+      this.#end(this.#get('disk'), 'done');
+      this.#begin(breakfast, 'breakfast');
+      this.tick(4, false);
     }
     if (mode === 'states') {
       const queued = make({ id: 'queued', title: 'Tidy the Downloads folder' });

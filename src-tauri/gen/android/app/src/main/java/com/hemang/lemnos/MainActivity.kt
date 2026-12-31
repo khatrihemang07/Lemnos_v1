@@ -36,12 +36,25 @@ class MainActivity : TauriActivity() {
     window.setBackgroundDrawable(ColorDrawable(pageColour(isDark(theme))))
     styleBars(isDark(theme))
     LinkBridge.watch(this)
+    Notices.attach(this)
+    // A recreated activity still holds the intent it was first opened with.
+    if (savedInstanceState == null) Notices.opened(intent)
     SandboxPairing.take(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    Notices.opened(intent)
     SandboxPairing.take(intent)
+  }
+
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<String>,
+    grantResults: IntArray
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == Notices.ASK) Notices.answered()
   }
 
   override fun onStart() {

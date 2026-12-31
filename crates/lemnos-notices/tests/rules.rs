@@ -1,7 +1,7 @@
 //! What is told, and what is not. All data is invented.
 #![allow(clippy::unwrap_used)]
 
-use lemnos_notices::{Rules, Settings, Words, turns_on};
+use lemnos_notices::{Rules, Settings, Words};
 use serde_json::{Value, json};
 
 const NOON: u16 = 12 * 60;
@@ -188,13 +188,4 @@ fn settings_not_yet_there_are_the_usual_ones() {
     assert!(usual.any());
     let off = json!({ "notifyDone": false, "notifyNeeds": false, "notifyFailed": false });
     assert!(!Settings::read(&off).any());
-}
-
-#[test]
-fn turning_a_switch_on_is_noticed() {
-    assert!(turns_on(&json!({ "patch": { "notifyNeeds": true } })));
-    assert!(!turns_on(
-        &json!({ "patch": { "notifyNeeds": false, "quietHours": true } })
-    ));
-    assert!(!turns_on(&Value::Null));
 }

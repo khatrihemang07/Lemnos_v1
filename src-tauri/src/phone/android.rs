@@ -1,13 +1,18 @@
-//! The phone's link to Android: what `LinkPlugin.kt` is asked for, and what `LinkBridge.kt` says
-//! when Lemnos comes to the front or leaves and when the network changes.
+//! The phone's link to Android: what `LinkPlugin.kt` is asked for, what `LinkBridge.kt` says
+//! when Lemnos comes to the front or leaves and when the network changes, and both ways with
+//! `Notices.kt`. The link and the watching belong to the process, not to the activity, since
+//! `NoticeService` runs them when there is none.
 // JNI finds these functions by their names, which Rust counts as unsafe to promise.
 #![allow(unsafe_code)]
 
+use std::path::Path;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
-use jni::JNIEnv;
-use jni::objects::JClass;
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::jboolean;
+use jni::{JNIEnv, JavaVM};
 use lemnos_core::{AppError, Engine, ErrorCode};
 use lemnos_link::{Companion, Pace, Vault};
 use serde::Deserialize;
@@ -17,8 +22,10 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
+use super::notices::{Android, Watch};
 use super::{EngineLink, Phone};
 use crate::host_api::Host;
+use crate::notices::{self, Permission, Status};
 
 struct Kotlin(PluginHandle<Wry>);
 
@@ -92,17 +99,164 @@ impl Vault for Keys {
 /// What Android said, kept because it speaks before the app is set up.
 struct Early {
     front: bool,
+    /// Whether an activity has ever said where it is.
+    activity: bool,
     #[cfg(feature = "sandbox")]
     link: Option<String>,
 }
 
 static EARLY: Mutex<Early> = Mutex::new(Early {
     front: true,
+    activity: false,
     #[cfg(feature = "sandbox")]
     link: None,
 });
 
-static PHONE: OnceLock<(AppHandle, Arc<dyn Host>, Arc<Companion>)> = OnceLock::new();
+static PHONE: OnceLock<(AppHandle, Arc<dyn Host>)> = OnceLock::new();
+static COMPANION: OnceLock<Arc<Companion>> = OnceLock::new();
+/// Wakes the watching of notices.
+static POKE: OnceLock<Sender<()>> = OnceLock::new();
+/// `Notices.kt`, once it has said it is there.
+static NOTICES: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
+
+/// Between two looks, in front and behind.
+const PACE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(5));
+
+/// The one link to the Mac, opened by whichever comes first, the app or the service.
+fn companion(data_dir: &Path, vault: Keys) -> Arc<Companion> {
+    Arc::clone(COMPANION.get_or_init(|| {
+        let companion = Arc::new(Companion::open(
+            data_dir.join("link"),
+            crate::SANDBOX,
+            Arc::new(vault),
+            Pace::default(),
+        ));
+        companion.foreground(early().front);
+        watch_runs(&companion);
+        companion
+    }))
+}
+
+fn poke() {
+    if let Some(poke) = POKE.get() {
+        // Fails only if the watching has stopped.
+        let _ = poke.send(());
+    }
+}
+
+/// Watches the Mac's runs for as long as the process lives.
+fn watch_runs(companion: &Arc<Companion>) {
+    let (send, pokes) = mpsc::channel();
+    let _ = POKE.set(send);
+    companion.on_change(|changes| {
+        if notices::bears_on(changes) {
+            // Android may sleep again before the look is done.
+            if !early().front {
+                tell_kotlin(|env, notices| {
+                    env.call_method(notices, "awake", "()V", &[]).map(|_| ())
+                });
+            }
+            poke();
+        }
+    });
+    let link = Arc::clone(companion);
+    std::thread::spawn(move || {
+        let mut watch = Watch::default();
+        notices::watch(&pokes, move || {
+            let front = early().front;
+            let open = notices::now_shown().filter(|_| front);
+            let android = Device(Arc::clone(&link));
+            watch.look(
+                &link,
+                &android,
+                front,
+                open.as_deref(),
+                notices::minute_now(),
+            );
+            if front { PACE.0 } else { PACE.1 }
+        });
+    });
+    poke();
+}
+
+/// Calls into `Notices.kt`, from any thread.
+fn tell_kotlin<T>(work: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>) -> Option<T> {
+    let (vm, notices) = NOTICES.get()?;
+    let mut env = vm.attach_current_thread().ok()?;
+    let answer = work(&mut env, notices.as_obj());
+    if answer.is_err() {
+        // Left pending, an exception would end the app at the next call.
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    answer.ok()
+}
+
+fn permission() -> Permission {
+    let said = tell_kotlin(|env, notices| {
+        let said = env
+            .call_method(notices, "permission", "()Ljava/lang/String;", &[])?
+            .l()?;
+        Ok(String::from(env.get_string(&JString::from(said))?))
+    });
+    match said.as_deref() {
+        Some("granted") => Permission::Granted,
+        Some("denied") => Permission::Denied,
+        Some("prompt") => Permission::Prompt,
+        _ => Permission::Unavailable,
+    }
+}
+
+fn ask_permission() {
+    tell_kotlin(|env, notices| env.call_method(notices, "ask", "()V", &[]).map(|_| ()));
+}
+
+/// Whether the system allows notices, asking first if told to and it has not been asked.
+pub fn notice_status(ask: bool) -> Status {
+    if ask && permission() == Permission::Prompt {
+        ask_permission();
+    }
+    let restricted =
+        tell_kotlin(|env, notices| env.call_method(notices, "restricted", "()Z", &[])?.z());
+    Status {
+        permission: permission(),
+        restricted: restricted.unwrap_or(false),
+    }
+}
+
+/// Android, as the watching sees it.
+struct Device(Arc<Companion>);
+
+impl Android for Device {
+    fn permission(&self) -> Permission {
+        permission()
+    }
+
+    fn ask(&self) {
+        ask_permission();
+    }
+
+    fn keep(&self, on: bool) {
+        self.0.listen(on);
+        let front = jboolean::from(early().front);
+        tell_kotlin(|env, notices| {
+            let on = JValue::Bool(on.into());
+            env.call_method(notices, "keep", "(ZZ)V", &[on, JValue::Bool(front)])
+                .map(|_| ())
+        });
+    }
+
+    fn post(&self, notice: &lemnos_notices::Notice) {
+        tell_kotlin(|env, notices| {
+            let chat = env.new_string(&notice.chat)?;
+            let title = env.new_string(&notice.title)?;
+            let words = env.new_string(notice.words.text())?;
+            let sign = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
+            let parts = [&chat, &title, &words].map(|part| JValue::Object(part));
+            env.call_method(notices, "post", sign, &parts).map(|_| ())
+        });
+    }
+}
 
 fn early() -> MutexGuard<'static, Early> {
     EARLY.lock().unwrap_or_else(PoisonError::into_inner)
@@ -122,12 +276,7 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
         key,
         name: name.clone(),
     };
-    let companion = Arc::new(Companion::open(
-        engine.data_dir().join("link"),
-        crate::SANDBOX,
-        Arc::new(vault),
-        Pace::default(),
-    ));
+    let companion = companion(engine.data_dir(), vault);
     let scan = move || ask::<Scanned>(&handle, "scan", Value::Null).map(|scanned| scanned.link);
     let host: Arc<dyn Host> = Arc::new(Phone {
         engine,
@@ -138,7 +287,7 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
     });
 
     watch(app, &companion);
-    let _ = PHONE.set((app.clone(), Arc::clone(&host), Arc::clone(&companion)));
+    let _ = PHONE.set((app.clone(), Arc::clone(&host)));
     companion.foreground(early().front);
     #[cfg(feature = "sandbox")]
     {
@@ -204,9 +353,14 @@ pub extern "system" fn Java_com_hemang_lemnos_LinkBridge_nativeForeground(
     front: jboolean,
 ) {
     let front = front != 0;
-    early().front = front;
-    if let Some((_, _, companion)) = PHONE.get() {
+    {
+        let mut early = early();
+        early.front = front;
+        early.activity = true;
+    }
+    if let Some(companion) = COMPANION.get() {
         companion.foreground(front);
+        poke();
     }
 }
 
@@ -216,7 +370,7 @@ pub extern "system" fn Java_com_hemang_lemnos_LinkBridge_nativeNetworkChanged(
     _env: JNIEnv,
     _class: JClass,
 ) {
-    if let Some((_, _, companion)) = PHONE.get() {
+    if let Some(companion) = COMPANION.get() {
         companion.network_changed();
     }
 }
@@ -234,7 +388,72 @@ pub extern "system" fn Java_com_hemang_lemnos_SandboxPairing_nativeSandboxPair(
         return;
     };
     match PHONE.get() {
-        Some((app, host, _)) => pair(app.clone(), Arc::clone(host), link),
+        Some((app, host)) => pair(app.clone(), Arc::clone(host), link),
         None => early().link = Some(link),
     }
+}
+
+/// `Notices.nativeAttach()`: from now on it can be called.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeAttach(env: JNIEnv, this: JObject) {
+    let Ok((vm, this)) = env
+        .get_java_vm()
+        .and_then(|vm| Ok((vm, env.new_global_ref(this)?)))
+    else {
+        return;
+    };
+    let _ = NOTICES.set((vm, this));
+}
+
+/// `Notices.nativeListen(dataDir, key, name)`: the service is running, perhaps with no activity
+/// since the process began. Opens the link if nothing has, and looks.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeListen(
+    mut env: JNIEnv,
+    _this: JObject,
+    data_dir: JString,
+    key: JByteArray,
+    name: JString,
+) {
+    let text = |env: &mut JNIEnv, value: &JString| env.get_string(value).map(String::from);
+    let (Ok(data_dir), Ok(name), Ok(key)) = (
+        text(&mut env, &data_dir),
+        text(&mut env, &name),
+        env.convert_byte_array(&key),
+    ) else {
+        return;
+    };
+    let Ok(key) = <[u8; 32]>::try_from(key) else {
+        return;
+    };
+    {
+        let mut early = early();
+        early.front &= early.activity;
+    }
+    companion(Path::new(&data_dir), Keys { key: Ok(key), name });
+    poke();
+}
+
+/// `Notices.nativeOpened(chat)`: a notice was tapped.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeOpened(
+    mut env: JNIEnv,
+    _this: JObject,
+    chat: JString,
+) {
+    let Ok(chat) = env.get_string(&chat).map(String::from) else {
+        return;
+    };
+    notices::tapped(PHONE.get().map(|(app, _)| app), chat);
+}
+
+/// `Notices.nativeAnswered()`: the person answered the question about notices.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_hemang_lemnos_Notices_nativeAnswered(_env: JNIEnv, _this: JObject) {
+    if let Some((app, _)) = PHONE.get()
+        && let Err(e) = app.emit("notices-changed", ())
+    {
+        eprintln!("could not tell the interface about notices: {e}");
+    }
+    poke();
 }

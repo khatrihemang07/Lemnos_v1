@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -29,12 +27,7 @@ import java.io.File
 class LinkPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun deviceName(invoke: Invoke) {
-    val resolver = activity.contentResolver
-    val chosen = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
-    // Readable without a permission only on some phones; others refuse, and that is fine.
-    val bluetooth = runCatching { Settings.Secure.getString(resolver, "bluetooth_name") }.getOrNull()
-    val name = DeviceName.of(chosen, bluetooth, Build.MANUFACTURER, Build.MODEL)
-    invoke.resolve(JSObject().put("name", name))
+    invoke.resolve(JSObject().put("name", DeviceName.read(activity)))
   }
 
   /** Opens a link Rust has checked: a web page or a mail address. */

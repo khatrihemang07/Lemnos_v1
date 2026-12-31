@@ -24,6 +24,7 @@ mod host;
 mod host_api;
 mod identity;
 mod links;
+mod notices;
 #[cfg(all(desktop, feature = "sandbox"))]
 mod pair_file;
 #[cfg(any(mobile, test))]
@@ -117,6 +118,30 @@ async fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
         })?
 }
 
+/// Whether the system lets this device show notices. With `ask`, asks the person if the system
+/// has not asked yet; the answer is then told as `notices-changed`.
+#[tauri::command]
+async fn notices(app: tauri::AppHandle, ask: bool) -> Result<notices::Status, AppError> {
+    tauri::async_runtime::spawn_blocking(move || notices::status(&app, ask))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })
+}
+
+/// The chat now on the screen, or none; it is not told of while it can be seen.
+#[tauri::command]
+fn chat_shown(chat: Option<String>) {
+    notices::shown(chat);
+}
+
+/// The chat of a notice that was clicked or tapped, once.
+#[tauri::command]
+fn opened_by_notice() -> Option<String> {
+    notices::take_tapped()
+}
+
 /// The interface has painted its first frame.
 #[tauri::command]
 fn ready(app: tauri::AppHandle) {
@@ -177,6 +202,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     });
     #[cfg(desktop)]
     desktop::follow(app.handle());
+    #[cfg(desktop)]
+    let watch = desktop::notify::start(app.handle(), Arc::clone(&engine));
     // Last, so that whoever is to hear of it is listening. The window does not wait: a call
     // that needs a module does.
     let starting = Arc::clone(&engine);
@@ -202,6 +229,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
             }
             #[cfg(not(desktop))]
             let _ = held;
+            #[cfg(desktop)]
+            if notices::bears_on(&shown) {
+                // Fails only if the watcher has stopped, and it says why itself.
+                let _ = watch.send(());
+            }
             #[cfg(desktop)]
             desktop::tell(&handle, shown);
             #[cfg(not(desktop))]
@@ -244,7 +276,17 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
-        call, ready, device, saved, pair_scan, pair_code, pair_leave, open_link
+        call,
+        ready,
+        device,
+        saved,
+        pair_scan,
+        pair_code,
+        pair_leave,
+        open_link,
+        notices,
+        chat_shown,
+        opened_by_notice
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(phone::android::plugin());

@@ -23,6 +23,7 @@ tauri-build = { version = "=2.8.1", features = [] }
 lemnos-core.workspace = true
 lemnos-ai.workspace = true
 lemnos-link = { path = "../crates/lemnos-link" }
+lemnos-notices.workspace = true
 lemnos-sandbox = { path = "../crates/lemnos-sandbox", optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -46,7 +47,10 @@ tauri-plugin-autostart = "=2.7.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSGeometry", "NSString", "NSValue"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSValue"] }
+# System notifications, whose click and permission Tauri's own plugin does not report on a Mac.
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+block2 = "=0.6.2"
 objc2 = "=0.6.5"
 # Sandbox only: finding the built-in display.
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration"], optional = true }

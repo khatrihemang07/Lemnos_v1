@@ -99,13 +99,6 @@ impl Settings {
     }
 }
 
-/// Whether this `settings_set` turns a kind of notice on.
-pub fn turns_on(params: &Value) -> bool {
-    ["notifyDone", "notifyNeeds", "notifyFailed"]
-        .iter()
-        .any(|name| params["patch"][name] == true)
-}
-
 /// How a run ended, of the ways worth telling. A stop by the person is not one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Words {

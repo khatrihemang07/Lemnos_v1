@@ -10,7 +10,7 @@ import android.net.Network
  * and when the phone's network changes. Every call is safe without the library: it does nothing.
  */
 object LinkBridge {
-  private val loaded: Boolean by lazy {
+  val loaded: Boolean by lazy {
     try {
       System.loadLibrary("lemnos_lib")
       true
@@ -26,12 +26,21 @@ object LinkBridge {
   private val watching = Owned<Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>>()
   private val networks = NetworkChanges()
 
+  /** Whether Lemnos is in front, as the activity last said. */
+  @Volatile var front = false
+    private set
+
   fun foreground(front: Boolean) {
+    this.front = front
     if (loaded) nativeForeground(front)
   }
 
+  fun networkChanged() {
+    if (loaded) nativeNetworkChanged()
+  }
+
   private fun report(changed: Boolean) {
-    if (changed && loaded) nativeNetworkChanged()
+    if (changed) networkChanged()
   }
 
   /**

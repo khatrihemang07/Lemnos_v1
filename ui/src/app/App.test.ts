@@ -303,6 +303,17 @@ describe('a profile whose models are not known', () => {
       expect.objectContaining({ profile: 'local', model: undefined }),
     );
   });
+  it('comes along from Home into a new chat on the phone', async () => {
+    const user = userEvent.setup();
+    await bare(true);
+    await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
+    await user.click(await screen.findByRole('tab', { name: 'Codex' }));
+    await user.click(await screen.findByRole('option', { name: /My server/ }));
+    await user.click(screen.getByRole('button', { name: /Find or ask anything/ }));
+    expect(document.querySelector('.chip[data-who="chat"]')!.textContent).toBe(
+      'My server, Its own default',
+    );
+  });
   it('can be chosen on the phone', async () => {
     const user = userEvent.setup();
     await bare(true);

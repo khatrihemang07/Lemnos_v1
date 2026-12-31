@@ -3,11 +3,11 @@
   import { NOT_SAVED } from '../lib/contract';
   import { modelName } from '../lib/models';
   import { onMount, untrack } from 'svelte';
-  import { cost, dayName, dur, HARNESS_NAMES, plural, usd } from '../activity/format';
+  import { cost, dayName, dur, HARNESS_NAMES, plural, profileName, usd } from '../activity/format';
   import { OUTCOMES } from '../activity/logic';
   import Screen from '../activity/Screen.svelte';
   import Sheet from '../activity/Sheet.svelte';
-  import type { Client, Harness, RunRow } from '../lib/contract';
+  import type { Client, Harness, Profile, RunRow } from '../lib/contract';
   import Chart from './Chart.svelte';
   import { adviceHead, average, byDays, COLOR, compare, costHead, dayLabel, dayTime, ORDER, spent, troubleHead } from './logic';
   import { type Analysis, readAnalysis } from './types';
@@ -19,6 +19,8 @@
     now = () => Date.now(),
   }: { client: Client; phone?: boolean; now?: () => number } = $props();
 
+  let profiles = $state.raw<Profile[]>([]);
+  const nameFor = (r: { profile: string; harness: Harness }) => profileName(profiles, r.profile, r.harness);
   let days = $state<7 | 30>(7);
   let harness = $state<Harness | ''>('');
   let day = $state<string | null>(null);
@@ -38,7 +40,7 @@
   const period = $derived(data ? byDays(data.days, days, time) : []);
   const picked = $derived(period.find((d) => d.day === day));
   const runs = $derived(period.reduce((a, d) => a + d.runs, 0));
-  const rows = $derived([...(data?.harnesses ?? [])].filter((h) => h.runs).sort((a, b) => ORDER.indexOf(a.harness) - ORDER.indexOf(b.harness)));
+  const rows = $derived([...(data?.harnesses ?? [])].filter((h) => h.runs).sort((a, b) => ORDER.indexOf(a.harness) - ORDER.indexOf(b.harness)).map((h) => ({ ...h, name: nameFor(h) })));
   const columns = $derived(harness ? [harness] : ais);
   const mean = $derived(average(period));
   /** Tasks ran and none said what it cost: there is nothing to draw. */
@@ -48,6 +50,7 @@
   const most = $derived(Math.max(1, ...longest.map(took)));
 
   async function load() {
+    void client.profiles().then((p) => (profiles = p), () => {});
     const mine = ++asked;
     try {
       const answer = await readAnalysis(client, { days, harness: harness || undefined, day: day ?? undefined });
@@ -84,7 +87,7 @@
   }
 
   const facts = (r: RunRow): [string, string][] => [
-    ['AI', `${HARNESS_NAMES[r.harness]}${r.model ? `, ${modelName(r.model)}` : ''}`],
+    ['AI', `${nameFor(r)}${r.model ? `, ${modelName(r.model)}` : ''}`],
     ['Day', dayName(r.began, time)],
     ['Time', dur(took(r))],
     ['Cost', cost(r.usage?.usd, !!r.usage?.estimated)],
@@ -107,7 +110,7 @@
 
 {#snippet runButton(r: RunRow)}
   <button class="an-task an-press" onclick={() => (sheet = r)}>
-    <span>{r.title}</span><span class="an-sub">{@render key(r.harness)}{HARNESS_NAMES[r.harness]}, {dayName(r.began, time)}</span>
+    <span>{r.title}</span><span class="an-sub">{@render key(r.harness)}{nameFor(r)}, {dayName(r.began, time)}</span>
   </button>
 {/snippet}
 
@@ -183,10 +186,10 @@
         <section class="an-sec" data-s="which">
           <h2>{adviceHead(rows)}</h2>
           {#if rows.length}
-            <div class="an-compare" style="--n:{rows.length}">
-              {#each compare(rows, data.estimated) as a (a.harness)}
+            <div class="an-compare" style="--n:{rows.length > 3 ? 2 : rows.length}">
+              {#each compare(rows, data.estimated) as a (a.harness + ' ' + a.profile)}
                 <div class="an-ai">
-                  <h3>{@render key(a.harness)}{HARNESS_NAMES[a.harness]}</h3>
+                  <h3>{@render key(a.harness)}{a.name}</h3>
                   <dl>
                     {#each a.metrics as m (m.name)}
                       <div class="an-m">
@@ -229,7 +232,7 @@
                   <button class="an-long an-press" onclick={() => (sheet = r)}>
                     <span class="an-ltop"><span>{r.title}</span><b>{dur(took(r))}</b></span>
                     <span class="an-bar" aria-hidden="true"><i style="width:{(took(r) / most) * 100}%;background:var({COLOR[r.harness]})"></i></span>
-                    <span class="an-sub">{HARNESS_NAMES[r.harness]}, {dayName(r.began, time)}{r.outcome === 'done' ? '' : `, ${OUTCOMES[r.outcome].toLowerCase()}`}</span>
+                    <span class="an-sub">{nameFor(r)}, {dayName(r.began, time)}{r.outcome === 'done' ? '' : `, ${OUTCOMES[r.outcome].toLowerCase()}`}</span>
                   </button>
                 </li>
               {/each}

@@ -6,7 +6,7 @@
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, COLOR, counting, HARNESS, headerState, status } from '../lib/words';
+  import { clock, COLOR, counting, profileName, headerState, status } from '../lib/words';
   import Did from './Did.svelte';
   import Side from './Side.svelte';
   import Talk from './Talk.svelte';
@@ -63,7 +63,8 @@
   <section class="conv" aria-label="Conversation">
     <header class="chead">
       <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
-      <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{HARNESS[chat.harness]} · {headerState(chat, shell.away)}{/if}</span>
+      <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{profileName(shell.store.profiles, chat.profile, chat.harness)} · {headerState(chat, shell.away)}{/if}</span>
+      {#if shell.nolist && chat}<button class="btn fresh" onclick={() => shell.fresh()}>New chat</button>{/if}
       {#if chat && shell.wide && shell.nodid}<button class="btn" onclick={() => shell.toggleDid()}>What it did</button>{/if}
     </header>
     <Talk bind:this={talk} id={shell.openId} {column} beside={column ? didRun?.id : undefined} bind:end>
@@ -90,7 +91,7 @@
         {#if shell.away}
           <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
-          <div class="status"><span>{HARNESS[chat.harness]} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+          <div class="status"><span>{profileName(shell.store.profiles, chat.profile, chat.harness)} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'queued'}
           <div class="status"><span>{status(chat).text}{#if chat.queuePlace}, number {chat.queuePlace} in line{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'waiting'}
@@ -125,6 +126,8 @@
   :global(.lm.tight) .chead { flex-direction: column; align-items: flex-start; gap: 0; height: auto; margin-bottom: 4px; }
   :global(.lm.tight) .chead h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
   :global(.lm.tight) .state { margin-left: 0; font-size: 13px; line-height: 20px; min-height: 20px; }
+  :global(.lm.tight) .fresh { position: absolute; top: var(--top); right: 0; }
+  :global(.lm.tight) .chead h1:has(~ .fresh) { max-width: calc(100% - 108px); }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }

@@ -85,6 +85,7 @@ export type Harness = "claude" | "codex" | "commandCode" | "address";
 
 export type HarnessSummary = {
 	harness: Harness,
+	profile: string,
 	runs: number,
 	finished: number,
 	medianMs?: number | null,
@@ -218,4 +219,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "35ea8407f110";
+export const CONTRACT = "e834baaa0d76";

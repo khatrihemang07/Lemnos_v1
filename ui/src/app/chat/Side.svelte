@@ -4,7 +4,7 @@
   import type { ChatRow } from '../lib/contract';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { firstSentence, groups, HARNESS, needing, status } from '../lib/words';
+  import { firstSentence, groups, needing, profileName, status } from '../lib/words';
 
   const shell = useShell();
   const g = $derived(groups(shell.store.rows));
@@ -13,7 +13,7 @@
   );
   const second = (c: ChatRow): [string, string] => {
     if (c.state === 'working' && !shell.away) return [status(c).text, 'work'];
-    if (c.state === 'limited') return [`${HARNESS[c.harness]} reached its limit`, 'need'];
+    if (c.state === 'limited') return [`${profileName(shell.store.profiles, c.profile, c.harness)} reached its limit`, 'need'];
     if (c.state !== 'idle') return [status(c, shell.away).text, status(c, shell.away).tone];
     if (c.unread) return ['New result, not read yet', ''];
     return [firstSentence(c.latest), ''];
@@ -43,7 +43,7 @@
 <aside class="side">
   <div class="sidehead">
     <h1>Chats</h1>
-    <button class="btn" onclick={() => shell.fresh()}>New chat <span class="k">⌥T</span></button>
+    <button class="btn new" onclick={() => shell.fresh()}>New chat <span class="k">⌥T</span></button>
     <button class="btn toggle" aria-expanded={!shell.nolist} aria-label={shell.nolist ? needing('Show chats', g.needs.length) : 'Hide chats'} title="{shell.nolist ? 'Show' : 'Hide'} chats" onclick={() => shell.toggleList()}>
       <Icon name={shell.nolist ? 'side' : 'sideOn'} /><span class="k">⌘B</span>
       {#if shell.nolist && g.needs.length}<i class="need-dot" aria-hidden="true"></i>{/if}
@@ -74,6 +74,12 @@
   .need-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--need); }
   .listbox { position: relative; flex: 1; min-height: 0; padding-bottom: var(--bottom); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; transition: opacity 180ms ease, transform 180ms ease, visibility 180ms; }
   :global(.nolist) .listbox { opacity: 0; transform: translateX(-16px); visibility: hidden; }
+  /* Hidden, the list keeps no room but its button's: the conversation takes the rest. */
+  .side { transition: width 180ms ease; }
+  :global(.lm.mac.nolist) .side { width: 36px; margin-right: -20px; }
+  :global(.nolist) .side h1, :global(.nolist) .side .new, :global(.nolist) .toggle .k { display: none; }
+  :global(.lm.mac.nolist) .sidehead .toggle { width: 36px; justify-content: center; }
+  :global(.nolist) .listbox { width: 0; overflow: hidden; margin: 0; padding: 0; }
   .items { position: relative; }
   h3 { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--l3); padding: 24px 0 8px; }
   h3:first-of-type { padding-top: 0; }

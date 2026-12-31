@@ -39,7 +39,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 ## Screens
 
-- **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words, time. Click or Return opens the chat, Escape comes back to the same row.
+- **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words (once done, what came of it), time. Click or Return opens the chat, Escape comes back to the same row.
 - **Chat**: your words in a bubble, long answers as open text. Live step with seconds, Stop beside the message box.
 - **Activity**: only what the AI reported. Blocked and failed steps first when there are any, then the files it named, every step (thinking folded), facts. One Filter button. It never says that no files changed.
 - **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.

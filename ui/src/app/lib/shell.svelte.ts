@@ -222,6 +222,9 @@ export class Shell {
     if (this.phone) {
       this.from = this.place;
       this.composing = true;
+      // Home's line leads here, so who was chosen beside it comes along.
+      const home = this.chosen.home;
+      if (this.place === 'home' && home) this.chosen.new = { ...home };
     }
     this.openId = null;
     this.did = null;

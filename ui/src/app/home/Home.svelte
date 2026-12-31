@@ -108,7 +108,7 @@
           onkeydown={() => {}}
         >
           {#if c}
-            <span class="t">{c.title}</span><span class="s">{w!.text}</span><span class="lw">{plain(c.latest)}</span><span class="e">{w!.when}</span>
+            <span class="t">{c.title}</span><span class="s">{w!.text === 'Done' ? (shell.wide ? chosen(c) : plain(c.latest) || w!.text) : w!.text}</span><span class="lw">{plain(c.latest)}</span><span class="e">{w!.when}</span>
           {:else}
             <span class="t">Ask {who.name}: {text.trim()}</span><span class="s">{modelName(who.model)}</span><span class="lw"></span><span class="e">New</span>
           {/if}

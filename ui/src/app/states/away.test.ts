@@ -269,11 +269,12 @@ describe('a phone whose Mac is away', () => {
     expect(document.querySelector('.liveb')).toBeNull();
     expect(document.querySelector('.turns')!.textContent).not.toMatch(/\b0 s\b/);
   });
-  it('keeps to the state in words on Home, not the latest words', async () => {
+  it('says what came of a chat on Home, not a plain Done', async () => {
     const { fake } = open({ device: PHONE });
     await ready();
-    expect(row('Notes from the talk').textContent).toContain('Done');
-    expect(row('Notes from the talk').textContent).not.toContain('six points');
+    expect(row('Notes from the talk').querySelector('.txt span')!.textContent).toMatch(
+      /six points/,
+    );
     await away(fake);
   });
   it('dates what it shows by when the Mac was last heard from, not by the last read', async () => {

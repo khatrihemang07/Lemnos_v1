@@ -360,13 +360,15 @@ pub struct Day {
     pub unpriced_by: BTreeMap<Harness, u32>,
 }
 
-/// One harness compared.
+/// One account with a harness, compared.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessSummary {
     /// `harness`.
     pub harness: Harness,
+    /// `profile`.
+    pub profile: String,
     /// `runs`.
     pub runs: u32,
     /// `finished`.

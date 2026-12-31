@@ -6,6 +6,7 @@ mod hub;
 mod known;
 mod record;
 mod runner;
+mod skills;
 mod store;
 mod types;
 

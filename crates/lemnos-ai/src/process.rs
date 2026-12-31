@@ -33,11 +33,18 @@ pub(crate) struct Spec<'a> {
     pub folder: Option<PathBuf>,
     /// Written to standard input, then closed.
     pub input: String,
+    /// Standard input stays open until the run is over.
+    pub hold_input: bool,
 }
 
 /// Takes standard output line by line.
 pub(crate) trait Lines: Send + 'static {
     fn line(&mut self, line: &str);
+
+    /// Whether all that was wanted has been said, so that the tool can be ended.
+    fn answered(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,11 +86,17 @@ pub(crate) fn run<L: Lines>(
     }
     let mut child = command.spawn()?;
 
+    // Dropped when the run is over, or at once when the input is to be closed.
+    let (release, released) = mpsc::channel::<()>();
     if let Some(mut stdin) = child.stdin.take() {
         let input = spec.input;
         // On its own thread: a tool may print a lot before it reads, or never read.
-        thread::spawn(move || stdin.write_all(input.as_bytes()));
+        thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+            let _ = released.recv();
+        });
     }
+    let _release = spec.hold_input.then_some(release);
     let (done, finished) = mpsc::channel();
     let out = Arc::new(Mutex::new(Some(out)));
     let errors = Arc::new(Mutex::new(Tail::default()));
@@ -98,6 +111,14 @@ pub(crate) fn run<L: Lines>(
     let ended = loop {
         if let Some(status) = child.try_wait()? {
             break Ended::Exited(status.code());
+        }
+        if out
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(L::answered)
+        {
+            break Ended::Exited(None);
         }
         if stop.stopped() {
             break Ended::Stopped;

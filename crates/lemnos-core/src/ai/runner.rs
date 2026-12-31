@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
-use super::types::{AiAbout, AiFound, AiTarget};
+use super::types::{AiAbout, AiFound, AiSkill, AiTarget};
 use crate::{AppError, ErrorCode, ItemRef};
 
 /// What the AI may do besides answering.
@@ -270,6 +270,13 @@ pub trait AiRunner: Send + Sync {
     fn about(&self, connection: &str, target: &AiTarget) -> AiAbout {
         let _ = (connection, target);
         AiAbout::default()
+    }
+
+    /// The skills a connection's tool offers in `folder`; none when it cannot say. It starts
+    /// the tool, so it is asked on a thread of its own.
+    fn skills(&self, target: &AiTarget, folder: &Path) -> Option<Vec<AiSkill>> {
+        let _ = (target, folder);
+        None
     }
 
     /// Whether a key is saved for a connection.

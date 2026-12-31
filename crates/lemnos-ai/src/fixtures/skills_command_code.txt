@@ -1,0 +1,9 @@
+
+ Skills  3 installed
+
+Global (2)
+  say-lemon · Say lemon and the word given
+  sort-shells · Sort the invented shells by where they were f...
+
+Bundled (1)
+  tide-table · Read a tide table · slowly

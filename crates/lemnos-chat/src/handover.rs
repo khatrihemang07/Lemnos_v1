@@ -33,11 +33,13 @@ fn step(json: &str) -> Option<String> {
     Some(line)
 }
 
-/// `ask` alone for a chat's first run, else the earlier work followed by it.
+/// `ask` alone for a chat's first run, else the earlier work followed by it. A call of a skill
+/// only works at the very start, so there the earlier work follows it.
 pub(crate) fn prompt(
     db: &Connection,
     chat: &str,
     ask: &str,
+    skill: bool,
     max: usize,
 ) -> rusqlite::Result<String> {
     // Newest first, so that reading stops at the bound.
@@ -78,10 +80,15 @@ pub(crate) fn prompt(
     } else {
         ""
     };
-    Ok(format!(
+    let before = format!(
         "You are taking over a chat that began before this session. The conversation and the \
          steps reported so far follow. The steps may be incomplete; check the work folder.\n\n\
-         {omitted}{}\n\n--- The user now says ---\n\n{ask}",
+         {omitted}{}",
         kept.join("\n\n")
-    ))
+    );
+    Ok(if skill {
+        format!("{ask}\n\n--- What came before ---\n\n{before}")
+    } else {
+        format!("{before}\n\n--- The user now says ---\n\n{ask}")
+    })
 }

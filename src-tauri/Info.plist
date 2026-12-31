@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>An AI working in Lemnos would like to control other apps.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>An AI working in Lemnos would like to use Bluetooth.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>An AI working in Lemnos would like to use your calendars.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>An AI working in Lemnos would like to read and change your calendars.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>An AI working in Lemnos would like to use the camera.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>An AI working in Lemnos would like to use your contacts.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>An AI working in Lemnos would like to find and reach devices on your local network.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>An AI working in Lemnos would like to use your location.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>An AI working in Lemnos would like to use the microphone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>An AI working in Lemnos would like to use your photos.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>An AI working in Lemnos would like to use your reminders.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>An AI working in Lemnos would like to read and change your reminders.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>An AI working in Lemnos would like to turn speech into text.</string>
+</dict>
+</plist>

@@ -96,7 +96,7 @@ impl Settings {
     fn wants(&self, words: Words) -> bool {
         match words {
             Words::Done => self.done,
-            Words::Limited | Words::Interrupted => self.needs,
+            Words::Limited | Words::Interrupted | Words::Asked => self.needs,
             Words::Failed => self.failed,
         }
     }
@@ -113,6 +113,8 @@ pub enum Words {
     Interrupted,
     /// It failed.
     Failed,
+    /// Its tool waits for an answer.
+    Asked,
 }
 
 impl Words {
@@ -120,7 +122,7 @@ impl Words {
     pub fn public(self) -> &'static str {
         match self {
             Self::Done => "A chat is done",
-            Self::Limited | Self::Interrupted => "A chat needs you",
+            Self::Limited | Self::Interrupted | Self::Asked => "A chat needs you",
             Self::Failed => "A chat failed",
         }
     }
@@ -132,6 +134,7 @@ impl Words {
             Self::Limited => "Needs you: limit reached",
             Self::Interrupted => "Needs you: interrupted",
             Self::Failed => "Failed",
+            Self::Asked => "It has a question",
         }
     }
 }
@@ -145,8 +148,27 @@ pub struct Notice {
     pub title: String,
     /// How its run ended.
     pub words: Words,
-    /// When it ended, by the engine's clock.
+    /// When it ended, or asked, by the engine's clock.
     pub ended: i64,
+}
+
+/// A question that waits for an answer.
+#[derive(Deserialize)]
+struct Question {
+    id: String,
+    chat: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    at: i64,
+}
+
+fn titled(title: String) -> String {
+    if title.trim().is_empty() {
+        "Chat".to_owned()
+    } else {
+        title
+    }
 }
 
 #[derive(Deserialize)]
@@ -263,6 +285,27 @@ impl Rules {
         let old = self.old.unwrap_or_default();
         self.page = runs.iter().map(|run| run.id.clone()).collect();
         let mut told = Vec::new();
+        let questions = page["asking"].as_array().into_iter().flatten();
+        for question in questions.filter_map(|row| Question::deserialize(row).ok()) {
+            // Beside the runs' ids, which have no such mark.
+            let id = format!("?{}", question.id);
+            self.page.push(id.clone());
+            let quiet = settings.quiet_at(now.minute);
+            if !self.settled.insert(id)
+                || first
+                || !settings.wants(Words::Asked)
+                || quiet
+                || now.open == Some(question.chat.as_str())
+            {
+                continue;
+            }
+            told.push(Notice {
+                title: titled(question.title),
+                chat: question.chat,
+                words: Words::Asked,
+                ended: question.at,
+            });
+        }
         for run in runs {
             if run.outcome == "working" {
                 self.working.insert(run.id);
@@ -286,11 +329,7 @@ impl Rules {
                 continue;
             }
             told.push(Notice {
-                title: if run.title.trim().is_empty() {
-                    "Chat".to_owned()
-                } else {
-                    run.title
-                },
+                title: titled(run.title),
                 chat: run.chat,
                 words,
                 ended,

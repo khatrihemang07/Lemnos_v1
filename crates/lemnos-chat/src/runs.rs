@@ -10,9 +10,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome, ProcessId, Profile,
-    Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepKind, StepReport,
-    StepState, Usage, bounds, handover, queries, search,
+    Answers, Ask, Asking, ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome,
+    ProcessId, Profile, Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner,
+    StepKind, StepReport, StepState, Usage, bounds, handover, queries, search,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -24,6 +24,8 @@ const PIECE: i64 = 512;
 /// The most file names a run's row keeps.
 const FILES: usize = 200;
 const FILE_PATH: usize = 256;
+/// The most a question's step says.
+const LABEL: usize = 512;
 const DAY: i64 = 24 * HOUR;
 
 /// A limit was reported, with when it resets if that is known.
@@ -57,12 +59,18 @@ pub(crate) struct Active {
     missing: bool,
     /// Whose the session is that it begins: see [`session_of`].
     session_for: String,
+    /// The model it was asked for.
+    model: Option<String>,
+    /// Waiting messages the tool said it may take in: see [`RunHandle::say`].
+    said: Vec<i64>,
 }
 
 /// What is not in the database, as it was when a question began.
 pub(crate) struct Snapshot {
     pub(crate) working: HashSet<String>,
     pub(crate) default_folder: PathBuf,
+    /// The chats whose tool is open.
+    pub(crate) open: HashSet<String>,
 }
 
 /// Giving space back, a piece at a time so that no report waits long.
@@ -85,6 +93,8 @@ pub(crate) struct State {
     pub(crate) config: Config,
     pub(crate) active: HashMap<String, Active>,
     closed: bool,
+    /// The chats whose tool was open at the last look.
+    open: HashSet<String>,
     /// Finished runs, by chat, that left processes running: only Stop, deleting and quitting end
     /// those.
     left: Vec<(String, Arc<dyn RunHandle>)>,
@@ -197,7 +207,7 @@ pub(crate) fn enqueue(
     text: &str,
     skill: Option<&str>,
     now: i64,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<i64> {
     let seq = insert_message(db, chat, "user", text, now, None, None, "sent")?;
     if skill.is_some() {
         db.execute(
@@ -211,7 +221,7 @@ pub(crate) fn enqueue(
              resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
         params![chat, place, now],
     )?;
-    Ok(())
+    Ok(seq)
 }
 
 /// Gives a chat a place in the queue for the messages it holds.
@@ -247,7 +257,7 @@ pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result
     if reached != Some(true) && holds(db, chat)? {
         queue(db, chat, now)
     } else {
-        enqueue(db, chat, CARRY_ON, None, now)
+        enqueue(db, chat, CARRY_ON, None, now).map(drop)
     }
 }
 
@@ -300,6 +310,143 @@ fn take_up(db: &Connection, run: &str) -> rusqlite::Result<()> {
     )?;
     db.execute("UPDATE run SET started = 1 WHERE id = ?1", [run])?;
     Ok(())
+}
+
+/// A message given to the turn under way was taken in: it belongs to that run, from now.
+fn took(db: &Connection, run: &str, active: &mut Active, id: &str) -> rusqlite::Result<bool> {
+    let Some(seq) = id.strip_prefix('m').and_then(|n| n.parse::<i64>().ok()) else {
+        return Ok(false);
+    };
+    let took = db.execute(
+        "UPDATE message SET pending = 0, state = 'done', run = ?3, harness = ?4, rev = ?5
+         WHERE seq = ?1 AND chat = ?2 AND pending = 1",
+        params![
+            seq,
+            active.chat,
+            run,
+            word(active.harness),
+            next(db, "rev")?
+        ],
+    )?;
+    active.said.retain(|said| *said != seq);
+    if !holds(db, &active.chat)? {
+        hold_queued(db, &active.chat)?;
+    }
+    Ok(took > 0)
+}
+
+/// Shows a waiting message as part of a run.
+fn join(db: &Connection, run: &str, harness: Harness, seq: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE message SET run = ?2, harness = ?3, rev = ?4 WHERE seq = ?1 AND pending = 1",
+        params![seq, run, word(harness), next(db, "rev")?],
+    )?;
+    Ok(())
+}
+
+fn may_say(
+    db: &Connection,
+    chat: &str,
+    seq: i64,
+    active: &Active,
+    profiles: &dyn Profiles,
+) -> Result<bool> {
+    let row = queries::chat_record(db, chat)?;
+    let profile = profiles.profile(&row.profile);
+    let model = row
+        .model
+        .or_else(|| profile.and_then(|profile| profile.model));
+    // Before the tool has said anything, the run's own messages still wait.
+    if !active.taken || model != active.model {
+        return Ok(false);
+    }
+    let waiting: Vec<(i64, bool)> = db
+        .prepare("SELECT seq, skill IS NOT NULL FROM message WHERE chat = ?1 AND pending = 1")?
+        .query_map([chat], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(waiting.iter().all(|(other, skill)| {
+        // The run's own messages, not yet taken up, are not waiting for another.
+        !skill && (*other == seq || active.said.contains(other))
+    }))
+}
+
+const UNANSWERED: &str = "Not answered";
+
+/// One step for each question that ended, in plain words.
+fn ask_steps(
+    db: &Connection,
+    run: &str,
+    chat: &str,
+    ask: &Ask,
+    answers: Option<&Answers>,
+    now: i64,
+) -> Result<()> {
+    for (n, question) in ask.questions.iter().enumerate() {
+        let answer = answers
+            .and_then(|all| all.get(n))
+            .map_or_else(|| UNANSWERED.to_owned(), |a| a.join(", "));
+        let mut label = format!("{} {answer}", question.question);
+        bounds::ends(&mut label, LABEL);
+        let step = StepReport {
+            key: format!("ask:{}:{n}", ask.id),
+            kind: StepKind::Other,
+            label,
+            state: StepState::Done,
+            ..StepReport::default()
+        };
+        store_step(db, run, chat, step, now)?;
+    }
+    Ok(())
+}
+
+/// The open questions of a run.
+pub(crate) fn asks(db: &Connection, run: &str) -> rusqlite::Result<Vec<Ask>> {
+    let json: Option<String> =
+        db.query_row("SELECT asks FROM run WHERE id = ?1", [run], |r| r.get(0))?;
+    Ok(json
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default())
+}
+
+fn store_asks(db: &Connection, run: &str, asks: &[Ask]) -> Result<()> {
+    let json = (!asks.is_empty())
+        .then(|| serde_json::to_string(asks))
+        .transpose()
+        .map_err(|e| Error::Storage(e.to_string()))?;
+    db.execute("UPDATE run SET asks = ?2 WHERE id = ?1", params![run, json])?;
+    // A page of changes is asked for by the chat, whose row says what is asked.
+    next(db, "rev")?;
+    Ok(())
+}
+
+fn asked(db: &Connection, run: &str, ask: Asking, now: i64) -> Result<()> {
+    let mut open = asks(db, run)?;
+    open.retain(|other| other.id != ask.id);
+    open.push(Ask {
+        id: ask.id,
+        questions: ask.questions,
+        at: now,
+    });
+    store_asks(db, run, &open)
+}
+
+/// Takes a question off the open ones, if it is one.
+fn drop_ask(db: &Connection, run: &str, id: &str) -> Result<Option<Ask>> {
+    let mut open = asks(db, run)?;
+    let Some(at) = open.iter().position(|ask| ask.id == id) else {
+        return Ok(None);
+    };
+    let ask = open.remove(at);
+    store_asks(db, run, &open)?;
+    Ok(Some(ask))
+}
+
+/// Ends every question a run still has open, unanswered.
+pub(crate) fn end_asks(db: &Connection, run: &str, chat: &str, now: i64) -> Result<()> {
+    for ask in asks(db, run)? {
+        ask_steps(db, run, chat, &ask, None, now)?;
+    }
+    store_asks(db, run, &[])
 }
 
 /// A run ended before the tool had its messages: they wait again.
@@ -546,6 +693,7 @@ impl Core {
                 config,
                 active: HashMap::new(),
                 closed: false,
+                open: HashSet::new(),
                 left: Vec::new(),
                 trimmed_at: None,
                 trim_from: None,
@@ -572,6 +720,7 @@ impl Core {
         // Never taken while the state is locked, so the state never waits for a question.
         let reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         let db = reader.unchecked_transaction()?;
+        let open: HashSet<String> = self.runner.open().into_iter().collect();
         let now = {
             let state = self.state();
             // The first read fixes what all the others see.
@@ -584,6 +733,7 @@ impl Core {
                     .map(|a| a.chat.clone())
                     .collect(),
                 default_folder: state.config.default_folder.clone(),
+                open,
             }
         };
         ask(&db, &now)
@@ -608,7 +758,13 @@ impl Core {
             )?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        for json in left {
+        let idle: Vec<String> = self
+            .state()
+            .db
+            .prepare("SELECT processes FROM open_tool")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for json in left.into_iter().chain(idle) {
             if let Ok(processes) = serde_json::from_str::<Vec<ProcessId>>(&json) {
                 self.runner.end_left_over(&processes);
             }
@@ -623,6 +779,7 @@ impl Core {
         let state = self.state();
         let db = &state.db;
         Self::change(db, || {
+            db.execute("DELETE FROM open_tool", [])?;
             let open: Vec<(String, String, i64)> = db
                 .prepare(
                     "SELECT r.id, r.chat, c.at FROM run r JOIN chat c ON c.id = r.chat
@@ -632,6 +789,7 @@ impl Core {
                 .collect::<rusqlite::Result<_>>()?;
             for (run, chat, last) in open {
                 put_back(db, &run)?;
+                end_asks(db, &run, &chat, last)?;
                 close_steps(db, &run, last, "failed", Some(QUIT))?;
                 db.execute(
                     "UPDATE run SET outcome = 'interrupted', reason = ?2, ended = max(began, ?3)
@@ -658,7 +816,57 @@ impl Core {
         for handle in self.stop_everything() {
             handle.stop();
         }
+        self.runner.close_all();
+        self.forget_tools();
         self.bell.close();
+    }
+
+    /// No tool is left open to be ended at the next start.
+    fn forget_tools(&self) {
+        // A record left over only ends what still started when it says.
+        let _ = self.state().db.execute("DELETE FROM open_tool", []);
+    }
+
+    /// Keeps what a tool's chat needs when the runner says which are open: the chats to tell of,
+    /// and the processes a crash would leave.
+    pub(crate) fn watch_tools(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        self.runner.watch_open(Box::new(move || {
+            if let Some(core) = core.upgrade() {
+                // What could not be stored is stored at the next change.
+                let _ = core.tools_changed();
+            }
+        }));
+    }
+
+    fn tools_changed(&self) -> Result<()> {
+        let open: HashSet<String> = self.runner.open().into_iter().collect();
+        let processes = self.runner.open_processes();
+        let mut state = self.state();
+        if state.closed {
+            return Ok(());
+        }
+        let db = &state.db;
+        Self::change(db, || {
+            db.execute("DELETE FROM open_tool", [])?;
+            for tool in &processes {
+                let json =
+                    serde_json::to_string(tool).map_err(|e| Error::Storage(e.to_string()))?;
+                db.execute("INSERT INTO open_tool VALUES (?1)", [json])?;
+            }
+            Ok(())
+        })?;
+        for chat in state.open.symmetric_difference(&open) {
+            self.bell.ring(chat, true);
+        }
+        state.open = open;
+        Ok(())
+    }
+
+    /// Closes a chat's tool. Never called with the state locked.
+    pub(crate) fn close_tool(&self, chat: &str) {
+        self.runner.close(chat);
+        self.bell.ring(chat, true);
     }
 
     /// Takes no more reports and answers with every run there is to stop.
@@ -678,7 +886,9 @@ impl Core {
             handle.stop();
         }
         let (gone, waited) = mpsc::channel::<()>();
+        let runner = Arc::clone(&self.runner);
         let waiting = std::thread::Builder::new().spawn(move || {
+            runner.close_all();
             for handle in handles {
                 handle.wait();
             }
@@ -687,7 +897,10 @@ impl Core {
         if waiting.is_ok() {
             // Disconnected once all are gone; a timeout leaves the rest to their own stop.
             let _ = waited.recv_timeout(patience);
+        } else {
+            self.runner.close_all();
         }
+        self.forget_tools();
     }
 
     /// Fills the free places, first come first served.
@@ -832,6 +1045,8 @@ impl Core {
                 resumed: request.as_ref().is_some_and(|r| r.session.is_some()),
                 missing: false,
                 session_for,
+                model: request.as_ref().and_then(|r| r.model.clone()),
+                said: Vec::new(),
             },
         );
         self.bell.ring(&chat, true);
@@ -885,7 +1100,7 @@ impl Core {
             None => handover::prompt(db, chat, &ask, skill, handover_chars)?,
         };
         Ok(RunRequest {
-            chat: String::new(),
+            chat: chat.to_owned(),
             profile: profile.access.clone(),
             model: row.model.or_else(|| profile.model.clone()),
             folder: row.folder,
@@ -1017,6 +1232,10 @@ impl Core {
                 RunEvent::Processes { .. } | RunEvent::Limit { .. } | RunEvent::SessionMissing
             );
         let session_for = active.session_for.clone();
+        let asks_changed = matches!(
+            event,
+            RunEvent::Asked { .. } | RunEvent::AskEnded { .. } | RunEvent::Took { .. }
+        );
         let told = Self::change(db, || {
             if takes {
                 take_up(db, run)?;
@@ -1065,13 +1284,29 @@ impl Core {
                     active.missing = true;
                     false
                 }
-                RunEvent::Took { .. } | RunEvent::Asked { .. } | RunEvent::AskEnded { .. } => false,
+                RunEvent::Took { id } => {
+                    store_words(db, run, active, now)?;
+                    took(db, run, active, &id)?
+                }
+                RunEvent::Asked { id, questions } => {
+                    store_words(db, run, active, now)?;
+                    asked(db, run, Asking { id, questions }, now)?;
+                    true
+                }
+                RunEvent::AskEnded { id } => match drop_ask(db, run, &id)? {
+                    Some(ask) => {
+                        ask_steps(db, run, &chat, &ask, None, now)?;
+                        true
+                    }
+                    None => false,
+                },
                 RunEvent::Ended { .. } => false,
             })
         })?;
         active.taken |= takes;
+        let urgent = takes || asks_changed;
         if told || takes {
-            self.bell.ring(&chat, takes);
+            self.bell.ring(&chat, urgent);
         }
         Ok(())
     }
@@ -1123,13 +1358,12 @@ impl Core {
                 })
             });
             store_words(db, run, &mut active, now)?;
-            if !active.taken {
-                if outcome == Outcome::Done {
-                    take_up(db, run)?;
-                } else {
-                    put_back(db, run)?;
-                }
+            if !active.taken && outcome == Outcome::Done {
+                take_up(db, run)?;
             }
+            // Also one given to the turn that the tool never said it took.
+            put_back(db, run)?;
+            end_asks(db, run, &chat, now)?;
             db.execute(
                 "UPDATE message SET state = 'done', rev = ?2 WHERE run = ?1 AND state = 'writing'",
                 params![run, next(db, "rev")?],
@@ -1166,6 +1400,115 @@ impl Core {
         })?;
         self.bell.ring(&chat, true);
         Ok(())
+    }
+
+    /// Offers a waiting message to the chat's turn under way. Only one that nothing waits before,
+    /// so that the order holds, that is no skill, and that asks for no other model.
+    pub(crate) fn say(&self, chat: &str, seq: i64, text: &str) {
+        let (run, handle) = {
+            let mut state = self.state();
+            let State { db, active, .. } = &mut *state;
+            let Some((run, active)) = active
+                .iter_mut()
+                .find(|(_, a)| !a.deleted && !a.stop_asked && a.chat == chat)
+            else {
+                return;
+            };
+            let Some(handle) = active.handle.clone() else {
+                return;
+            };
+            // A failure leaves the message waiting.
+            if !may_say(db, chat, seq, active, &*self.profiles).unwrap_or(false) {
+                return;
+            }
+            // Before the call: the tool may say it took it before the call returns.
+            active.said.push(seq);
+            (run.clone(), handle)
+        };
+        let may = handle.say(text, &format!("m{seq}"));
+        let mut state = self.state();
+        let State { db, active, .. } = &mut *state;
+        let Some(active) = active.get_mut(&run) else {
+            return;
+        };
+        if may {
+            // Part of the turn under way, unless it ends without having taken it. A failure
+            // to say so leaves it shown as waiting.
+            let _ = join(db, &run, active.harness, seq);
+            drop(state);
+            self.bell.ring(chat, true);
+        } else {
+            active.said.retain(|said| *said != seq);
+        }
+    }
+
+    /// Answers the open question of a chat, once.
+    pub(crate) fn answer(&self, chat: &str, id: &str, answers: Answers) -> Result<()> {
+        let refused = |text: &str| Error::Refused(text.to_owned());
+        let (run, handle, ask) = {
+            let state = self.state();
+            let db = &state.db;
+            queries::chat_record(db, chat)?;
+            let open = state
+                .active
+                .iter()
+                .find(|(_, a)| !a.deleted && !a.stop_asked && a.chat == chat)
+                .and_then(|(run, a)| Some((run.clone(), a.handle.clone()?)));
+            let found = match open {
+                Some((run, handle)) => asks(db, &run)?
+                    .into_iter()
+                    .find(|ask| ask.id == id)
+                    .map(|ask| (run, handle, ask)),
+                None => None,
+            };
+            let Some((run, handle, ask)) = found else {
+                let answered: bool = db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM step WHERE chat = ?1 AND key = ?2
+                         AND json_extract(report, '$.label') NOT LIKE '% ' || ?3)",
+                    [chat, &format!("ask:{id}:0"), UNANSWERED],
+                    |row| row.get(0),
+                )?;
+                return Err(refused(if answered {
+                    "That question has already been answered."
+                } else {
+                    "That question is no longer open."
+                }));
+            };
+            let fits = answers.len() == ask.questions.len()
+                && answers
+                    .iter()
+                    .zip(&ask.questions)
+                    .all(|(answer, question)| {
+                        (question.multi || answer.len() == 1)
+                            && !answer.is_empty()
+                            && answer.iter().all(|a| !a.trim().is_empty())
+                    });
+            if !fits {
+                return Err(refused("Answer each question first."));
+            }
+            if answers.iter().flatten().map(String::len).sum::<usize>() > bounds::MESSAGE {
+                return Err(refused("That answer is too long."));
+            }
+            // Stored before the tool is told, so that nothing it then reports comes first.
+            let now = self.clock.now();
+            Self::change(db, || {
+                drop_ask(db, &run, id)?;
+                ask_steps(db, &run, chat, &ask, Some(&answers), now)
+            })?;
+            (run, handle, ask)
+        };
+        self.bell.ring(chat, true);
+        if handle.answer(id, answers) {
+            return Ok(());
+        }
+        let state = self.state();
+        if state.active.contains_key(&run) {
+            let now = self.clock.now();
+            Self::change(&state.db, || {
+                ask_steps(&state.db, &run, chat, &ask, None, now)
+            })?;
+        }
+        Err(refused("That question is no longer open."))
     }
 
     /// Asks a run to end. The handle is stopped by the caller, without the lock.

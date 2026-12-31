@@ -1,0 +1,281 @@
+//! Tools that stay open: messages taken in mid-work, questions and their answers, closing.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::sync::atomic::Ordering;
+
+use common::{World, message};
+use lemnos_chat::{ChatState, Choice, MessageState, Outcome, ProcessId, Question, RunEvent, Send};
+use serde_json::json;
+
+fn hearing() -> (World, String) {
+    let world = World::new();
+    world.runner.hears.store(true, Ordering::SeqCst);
+    let chat = world.start("Plan the invented garden");
+    world
+        .runner
+        .run(0)
+        .emit(RunEvent::Session { id: "s-1".into() });
+    (world, chat)
+}
+
+fn question(text: &str, choices: &[&str]) -> Question {
+    Question {
+        question: text.into(),
+        header: None,
+        options: choices
+            .iter()
+            .map(|label| Choice {
+                label: (*label).into(),
+                description: None,
+            })
+            .collect(),
+        multi: false,
+    }
+}
+
+fn ask(world: &World, run: usize) {
+    world.runner.run(run).emit(RunEvent::Asked {
+        id: "q1".into(),
+        questions: vec![
+            question("Tea or coffee?", &["Tea", "Coffee"]),
+            question("How many?", &[]),
+        ],
+    });
+}
+
+fn answers(chat: &str) -> serde_json::Value {
+    json!({ "chat": chat, "id": "q1", "answers": [["Coffee"], ["about three"]] })
+}
+
+fn labels(world: &World, chat: &str) -> Vec<(String, String)> {
+    let view = world.lib().chat(chat, None).unwrap();
+    view.steps
+        .iter()
+        .map(|s| (s.report.key.clone(), s.report.label.clone()))
+        .collect()
+}
+
+#[test]
+fn a_message_taken_in_mid_work_belongs_to_that_run() {
+    let (world, chat) = hearing();
+    world.advance(1000);
+    world.say(&chat, "Roses too");
+    let run = world.runner.run(0);
+    let (id, text) = run.said.lock().unwrap()[0].clone();
+    assert_eq!(text, "Roses too");
+
+    let view = world.lib().chat(&chat, None).unwrap();
+    let said = view.messages.iter().find(|m| m.id == id).unwrap();
+    assert_eq!(said.state, MessageState::Sent);
+    assert_eq!(said.run.as_deref(), Some(view.runs[0].id.as_str()));
+    assert!(said.at > view.runs[0].began);
+
+    run.emit(RunEvent::Took { id: id.clone() });
+    let view = world.lib().chat(&chat, None).unwrap();
+    let said = view.messages.iter().find(|m| m.id == id).unwrap();
+    assert_eq!(said.state, MessageState::Done);
+    run.done();
+    assert_eq!(world.runner.count(), 1);
+    assert_eq!(world.state(&chat), ChatState::Idle);
+}
+
+#[test]
+fn one_said_but_never_taken_goes_with_the_next_run() {
+    let (world, chat) = hearing();
+    world.say(&chat, "Roses too");
+    world.runner.run(0).done();
+    let next = world.runner.run(1);
+    assert_eq!(next.request.prompt, "Roses too");
+    assert_eq!(next.request.chat, chat);
+}
+
+#[test]
+fn one_not_taken_waits_and_so_does_what_follows_it() {
+    let world = World::new();
+    let chat = world.start("Plan");
+    world
+        .runner
+        .run(0)
+        .emit(RunEvent::Session { id: "s-1".into() });
+    world.say(&chat, "Roses too");
+    let view = world.lib().chat(&chat, None).unwrap();
+    let waiting = view.messages.last().unwrap();
+    assert_eq!((waiting.state, &waiting.run), (MessageState::Sent, &None));
+
+    // A skill never goes in mid-work, nor anything behind one that waits.
+    let (world, chat) = hearing();
+    world
+        .lib()
+        .send(Send {
+            skill: Some("notes".into()),
+            ..message(Some(&chat), "/notes now")
+        })
+        .unwrap();
+    world.say(&chat, "and this");
+    assert!(world.runner.run(0).said.lock().unwrap().is_empty());
+    world
+        .lib()
+        .send(Send {
+            model: Some("other".into()),
+            ..message(Some(&chat), "with another model")
+        })
+        .unwrap();
+    assert!(world.runner.run(0).said.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_question_shows_on_the_chat_and_is_answered_once() {
+    let (world, chat) = hearing();
+    ask(&world, 0);
+    let row = world.lib().chat(&chat, None).unwrap().chat;
+    assert_eq!(row.state, ChatState::Working);
+    let asks = row.asks.unwrap();
+    assert_eq!((asks.id.as_str(), asks.questions.len()), ("q1", 2));
+    assert!(labels(&world, &chat).is_empty());
+
+    // Too few answers are not an answer.
+    let short = json!({ "chat": chat, "id": "q1", "answers": [["Tea"]] });
+    assert!(world.lib().act("answer", short).is_err());
+
+    world.lib().act("answer", answers(&chat)).unwrap();
+    let again = world.lib().act("answer", answers(&chat)).unwrap_err();
+    assert_eq!(
+        again.to_string(),
+        "That question has already been answered."
+    );
+    let run = world.runner.run(0);
+    run.emit(RunEvent::AskEnded { id: "q1".into() });
+    assert_eq!(run.answered.lock().unwrap().len(), 1);
+    assert!(world.lib().chat(&chat, None).unwrap().chat.asks.is_none());
+    assert_eq!(
+        labels(&world, &chat),
+        [
+            ("ask:q1:0".into(), "Tea or coffee? Coffee".into()),
+            ("ask:q1:1".into(), "How many? about three".into()),
+        ]
+    );
+}
+
+#[test]
+fn stopping_ends_the_question_unanswered() {
+    let (world, chat) = hearing();
+    ask(&world, 0);
+    world.lib().stop(&chat).unwrap();
+    assert!(world.runner.run(0).is_stopped());
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.chat.state, ChatState::Stopped);
+    assert!(view.chat.asks.is_none());
+    assert_eq!(labels(&world, &chat)[0].1, "Tea or coffee? Not answered");
+    let gone = world.lib().act("answer", answers(&chat)).unwrap_err();
+    assert_eq!(gone.to_string(), "That question is no longer open.");
+}
+
+#[test]
+fn a_crash_ends_the_question_and_idle_tools_are_ended() {
+    let (mut world, chat) = hearing();
+    ask(&world, 0);
+    let tool = vec![ProcessId {
+        pid: 4_000_000,
+        began: "then".into(),
+    }];
+    *world.runner.tools.lock().unwrap() = vec![tool.clone()];
+    world.runner.keeps(&[&chat]);
+    // Gone without a word: the library is not dropped.
+    std::mem::forget(world.library.take());
+    world.open();
+    assert!(
+        world
+            .runner
+            .ended
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(p, _)| *p == tool)
+    );
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.chat.state, ChatState::Interrupted);
+    assert!(view.chat.asks.is_none() && !view.chat.open);
+    assert_eq!(labels(&world, &chat)[0].1, "Tea or coffee? Not answered");
+    world.lib().carry_on(&chat).unwrap();
+    assert_eq!(world.runner.count(), 1);
+}
+
+#[test]
+fn open_tools_are_shown_closed_and_do_not_count_in_the_queue() {
+    let world = World::new();
+    let chats: Vec<_> = ["a", "b", "c"].iter().map(|t| world.start(t)).collect();
+    for n in 0..3 {
+        world.runner.run(n).done();
+    }
+    let all: Vec<&str> = chats.iter().map(String::as_str).collect();
+    world.runner.keeps(&all);
+    let fourth = world.start("d");
+    assert_eq!(world.state(&fourth), ChatState::Working);
+    assert!(world.lib().chat(&chats[0], None).unwrap().chat.open);
+
+    let busy = world.lib().act("close", json!({ "chat": fourth }));
+    assert!(busy.is_err());
+    world
+        .lib()
+        .act("close", json!({ "chat": chats[0] }))
+        .unwrap();
+    assert!(!world.lib().chat(&chats[0], None).unwrap().chat.open);
+
+    world.lib().archive(&chats[1], true).unwrap();
+    world.lib().give_to(&chats[2], "birch", None).unwrap();
+    world.lib().delete(&chats[0]).unwrap();
+    assert_eq!(
+        *world.runner.closed.lock().unwrap(),
+        [
+            chats[0].clone(),
+            chats[1].clone(),
+            chats[2].clone(),
+            chats[0].clone()
+        ]
+    );
+}
+
+#[test]
+fn quitting_closes_every_tool() {
+    let world = World::new();
+    let chat = world.start("a");
+    world.runner.run(0).done();
+    world.runner.keeps(&[&chat]);
+    world.lib().shutdown(std::time::Duration::from_secs(1));
+    assert_eq!(*world.runner.closed.lock().unwrap(), [chat]);
+}
+
+#[test]
+fn a_waiting_question_is_listed_for_notices() {
+    let (world, chat) = hearing();
+    ask(&world, 0);
+    let ended = world.lib().query("ended", json!({})).unwrap();
+    assert_eq!(ended["asking"][0]["chat"], json!(chat));
+    assert!(ended["asking"][0]["id"].as_str().unwrap().ends_with(":q1"));
+    world.runner.run(0).done();
+    let ended = world.lib().query("ended", json!({})).unwrap();
+    assert_eq!(ended["asking"], json!([]));
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.runs[0].outcome, Outcome::Done);
+    assert_eq!(labels(&world, &chat)[1].1, "How many? Not answered");
+}
+
+#[test]
+fn an_older_database_opens_and_takes_a_question() {
+    let mut world = World::new();
+    world.library = None;
+    let data = world.dir.path().join("data");
+    std::fs::remove_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    rusqlite::Connection::open(data.join("chat.db"))
+        .unwrap()
+        .execute_batch(include_str!("fixtures/chat_v010_used.sql"))
+        .unwrap();
+    world.open();
+    assert!(world.lib().notice().is_none());
+    let chat = world.start("Plan the invented garden");
+    ask(&world, world.runner.count() - 1);
+    assert!(world.lib().chat(&chat, None).unwrap().chat.asks.is_some());
+}

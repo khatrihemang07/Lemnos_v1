@@ -13,6 +13,7 @@ export const row = (more: Partial<ChatRow> = {}): ChatRow => ({
   folder: '~/Lemnos',
   latest: 'Done.',
   at: 1000,
+  stepsWorking: 0,
   ...more,
 });
 export const message = (more: Partial<Message> = {}): Message => ({
@@ -22,6 +23,7 @@ export const message = (more: Partial<Message> = {}): Message => ({
   text: 'Hello',
   at: 1,
   state: 'sent',
+  cut: false,
   ...more,
 });
 export const run = (more: Partial<RunRow> = {}): RunRow => ({
@@ -58,6 +60,7 @@ export const view = (more: Partial<ChatView> = {}): ChatView => ({
   runs: [],
   steps: [],
   older: false,
+  olderMessages: false,
   more: false,
   ...more,
 });

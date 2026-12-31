@@ -32,8 +32,13 @@
   }
 </script>
 
+{#snippet rest(message: string)}
+  <button class="btn whole" onclick={() => shell.store.wholeMessage(chat.id, message)}>Show the whole message</button>
+{/snippet}
+
 {#if turn.message?.from === 'user'}
   <div class="you" data-turn={turn.key}>{turn.message.text}</div>
+  {#if turn.message.cut}{@render rest(turn.message.id)}{/if}
   {#if turn.message.state === 'sent'}
     <p class="queued">
       {#if queued}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
@@ -49,6 +54,7 @@
       </ul>
     {/if}
     {#if turn.message?.text}<Markdown text={turn.message.text} />{/if}
+    {#if turn.message?.cut}{@render rest(turn.message.id)}{/if}
     {#if live && shell.phone}
       <div class="liveb">
         <b>{running?.label ?? chat.step ?? 'Working'}</b>
@@ -87,6 +93,7 @@
 <style>
   .you { align-self: flex-end; max-width: min(80%, 70ch); background: var(--lit); color: var(--l1); border-radius: var(--r3); padding: 8px 16px; box-shadow: var(--shadow); white-space: pre-wrap; }
   .queued { align-self: flex-end; display: flex; align-items: center; gap: 12px; margin-top: -16px; font-size: 13px; color: var(--l3); }
+  .whole { align-self: flex-start; }
   .ai { color: var(--l2); }
   .short { align-self: flex-start; max-width: min(80%, 70ch); margin-left: -12px; background: var(--plane); border-radius: var(--r3); padding: 8px 12px; color: var(--l1); }
   .live { font-size: 14px; }

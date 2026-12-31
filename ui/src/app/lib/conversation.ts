@@ -23,17 +23,21 @@ export function merge(old: ChatView, next: ChatView, whole = false): ChatView {
     // A part since a `rev` says nothing of what is earlier; a whole reading may, but cannot
     // make missing what has been read already.
     older: whole ? old.older && next.older : old.older,
+    olderMessages: whole ? old.olderMessages && next.olderMessages : old.olderMessages,
     more: next.more,
   };
 }
 
-/** A page of earlier steps. It carries no messages and no `rev`. */
-export function earlier(old: ChatView, page: ChatView): ChatView {
+/** A page of earlier messages or steps. It carries no `rev`, and only one of the two. */
+export function earlier(old: ChatView, page: ChatView, of: 'steps' | 'messages'): ChatView {
   return {
     ...old,
+    // The page first, so that what was said at the same moment stays in order.
+    messages: byId(page.messages, old.messages).sort((a, b) => a.at - b.at),
     runs: byId(page.runs, old.runs).sort((a, b) => a.began - b.began),
     steps: byId(page.steps, old.steps).sort((a, b) => a.began - b.began),
-    older: page.older,
+    older: of === 'steps' ? page.older : old.older,
+    olderMessages: of === 'messages' ? page.olderMessages : old.olderMessages,
   };
 }
 

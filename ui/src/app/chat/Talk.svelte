@@ -23,9 +23,9 @@
     if (box) box.scrollTop = box.scrollHeight;
     end = true;
   };
-  // Near the top, earlier steps are read; what is being read stays where it is.
+  // Near the top, earlier messages and steps are read; what is being read stays where it is.
   async function further() {
-    if (!id || !view?.older || !box || box.scrollTop > 200) return;
+    if (!id || !(view?.older || view?.olderMessages) || !box || box.scrollTop > 200) return;
     const from = box.scrollHeight - box.scrollTop;
     await shell.store.older(id);
     await tick();

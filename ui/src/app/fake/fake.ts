@@ -123,9 +123,16 @@ const short = (s: Step): Step =>
     ? { ...s, output: `${s.output.slice(0, 1000)}\n…\n${s.output.slice(-1000)}`, cut: true }
     : s;
 
+/** A message as a list carries it: a very long one is only its beginning and end. */
+const shortMessage = (m: Message): Message =>
+  m.text.length > 16_000
+    ? { ...m, text: `${m.text.slice(0, 8000)}\n…\n${m.text.slice(-8000)}`, cut: true }
+    : m;
+
 export class FakeClient implements Client {
-  /** How many steps one answer holds. */
+  /** How many steps and messages one answer holds. */
   page = 200;
+  messagePage = 100;
   #chats: Chat[] = [];
   #rev = 1;
   #n = 0;
@@ -189,23 +196,26 @@ export class FakeClient implements Client {
     if (name === 'folders') return answer(['~/Lemnos', '~/Code/ledger', '~/Pictures/Lisbon']);
     if (name === 'list') {
       const archived = !!(input as Queries['list']['input']).archived;
-      const rows = this.#chats.map((c) => c.row).filter((r) => r.archived === archived);
+      const rows = this.#chats.map((c) => this.#row(c)).filter((r) => r.archived === archived);
       return answer(rows.sort((a, b) => b.at - a.at));
     }
     if (name === 'chat') {
       const { id, after, before } = input as Queries['chat']['input'];
       const c = this.#get(id);
+      const page = { chat: this.#row(c), runs: c.runs, more: false, older: false };
       if (before !== undefined) {
-        const to = c.steps.findIndex((s) => s.id === before);
-        const from = Math.max(0, to - this.page);
+        const held: { id: string }[] = before.startsWith('m') ? c.messages : c.steps;
+        const to = held.findIndex((x) => x.id === before);
+        const of = before.startsWith('m') ? this.messagePage : this.page;
+        const from = Math.max(0, to - of);
+        const messages = before.startsWith('m');
         return answer({
-          chat: c.row,
+          ...page,
           rev: 0,
-          messages: [],
-          runs: c.runs,
-          steps: c.steps.slice(from, to).map(short),
-          older: from > 0,
-          more: false,
+          messages: messages ? c.messages.slice(from, to).map(shortMessage) : [],
+          steps: messages ? [] : c.steps.slice(from, to).map(short),
+          older: !messages && from > 0,
+          olderMessages: messages && from > 0,
         });
       }
       const changed =
@@ -214,17 +224,27 @@ export class FakeClient implements Client {
           : c.steps.filter((s) => s.rev > after).sort((a, b) => a.rev - b.rev);
       const more = changed.length > this.page;
       const rev = more ? changed[this.page - 1]!.rev : this.#rev;
+      const messages =
+        after === undefined
+          ? c.messages.slice(-this.messagePage)
+          : c.messages.filter((m) => m.rev > after);
       return answer({
-        chat: c.row,
+        ...page,
         rev,
-        messages: c.messages.filter((m) => m.rev > (after ?? 0)),
-        runs: c.runs,
+        messages: messages.map(shortMessage),
         steps: (after === undefined ? c.steps.slice(-this.page) : changed.slice(0, this.page)).map(
           short,
         ),
         older: after === undefined && c.steps.length > this.page,
+        olderMessages: after === undefined && c.messages.length > this.messagePage,
         more,
       });
+    }
+    if (name === 'message') {
+      const { id } = input as Queries['message']['input'];
+      const message = this.#chats.flatMap((c) => c.messages).find((m) => m.id === id);
+      if (!message) throw new Error('That message is gone.');
+      return answer(message);
     }
     if (name === 'step') {
       const { id } = input as Queries['step']['input'];
@@ -333,6 +353,13 @@ export class FakeClient implements Client {
     return c.row.id;
   }
 
+  /** A chat's row, with its steps at work counted and the first begun named. */
+  #row(c: Chat): ChatRow {
+    const working = c.steps.filter((s) => s.state === 'working').sort((a, b) => a.began - b.began);
+    const [first] = working;
+    return { ...c.row, stepsWorking: working.length, step: first?.label ?? c.row.step };
+  }
+
   #chat(row: Partial<ChatRow> & { id: string; title: string }): Chat {
     return {
       row: {
@@ -346,6 +373,7 @@ export class FakeClient implements Client {
         folder: '~/Lemnos',
         latest: '',
         at: this.#now(),
+        stepsWorking: 0,
         ...row,
       },
       messages: [],
@@ -362,6 +390,7 @@ export class FakeClient implements Client {
       text,
       at: this.#now(),
       state: from === 'user' ? 'sent' : 'done',
+      cut: false,
       ...more,
     };
     c.messages.push(message);

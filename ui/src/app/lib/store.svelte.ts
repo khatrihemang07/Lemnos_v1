@@ -170,17 +170,22 @@ export class Store {
 
   #paging: Record<string, Promise<void> | undefined> = {};
 
-  /** Reads one page of a chat's earlier steps. */
+  /** Reads one page of a chat's earlier messages and one of its earlier steps, where there are any. */
   older(id: string): Promise<void> {
     this.#paging[id] ??= (async () => {
-      const before = this.views[id]?.older ? this.views[id]?.steps[0]?.id : undefined;
-      if (!before) return;
-      try {
-        const page = await this.client.query('chat', { id, before });
-        const held = this.views[id];
-        if (held) this.views[id] = earlier(held, page);
-      } catch {
-        // Asked again at the next scroll or opening.
+      for (const of of ['messages', 'steps'] as const) {
+        const view = this.views[id];
+        if (!view) return;
+        const more = of === 'steps' ? view.older : view.olderMessages;
+        const before = more ? view[of][0]?.id : undefined;
+        if (!before) continue;
+        try {
+          const page = await this.client.query('chat', { id, before });
+          const held = this.views[id];
+          if (held) this.views[id] = earlier(held, page, of);
+        } catch {
+          // Asked again at the next scroll or opening.
+        }
       }
     })().finally(() => {
       this.#paging[id] = undefined;
@@ -209,6 +214,21 @@ export class Store {
         this.views[id] = { ...held, steps: held.steps.map((s) => (s.id === step ? full : s)) };
     } catch {
       // The cut words stay, and say they are cut.
+    }
+  }
+
+  /** A message that was cut, read whole. */
+  async wholeMessage(id: string, message: string): Promise<void> {
+    try {
+      const full = await this.client.query('message', { id: message });
+      const held = this.views[id];
+      if (held)
+        this.views[id] = {
+          ...held,
+          messages: held.messages.map((m) => (m.id === message ? full : m)),
+        };
+    } catch {
+      // The cut words stay, and can be asked for again.
     }
   }
 

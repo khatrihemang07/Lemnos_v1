@@ -56,6 +56,8 @@ while read -r line; do
       *) sleep 4; started "$(id_of "$more")"; say second; result success;;
       esac;;
     *silent*) ;;
+    *dropped*) read -r more; say first; result success; sleep 0.3
+      echo '{"type":"command_lifecycle","command_uuid":"'$(id_of "$more")'","state":"cancelled"}';;
     *mid-work*) read -r more; started "$(id_of "$more")"; say both; result success;;
     *late*) read -r more; say first; result success; sleep 0.2
       started "$(id_of "$more")"; say second; result success;;
@@ -181,6 +183,24 @@ fn a_message_in_mid_work_is_taken_in_and_a_late_one_keeps_the_run_for_its_turn()
         assert!(!handle.say("Too late.", "m2"));
         runner.close_all();
     }
+}
+
+#[test]
+fn a_message_the_tool_drops_by_itself_after_the_turn_does_not_keep_the_run() {
+    let world = world();
+    let (handle, events) = start(&world.harnesses(), ask(&world, "a", "dropped"));
+    wait_for(&events, |e| matches!(e, RunEvent::Session { .. }));
+    let began = Instant::now();
+    say(&*handle, "more");
+    let last = wait_for(&events, |e| matches!(e, RunEvent::Ended { .. }));
+    assert!(matches!(
+        last,
+        RunEvent::Ended {
+            outcome: Ending::Done,
+            ..
+        }
+    ));
+    assert!(began.elapsed() < Duration::from_secs(5));
 }
 
 #[test]

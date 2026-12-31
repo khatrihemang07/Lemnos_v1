@@ -107,7 +107,14 @@ impl Tree {
 
     /// The descendants alive now, noting new ones.
     pub fn look(&mut self) -> Vec<(i32, i32)> {
-        let all = table();
+        let mut all = table();
+        if all.is_empty() {
+            all = table();
+        }
+        // A list that could not be read says nothing: what is known stays known.
+        if all.is_empty() {
+            return Vec::new();
+        }
         let by_pid: HashMap<i32, &Process> = all.iter().map(|p| (p.pid, p)).collect();
         let same = |known: &HashMap<i32, String>, p: &Process| {
             known.get(&p.pid).is_some_and(|began| *began == p.began)

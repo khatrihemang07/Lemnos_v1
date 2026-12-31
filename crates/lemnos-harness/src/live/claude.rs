@@ -234,12 +234,15 @@ impl Protocol for Claude {
                 }
                 if self.own.as_deref() == Some(id) {
                     self.start(out);
-                } else if let Some(said) = self.said.remove(id)
-                    && matches!(state, "started" | "completed")
-                {
-                    self.started = true;
-                    self.over = false;
-                    out.event(RunEvent::Took { id: said });
+                } else if let Some(said) = self.said.remove(id) {
+                    if matches!(state, "started" | "completed") {
+                        self.started = true;
+                        self.over = false;
+                        out.event(RunEvent::Took { id: said });
+                    } else if self.over && self.said.is_empty() {
+                        // Dropped by Claude itself after the turn: nothing is left to wait for.
+                        out.signal(Signal::Done { pending: false });
+                    }
                 }
             }
             kind => {

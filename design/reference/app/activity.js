@@ -168,8 +168,7 @@
     ].map((s, n) => ({ ...s, key: `${r.id}:${n}` })).sort((a, b) => a.t - b.t);
     const lines = new Map(runs.map((r) => [r.id, timeline(r)]));
 
-    const writes = (r, s) => s.cmd && !s.blocked && />|write_text|tee /.test(s.cmd) && r.run.found.some((f) => !f.reported && s.cmd.includes(f.file));
-    const inFilter = (r, s, f = st.filter) => (f === 'all' ? true : f === 'files' ? !!(s.diff || s.kind === 'change' || writes(r, s))
+    const inFilter = (r, s, f = st.filter) => (f === 'all' ? true : f === 'files' ? !!(s.diff || s.kind === 'change')
       : f === 'cmd' ? s.kind === 'run' : f === 'web' ? s.kind === 'web' : f === 'trouble' ? !!(s.blocked || s.failed) : false);
     const runShown = (r) => {
       if (st.filter === 'app') return false;
@@ -186,7 +185,7 @@
     const blockedCount = (r) => r.run.steps.filter((s) => s.blocked).length;
     const outcome = (r) => {
       const f = r.run.found.length, b = blockedCount(r);
-      return f ? plural(f, 'file') + ' changed' : b ? plural(b, 'step') + ' blocked' : 'No files changed';
+      return f ? plural(f, 'file') + ' changed' : b ? plural(b, 'step') + ' blocked' : 'Finished';
     };
     const ended = (r) => (r.run.end === 'done' ? 'Done' : r.run.end === 'failed' ? 'Failed' : 'Stopped');
 
@@ -248,12 +247,12 @@
       const files = R.found.map((f) => {
         const key = `${r.id}:f:${f.file}`, open = isOpen(key, st.filter === 'files' || (!!st.q && has(f.file, f.diff)));
         const plus = f.diff.filter((l) => l[0] === '+').length, minus = f.diff.filter((l) => l[0] === '-').length;
-        return `<div><button class="ac-file" data-open="${esc(key)}" data-k="${esc(key)}" aria-expanded="${open}"><span class="ac-chev">${ic(I.chev)}</span><span class="ac-grow"><b>${hl(f.file)}</b> <span class="ac-sub">${esc(f.how)}</span>${f.reported === false ? '<span class="ac-tag">Not reported by the AI</span>' : ''}</span><span class="ac-good">+${plus}</span><span class="ac-need">-${minus}</span></button><div class="ac-pane" ${open ? '' : 'hidden'}>${diff(f.diff)}</div></div>`;
+        return `<div><button class="ac-file" data-open="${esc(key)}" data-k="${esc(key)}" aria-expanded="${open}"><span class="ac-chev">${ic(I.chev)}</span><span class="ac-grow"><b>${hl(f.file)}</b> <span class="ac-sub">${esc(f.how)}</span></span><span class="ac-good">+${plus}</span><span class="ac-need">-${minus}</span></button><div class="ac-pane" ${open ? '' : 'hidden'}>${diff(f.diff)}</div></div>`;
       }).join('');
       return `<div class="ac-col"><header class="ac-h">${phone ? `<h2>${hl(r.title)}</h2>` : ''}<p class="ac-sub">${hl(r.ai)}, ${esc(R.model || 'model not given')}</p><p class="ac-ask"><span class="ac-sub">You asked: </span>${hl(r.ask)}</p>
-<section class="ac-sec"><h3>What really happened</h3><ul class="ac-notes">${r.notes.length ? r.notes.map((n) => `<li class="ac-${n.level}">${ic(I[n.level])}<strong>${LEVEL[n.level]}</strong><span>${hl(n.text)}</span></li>`).join('') : '<li>Nothing unusual was found.</li>'}</ul></section>
+<section class="ac-sec"><h3>Worth knowing</h3><ul class="ac-notes">${r.notes.length ? r.notes.map((n) => `<li class="ac-${n.level}">${ic(I[n.level])}<strong>${LEVEL[n.level]}</strong><span>${hl(n.text)}</span></li>`).join('') : '<li>Every step it reported went through.</li>'}</ul></section>
 ${phone ? '' : factsHtml}</header>
-<section class="ac-sec"><h3>Files changed</h3>${files || '<p class="ac-sub">No files on this Mac were changed.</p>'}</section></div>
+${files ? `<section class="ac-sec"><h3>Files it changed</h3>${files}</section>` : ''}</div>
 <section class="ac-sec"><div class="ac-bar"><h3>Every step</h3><button class="ac-btn" data-all="0" data-k="main" aria-pressed="${!st.all}">Main steps</button><button class="ac-btn" data-all="1" data-k="every" aria-pressed="${st.all}">Everything</button><button class="ac-btn" data-fold="1" data-k="openall">Open all</button><button class="ac-btn" data-fold="0" data-k="closeall">Close all</button></div>
 ${st.filter !== 'all' || st.q ? '<p class="ac-sub">Showing only the steps that match.</p>' : ''}${stepsHtml(r)}</section>${phone ? factsHtml : ''}`;
     };

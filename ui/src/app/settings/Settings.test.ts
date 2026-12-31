@@ -1,0 +1,171 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { fakeClient } from '../activity/fake';
+import { fakeEngine } from './fake';
+import Settings from './Settings.svelte';
+
+const open = async (over: { phone?: boolean; fail?: boolean } = {}) => {
+  const { client, acts } = fakeClient();
+  const { engine, calls } = fakeEngine(over);
+  const toast = vi.fn();
+  const onsettings = vi.fn();
+  const view = render(Settings, { client, engine, phone: !!over.phone, toast, onsettings });
+  if (!over.fail) await screen.findByText('Claude work is the default');
+  return { ...view, calls, acts, toast, onsettings };
+};
+const go = async (name: string) =>
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+const sent = (calls: [string, unknown][], method: string) =>
+  calls.filter((c) => c[0] === method).map((c) => c[1]);
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.input(screen.getByLabelText(label, { selector: 'input:not([type=radio])' }), {
+    target: { value },
+  });
+
+describe('Settings', () => {
+  it('saves a switch and tells the frame', async () => {
+    const { calls, onsettings } = await open();
+    await fireEvent.click(screen.getByRole('switch', { name: 'Open at login' }));
+    await waitFor(() =>
+      expect(sent(calls, 'settings_set')).toEqual([{ patch: { openAtLogin: false } }]),
+    );
+    expect(onsettings).toHaveBeenCalledWith(expect.objectContaining({ openAtLogin: false }));
+  });
+
+  it('adds a second Claude account by config folder', async () => {
+    const { calls } = await open();
+    await go('AI');
+    await go('Add a profile');
+    await fireEvent.click(screen.getByRole('button', { name: 'Add profile' }));
+    expect(screen.getByText('Give it a name.')).toBeTruthy();
+    await type(/^Name/, 'Claude school');
+    await fireEvent.click(screen.getByRole('radio', { name: 'Config folder' }));
+    await type(/^Config folder/, '~/.claude-school');
+    await fireEvent.click(screen.getByRole('button', { name: 'Add profile' }));
+    await waitFor(() => expect(sent(calls, 'ai_connection_save')).toHaveLength(1));
+    expect(sent(calls, 'ai_connection_save')[0]).toMatchObject({
+      draft: {
+        id: null,
+        name: 'Claude school',
+        key: null,
+        target: { tool: 'claude', config_folder: '~/.claude-school', token_file: null },
+      },
+    });
+    await screen.findByText('Config folder ~/.claude-school');
+  });
+
+  it('adds your own address, marked as answering only', async () => {
+    const { calls } = await open();
+    await go('AI');
+    await go('Add your own address');
+    expect(screen.getByText(/It only answers/)).toBeTruthy();
+    await type(/^Name/, 'My server');
+    await type(/^Address/, 'https://example.com/v1');
+    await type(/^Key/, 'sk-invented');
+    await fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    await screen.findByText('https://example.com/v1, answers only');
+    expect(sent(calls, 'ai_connection_save')[0]).toMatchObject({
+      draft: { key: 'sk-invented', target: { kind: 'endpoint' } },
+    });
+  });
+
+  it('tests, makes default, and renames and removes from the menu with undo', async () => {
+    const { calls, toast, container } = await open();
+    await go('AI');
+    await fireEvent.click(screen.getByRole('button', { name: 'Test Codex' }));
+    await screen.findByText('· Works');
+    await fireEvent.click(screen.getByRole('button', { name: 'Make Codex the default' }));
+    await waitFor(() => expect(sent(calls, 'ai_default_set')).toEqual([{ id: 'codex' }]));
+    await fireEvent.contextMenu(container.querySelector('[data-prof="home"]')!);
+    await fireEvent.click(
+      within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Rename' }),
+    );
+    const sheet = screen.getByRole('dialog');
+    await fireEvent.input(within(sheet).getByRole('textbox'), { target: { value: 'Claude side' } });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Claude side');
+    await fireEvent.contextMenu(container.querySelector('[data-prof="home"]')!);
+    await fireEvent.click(
+      within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }),
+    );
+    await waitFor(() => expect(screen.queryByText('Claude side')).toBeNull());
+    const undo = toast.mock.calls.find((c) => c[0] === 'Claude side removed')![1];
+    undo();
+    await screen.findByText('Claude side');
+  });
+
+  it('confirms before removing a device, and renames one on a phone', async () => {
+    const { calls } = await open({ phone: true });
+    await go('Devices');
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Pixel' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(sent(calls, 'device_remove')).toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Rename Pixel' }));
+    const sheet = screen.getByRole('dialog');
+    await fireEvent.input(within(sheet).getByRole('textbox'), { target: { value: 'ipad' } });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(within(sheet).getByRole('alert').textContent).toBe('That name is already used.');
+    await fireEvent.input(within(sheet).getByRole('textbox'), { target: { value: 'Phone' } });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Phone');
+  });
+
+  it('pairs with a code that runs out in two minutes, and cancels on close', async () => {
+    const { calls } = await open();
+    await go('Devices');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await go('Pair a device');
+    await screen.findByText('4821 0937');
+    expect(screen.getByText('Works for 2:00')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(120_000);
+    await screen.findByText('This code has ended. Get a new one.');
+    expect(screen.queryByText('4821 0937')).toBeNull();
+    await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(sent(calls, 'device_pair_cancel')).toHaveLength(1));
+    vi.useRealTimers();
+  });
+
+  it('deletes all only after "delete" is typed', async () => {
+    const { acts } = await open();
+    await go('Data and privacy');
+    await go('Delete all');
+    const sheet = screen.getByRole('dialog');
+    const button = within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Delete all' });
+    expect(button.disabled).toBe(true);
+    await fireEvent.input(within(sheet).getByRole('textbox'), { target: { value: ' Delete ' } });
+    expect(button.disabled).toBe(false);
+    await fireEvent.click(button);
+    await waitFor(() => expect(acts).toEqual([['deleteAll', {}]]));
+  });
+
+  it('finds a setting and takes you to it', async () => {
+    await open();
+    const box = screen.getByRole('searchbox', { name: 'Find a setting' });
+    await fireEvent.input(box, { target: { value: 'quiet' } });
+    box.focus();
+    await fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-k')).toBe('quiet'));
+  });
+
+  it('finds a setting on a phone too', async () => {
+    await open({ phone: true });
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Find a setting' }), {
+      target: { value: 'theme' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: /^Theme/ }));
+    await screen.findByRole('radio', { name: 'Light' });
+  });
+
+  it('moves through sections with arrows', async () => {
+    await open();
+    const nav = screen.getByRole('button', { name: /^General/ });
+    nav.focus();
+    await fireEvent.keyDown(nav, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-k')).toBe('go-look'));
+  });
+
+  it('says when the engine cannot be reached', async () => {
+    await open({ fail: true });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+});

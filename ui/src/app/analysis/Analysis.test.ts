@@ -1,0 +1,68 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
+import { fakeClient, NOW } from '../activity/fake';
+import Analysis from './Analysis.svelte';
+
+const open = async (over: { phone?: boolean; empty?: boolean; fail?: boolean } = {}) => {
+  const fake = fakeClient(over);
+  const view = render(Analysis, { client: fake.client, phone: !!over.phone, now: () => NOW });
+  if (!over.fail) await screen.findByRole('heading', { name: 'Analysis' });
+  await waitFor(() => expect(view.container.querySelector('h2, [role=alert]')).toBeTruthy());
+  return view;
+};
+const days = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('.an-day')];
+
+describe('Analysis', () => {
+  it('answers in its headings and marks estimates', async () => {
+    const { container } = await open();
+    expect(container.querySelector('h2')!.textContent).toMatch(/^About \$\d/);
+    expect(days(container)).toHaveLength(7);
+    expect(container.textContent).not.toMatch(/limit used|% used/);
+  });
+
+  it('picks a day with the keyboard and leaves it with Escape', async () => {
+    const { container } = await open();
+    const last = days(container)[6]!;
+    expect(last.getAttribute('tabindex')).toBe('0');
+    await fireEvent.keyDown(last, { key: 'ArrowLeft' });
+    await waitFor(() => expect(days(container)[5]!.getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByRole('button', { name: 'Show all days' })).toBeTruthy();
+    expect(container.querySelector('h2')!.textContent).toContain('yesterday.');
+    await fireEvent.keyDown(days(container)[5]!, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Show all days' })).toBeNull();
+  });
+
+  it('has a table view', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show as table' }));
+    expect(screen.getAllByRole('row')).toHaveLength(8);
+    expect(screen.getByRole('button', { name: 'Hide table' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+  });
+
+  it('changes period and AI', async () => {
+    const { container } = await open();
+    await fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() => expect(days(container)).toHaveLength(30));
+    await fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+    await waitFor(() => expect(container.querySelector('h2')!.textContent).toContain('with Codex'));
+  });
+
+  it('opens a long task in a sheet', async () => {
+    const { container } = await open();
+    await fireEvent.click(container.querySelector('.an-long')!);
+    const sheet = screen.getByRole('dialog');
+    expect(sheet.textContent).toContain('about $');
+    await fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('has an empty and an error state', async () => {
+    await open({ empty: true });
+    await screen.findByText('No tasks in this period.');
+    expect(screen.getByRole('heading', { name: 'Cost not given this week.' })).toBeTruthy();
+    await open({ fail: true });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+});

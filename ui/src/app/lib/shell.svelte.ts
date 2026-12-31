@@ -1,11 +1,12 @@
 // Where the user is and what is open. Every screen acts through this, so the Mac and the phone
 // do the same things.
-import { named } from './models';
+
 import { getContext, setContext } from 'svelte';
 import type { CoreSettings } from '../settings/engine';
 import { chatItems, taker } from './actions';
 import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
 import { haptic } from './host';
+import { named } from './models';
 import { Store } from './store.svelte';
 
 export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';

@@ -5,7 +5,8 @@ import { fakeClient } from '../activity/fake';
 import { fakeEngine } from './fake';
 import Settings from './Settings.svelte';
 
-const ids = (n: number) => Array.from({ length: n }, (_, i) => `maker/Model-${i + 1}-${'long'.repeat(i % 3)}`);
+const ids = (n: number) =>
+  Array.from({ length: n }, (_, i) => `maker/Model-${i + 1}-${'long'.repeat(i % 3)}`);
 
 async function open(models: string[]) {
   const fake = fakeEngine();
@@ -36,7 +37,9 @@ describe('a profile’s models', () => {
     await fireEvent.click(within(row).getByRole('button', { name: /Default model for Codex/ }));
     const list = await screen.findByRole('dialog', { name: 'Model for Codex' });
     expect(within(list).getAllByRole('button', { name: /^Model-/ })).toHaveLength(n);
-    await fireEvent.input(within(list).getByRole('searchbox', { name: 'Find a model' }), { target: { value: 'model 5' } });
+    await fireEvent.input(within(list).getByRole('searchbox', { name: 'Find a model' }), {
+      target: { value: 'model 5' },
+    });
     await fireEvent.click(within(list).getByRole('button', { name: /^Model-5-/ }));
     await vi.waitFor(() => expect(JSON.stringify(saved)).toContain('maker/Model-5-long'));
   });

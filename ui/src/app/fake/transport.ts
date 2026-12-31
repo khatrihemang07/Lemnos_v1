@@ -58,7 +58,15 @@ export function fakeTransport(options: Options = {}) {
     removing: false,
     /** No AI is set up. */
     noProfiles: false,
+    /** When set, Command Code offers this many models. */
+    models: 0,
   };
+  const many = () =>
+    Array.from({ length: state.models }, (_, i) =>
+      i % 9 === 8
+        ? `mirror-${i}/DeepSeek-V4-Pro`
+        : `maker/${['DeepSeek-V4-Pro', 'Kimi-K3', 'GLM-5.2-thinking-preview-20261201', 'Qwen4-Coder'][i % 4]}${i > 3 ? `-${i}` : ''}`,
+    );
   const checkers = new Set<() => void>();
   let answerLost = () => {};
   let release = () => {};
@@ -117,7 +125,9 @@ export function fakeTransport(options: Options = {}) {
         : name === 'profiles'
           ? state.noProfiles
             ? []
-            : chats.profiles()
+            : (await chats.profiles()).map((x) =>
+                state.models && x.id === 'command' ? { ...x, models: many() } : x,
+              )
           : chats.query(name as 'list', input);
     }
     if (method === 'module_act') {
@@ -130,8 +140,11 @@ export function fakeTransport(options: Options = {}) {
       method as 'ai_view',
       (id ? { ...p, id: theirs(id) } : params) as never,
     );
-    const view = out as unknown as { connections?: { id: string }[] };
-    if (view?.connections) for (const c of view.connections) c.id = IDS[c.id] ?? c.id;
+    const view = out as unknown as { connections?: { id: string; models?: string[] }[] };
+    for (const c of view?.connections ?? []) {
+      c.id = IDS[c.id] ?? c.id;
+      if (state.models && c.id === 'command') c.models = many();
+    }
     return out;
   }
 

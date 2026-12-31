@@ -1,7 +1,8 @@
 // What can be done with a chat. The Mac's right click, the phone's long press and its menu
 // button all read this one list, so the phone has every action the Mac has.
-import { named } from './models';
+
 import type { Acts, ChatRow, MenuItem, Profile } from './contract';
+import { named } from './models';
 import { clock } from './words';
 
 export type Does = {

@@ -411,7 +411,7 @@ textarea,
 /* What scrolls never runs under the phone's clock: the status bar keeps the ground behind it. */
 .lm.phone::before,
 .gate::before {
-  content: '';
+  content: "";
   position: fixed;
   left: 0;
   right: 0;

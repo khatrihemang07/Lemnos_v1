@@ -24,6 +24,29 @@ export type PairControls = {
   leave(): Promise<DeviceInfo>;
 };
 
+/** Where this device's notices stand. `on` is its own choice. */
+export type NoticeStatus = {
+  on: boolean;
+  permission: 'granted' | 'denied' | 'prompt' | 'unavailable';
+  /** The system holds Lemnos back in the background. */
+  restricted: boolean;
+};
+
+/** Notices, which only the Mac and phone apps have. */
+export type Notices = {
+  /** With `on`, sets whether this device is to tell; turning it on asks for permission. */
+  status(on?: boolean): Promise<NoticeStatus>;
+  /** The chat now on the screen, or none. */
+  shown(chat: string | null): void;
+  /** The chat of a notice that was clicked or tapped, once. */
+  opened(): Promise<string | null>;
+  /** The system's page where notices are allowed, or with `background`, running behind. */
+  openSettings(background: boolean): Promise<void>;
+  onOpen(listener: (chat: string) => void): () => void;
+  /** The status may have changed: read it again. */
+  onChanged(listener: () => void): () => void;
+};
+
 /**
  * What may be stale: the modules named, or everything where `null`.
  */
@@ -38,6 +61,7 @@ export type Transport = {
   onChecking?(listener: () => void): () => void;
   onSilence?(listener: () => void): () => void;
   pairError?(): string | null;
+  notices?: Notices;
   /** True inside the native app, which alone can offer the menu bar icon and opening at login. */
   host?: boolean;
   /** Tells the app that the first frame is painted, so it can show its window. */
@@ -50,9 +74,27 @@ function on<T>(event: string, run: (payload: T) => void): () => void {
   return () => void unlisten.then((stop) => stop());
 }
 
+const tauriNotices: Notices = {
+  status: (on) => invoke('notices', on === undefined ? {} : { on }),
+  shown: (chat) => void invoke('chat_shown', { chat }),
+  opened: () => invoke('opened_by_notice'),
+  openSettings: (background) => invoke('open_notice_settings', { background }),
+  onOpen: (listener) => on<string>('open-chat', listener),
+  onChanged(listener) {
+    const stop = on('notices-changed', listener);
+    // The person may have changed it in the system's settings meanwhile.
+    window.addEventListener('focus', listener);
+    return () => {
+      window.removeEventListener('focus', listener);
+      stop();
+    };
+  },
+};
+
 export function tauriTransport(): Transport {
   return {
     host: true,
+    notices: tauriNotices,
     shown: () => void invoke('ready'),
     send: (method, params) => invoke('call', { method, params }),
     device: () => invoke('device'),

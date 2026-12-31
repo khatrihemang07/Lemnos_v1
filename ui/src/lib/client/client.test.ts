@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createClient } from './client';
-import { httpTransport } from './transport';
+import { httpTransport, tauriTransport } from './transport';
+
+const native = vi.hoisted(() => ({
+  invoke: vi.fn(async (..._: unknown[]) => null),
+  listen: vi.fn(async (..._: unknown[]) => () => {}),
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
 
 const idle = () => () => {};
 const device = () => Promise.reject(new Error('not asked'));
@@ -80,5 +87,39 @@ describe('http transport', () => {
     stop();
     window.dispatchEvent(new Event('focus'));
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the app’s notices', () => {
+  it('asks by the names the app answers to, and listens to its events', async () => {
+    const notices = createClient(tauriTransport()).notices!;
+    await notices.status();
+    await notices.status(true);
+    notices.shown(null);
+    await notices.opened();
+    await notices.openSettings(true);
+    expect(native.invoke.mock.calls).toEqual([
+      ['notices', {}],
+      ['notices', { on: true }],
+      ['chat_shown', { chat: null }],
+      ['opened_by_notice'],
+      ['open_notice_settings', { background: true }],
+    ]);
+    const chats: string[] = [];
+    const changed = vi.fn();
+    const stops = [notices.onOpen((c) => chats.push(c)), notices.onChanged(changed)];
+    const heard = (name: string) =>
+      native.listen.mock.calls.find((c) => c[0] === name)![1] as (e: object) => void;
+    heard('open-chat')({ payload: 'c7' });
+    heard('notices-changed')({ payload: null });
+    window.dispatchEvent(new Event('focus'));
+    expect([chats, changed.mock.calls.length]).toEqual([['c7'], 2]);
+    for (const stop of stops) stop();
+    window.dispatchEvent(new Event('focus'));
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('are none where there is no app', () => {
+    expect(createClient(httpTransport()).notices).toBeNull();
   });
 });

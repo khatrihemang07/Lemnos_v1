@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/modules/chat", "crates/lemnos-chat", "crates/lemnos-harness", "crates/lemnos-ai", "crates/lemnos-core", "crates/lemnos-link", "crates/lemnos-sandbox", "src-tauri"]
+members = ["crates/modules/chat", "crates/lemnos-chat", "crates/lemnos-harness", "crates/lemnos-ai", "crates/lemnos-core", "crates/lemnos-link", "crates/lemnos-notices", "crates/lemnos-sandbox", "src-tauri"]
 
 [workspace.package]
 # Never bumped: a new version here recompiles every crate of ours and leaves about 3 GB behind.
@@ -17,6 +17,7 @@ lemnos-ai = { path = "crates/lemnos-ai" }
 lemnos-chat = { path = "crates/lemnos-chat" }
 lemnos-harness = { path = "crates/lemnos-harness" }
 lemnos-chat-module = { path = "crates/modules/chat" }
+lemnos-notices = { path = "crates/lemnos-notices" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = "=1.1.8"

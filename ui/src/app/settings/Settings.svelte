@@ -8,8 +8,9 @@
   import Data from './Data.svelte';
   import Devices from './Devices.svelte';
   import type { CoreSettings, Engine, TextSize, Theme } from './engine';
-  import { findSettings, GROUPS, offered, SECTIONS, type SectionId, size, summaryOf, titleOf } from './logic';
+  import { findSettings, GROUPS, noticeSummary, SECTIONS, type SectionId, size, titleOf } from './logic';
   import { Model, type Toast } from './model.svelte';
+  import Notices from './Notices.svelte';
   import Switch from './Switch.svelte';
   import './tokens.css';
   import './settings.css';
@@ -49,6 +50,7 @@
     next: '<path d="M9 6l6 6-6 6"/>',
     find: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
   };
+  const kind = untrack(() => client.device().kind);
   const go = untrack(() => (client.device().kind === 'browser' ? '⌥' : '⌘'));
   const KEYS: [string, [string, string][]][] = [
     ['Go to', [['Home', `${go} 1`], ['Chat', `${go} 2`], ['Activity', `${go} 3`], ['Analysis', `${go} 4`], ['Settings', `${go} 5`]]],
@@ -68,9 +70,9 @@
   let litTimer = 0;
 
   const s = $derived(model.settings);
-  const sections = $derived(SECTIONS.filter(([id]) => offered(id) && (!phone || id !== 'keys')));
+  const sections = $derived(SECTIONS.filter(([id]) => !phone || id !== 'keys'));
   const caret = $derived(sections.findIndex(([id]) => id === section));
-  const hits = $derived(findSettings(q, phone));
+  const hits = $derived(findSettings(q, phone, kind));
   const sizeName = $derived(SIZES.find((o) => o[0] === s?.textSize)?.[1].toLowerCase() ?? '');
 
   function summary(id: SectionId): string {
@@ -88,7 +90,7 @@
       const n = model.devices.devices.length;
       return n ? `${n} paired with this Mac` : 'Only this Mac';
     }
-    if (id === 'notify') return summaryOf.notify(s);
+    if (id === 'notify') return noticeSummary(kind, model.notices, s);
     if (id === 'data') {
       const st = model.storage;
       if (!st) return '';
@@ -182,8 +184,10 @@
   onMount(() => {
     void model.load();
     const stop = client.onChange(() => void model.load());
+    const noticed = client.notices?.onChanged(() => void model.setNotices());
     return () => {
       stop();
+      noticed?.();
       clearTimeout(litTimer);
     };
   });
@@ -235,8 +239,8 @@
     <p class="se-failed" role="alert">Not saved on this phone yet.</p>
     <p class="se-again"><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
   {:else}
-  <!-- Away, nothing here can be changed but this device's own look. -->
-  <fieldset class="se-off" disabled={gone && id !== 'look' && id !== 'about'}>
+  <!-- Away, nothing here can be changed but this device's own look and notices. -->
+  <fieldset class="se-off" disabled={gone && id !== 'look' && id !== 'about' && id !== 'notify'}>
   {#if model.failed && !gone}
     <p class="se-failed" role="alert">Could not reach the engine.</p>
     <p class="se-again"><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
@@ -255,7 +259,7 @@
       <h2>While working</h2>
       <div class="se-card">
         <Switch {phone} id="askBeforeStop" name="Ask before stopping a task" help="So a task is not stopped by mistake" lit={lit === 'askBeforeStop'} checked={s.askBeforeStop} onchange={(v) => void model.set({ askBeforeStop: v })} />
-        {#if offered('soundWhenDone')}<Switch {phone} id="soundWhenDone" name="Sound when a task is done" help="A short, quiet chime" lit={lit === 'soundWhenDone'} checked={s.soundWhenDone} onchange={(v) => void model.set({ soundWhenDone: v })} />{/if}
+        {#if kind === 'mac'}<Switch {phone} id="soundWhenDone" name="Sound when a task is done" help="A short, quiet chime with the notice on your Mac" lit={lit === 'soundWhenDone'} checked={s.soundWhenDone} onchange={(v) => void model.set({ soundWhenDone: v })} />{/if}
       </div>
     </section>
   {:else if id === 'look'}
@@ -291,25 +295,7 @@
   {:else if id === 'devices'}
     <Devices {model} {phone} {lit} {onconnect} />
   {:else if id === 'notify'}
-    <section class="se-group">
-      <h2>Tell me</h2>
-      <div class="se-card">
-        <Switch {phone} id="notifyDone" name="When a task is done" lit={lit === 'notifyDone'} checked={s.notifyDone} onchange={(v) => void model.set({ notifyDone: v })} />
-        <Switch {phone} id="notifyNeeds" name="When a task needs you" help="It has a question or cannot go on" lit={lit === 'notifyNeeds'} checked={s.notifyNeeds} onchange={(v) => void model.set({ notifyNeeds: v })} />
-        <Switch {phone} id="notifyFailed" name="When a task fails" lit={lit === 'notifyFailed'} checked={s.notifyFailed} onchange={(v) => void model.set({ notifyFailed: v })} />
-      </div>
-    </section>
-    <section class="se-group">
-      <h2>Quiet hours</h2>
-      <div class="se-card">
-        <Switch {phone} id="quiet" name="Quiet hours" help="No sounds or notices in this time" lit={lit === 'quiet'} checked={s.quietHours} onchange={(v) => void model.set({ quietHours: v })} />
-        {#if s.quietHours}
-          {#each [['quietFrom', 'From'], ['quietTo', 'Until']] as const as [k, label] (k)}
-            <div class="se-row"><div class="se-txt"><span class="se-name" id="se-l-{k}">{label}</span></div><input class="se-time" type="time" value={s[k]} aria-labelledby="se-l-{k}" onchange={(e) => e.currentTarget.value && void model.set({ [k]: e.currentTarget.value })} /></div>
-          {/each}
-        {/if}
-      </div>
-    </section>
+    <Notices {model} {phone} {lit} away={gone} />
   {:else if id === 'data'}
     <Data {model} {phone} {lit} />
   {:else if id === 'keys'}
@@ -365,7 +351,7 @@
       <div class="se se-phone {slide}">
         <h1 class="se-big">Settings</h1>
         {@render find()}
-        {#each GROUPS as group (group[0])}<div class="se-card se-index">{#each group.filter(offered) as id (id)}{@render navItem(id)}{/each}</div>{/each}
+        {#each GROUPS as group (group[0])}<div class="se-card se-index">{#each group as id (id)}{@render navItem(id)}{/each}</div>{/each}
       </div>
     {:else}
       <div class="se se-phone {slide}">

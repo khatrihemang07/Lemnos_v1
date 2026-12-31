@@ -107,6 +107,14 @@
     }
   });
 
+  // The app is told which chat can be seen, so that no notice is shown for it.
+  let visible = $state(document.visibilityState !== 'hidden');
+  $effect(() => {
+    const place = shell.place;
+    const chat = visible && place === 'chat' ? shell.openId : null;
+    untrack(() => client.notices?.shown(chat));
+  });
+
   // Where the keyboard starts on each page.
   $effect(() => {
     const place = shell.place;
@@ -137,6 +145,14 @@
 
   onMount(() => {
     const work = shell.store.start();
+    const notices = client.notices;
+    const tapped = notices?.onOpen((chat) => {
+      // Taken, so that a later start of the frame does not open it again.
+      void notices.opened();
+      shell.openByNotice(chat);
+    });
+    // One that started the app, or came before anything listened.
+    void notices?.opened().then((chat) => chat && shell.openByNotice(chat));
 
     const off = isPhone ? undefined : keyboard(shell, () => places);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.
@@ -147,11 +163,14 @@
     return () => {
       work.stop();
       off?.();
+      tapped?.();
+      notices?.shown(null);
     };
   });
 </script>
 
 <svelte:window onresize={measure} onkeydown={menuKey} />
+<svelte:document onvisibilitychange={() => (visible = document.visibilityState !== 'hidden')} />
 
 {#snippet screen(phone: boolean)}
   {#if shell.place === 'activity'}

@@ -24,6 +24,7 @@ mod host;
 mod host_api;
 mod identity;
 mod links;
+mod notices;
 #[cfg(all(desktop, feature = "sandbox"))]
 mod pair_file;
 #[cfg(any(mobile, test))]
@@ -117,6 +118,42 @@ async fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
         })?
 }
 
+/// Where this device's notices stand; with `on`, sets whether it is to tell, asking the person
+/// for permission when turned on.
+#[tauri::command]
+async fn notices(app: tauri::AppHandle, on: Option<bool>) -> Result<notices::Status, AppError> {
+    tauri::async_runtime::spawn_blocking(move || notices::status(&app, on))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
+/// Opens the system's page where notices are allowed, or with `background`, where Lemnos is let
+/// run behind. Only when the person asks.
+#[tauri::command]
+async fn open_notice_settings(app: tauri::AppHandle, background: bool) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || notices::open_settings(&app, background))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
+/// The chat now on the screen, or none; it is not told of while it can be seen.
+#[tauri::command]
+fn chat_shown(chat: Option<String>) {
+    notices::shown(chat);
+}
+
+/// The chat of a notice that was clicked or tapped, once.
+#[tauri::command]
+fn opened_by_notice() -> Option<String> {
+    notices::take_tapped()
+}
+
 /// The interface has painted its first frame.
 #[tauri::command]
 fn ready(app: tauri::AppHandle) {
@@ -132,6 +169,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "android")]
     identity::check(identity::package_of(&data_dir), SANDBOX)?;
 
+    notices::keep_in(&data_dir);
     let engine = Arc::new(host::engine(data_dir).map_err(|e| e.message)?);
     app.manage(Arc::clone(&engine));
 
@@ -177,6 +215,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     });
     #[cfg(desktop)]
     desktop::follow(app.handle());
+    #[cfg(desktop)]
+    let watch = desktop::notify::start(app.handle(), Arc::clone(&engine));
     // Last, so that whoever is to hear of it is listening. The window does not wait: a call
     // that needs a module does.
     let starting = Arc::clone(&engine);
@@ -202,6 +242,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
             }
             #[cfg(not(desktop))]
             let _ = held;
+            #[cfg(desktop)]
+            if notices::bears_on(&shown) {
+                // Fails only if the watcher has stopped, and it says why itself.
+                let _ = watch.send(());
+            }
             #[cfg(desktop)]
             desktop::tell(&handle, shown);
             #[cfg(not(desktop))]
@@ -243,6 +288,10 @@ pub fn run() {
         std::process::exit(1);
     }
 
+    // Before the app has launched, or the click that launches it is lost.
+    #[cfg(desktop)]
+    desktop::notify::hear_clicks();
+
     #[cfg(desktop)]
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
         call,
@@ -253,12 +302,27 @@ pub fn run() {
         pair_code,
         pair_leave,
         open_link,
+        notices,
+        chat_shown,
+        opened_by_notice,
+        open_notice_settings,
         desktop::pick::context_menu,
         desktop::pick::pick_folder
     ]);
     #[cfg(not(desktop))]
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
-        call, ready, device, saved, pair_scan, pair_code, pair_leave, open_link
+        call,
+        ready,
+        device,
+        saved,
+        pair_scan,
+        pair_code,
+        pair_leave,
+        open_link,
+        notices,
+        chat_shown,
+        opened_by_notice,
+        open_notice_settings
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(phone::android::plugin());

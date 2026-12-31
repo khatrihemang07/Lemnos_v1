@@ -1,7 +1,13 @@
 // A pretend engine behind the real client: chats, Activity, Analysis and Settings on invented
 // data. For the dev page and the tests.
 import { CONTRACT } from '../../lib/client/bindings';
-import type { DeviceInfo, Saved, Transport } from '../../lib/client/transport';
+import type {
+  DeviceInfo,
+  NoticeStatus,
+  Notices,
+  Saved,
+  Transport,
+} from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import { fakeClient as activityFake } from '../activity/fake';
 import type { CoreSettings } from '../settings/engine';
@@ -172,8 +178,60 @@ export function fakeTransport(options: Options = {}) {
     return out;
   }
 
+  const opening = new Set<(chat: string) => void>();
+  const changing = new Set<() => void>();
+  /** The device's side of notices, and what the interface has said to it. */
+  const notices = {
+    status: { on: false, permission: 'prompt', restricted: false } as NoticeStatus,
+    /** What the person answers when asked. */
+    answer: 'granted' as NoticeStatus['permission'],
+    set: [] as boolean[],
+    shown: [] as (string | null)[],
+    tapped: null as string | null,
+    opens: [] as boolean[],
+    tap(chat: string) {
+      notices.tapped = chat;
+      for (const l of opening) l(chat);
+    },
+    changed() {
+      for (const l of changing) l();
+    },
+  };
+  const controls: Notices = {
+    async status(on) {
+      if (on !== undefined) {
+        notices.set.push(on);
+        const { permission } = notices.status;
+        notices.status = {
+          ...notices.status,
+          on,
+          permission: on && permission === 'prompt' ? notices.answer : permission,
+        };
+      }
+      return { ...notices.status };
+    },
+    shown: (chat) => void notices.shown.push(chat),
+    async opened() {
+      const chat = notices.tapped;
+      notices.tapped = null;
+      return chat;
+    },
+    async openSettings(background) {
+      notices.opens.push(background);
+    },
+    onOpen(listener) {
+      opening.add(listener);
+      return () => opening.delete(listener);
+    },
+    onChanged(listener) {
+      changing.add(listener);
+      return () => changing.delete(listener);
+    },
+  };
+
   const transport: Transport = {
     host: options.host ?? false,
+    notices: options.host || device.platform === 'android' ? controls : undefined,
     shown: () => calls.push(['shown', null]),
     device: async () => ({ ...device }),
     async send(method, params) {
@@ -243,6 +301,7 @@ export function fakeTransport(options: Options = {}) {
   };
   return {
     transport,
+    notices,
     chats,
     device,
     calls,

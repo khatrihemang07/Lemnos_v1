@@ -132,7 +132,7 @@ async fn route(
             let mut response = if method == Method::POST {
                 app::call(inner.clone(), id, name, request.into_body()).await
             } else {
-                app::changes(inner.clone(), id, end)
+                app::changes(inner.clone(), id, inner.config.pace.heartbeat, end)
             };
             if response.status() != StatusCode::UNAUTHORIZED {
                 set_cookie(&inner, &mut response, &token);

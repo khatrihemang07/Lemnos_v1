@@ -1245,3 +1245,15 @@ fieldset.se-off:disabled input {
 .lm.phone .se-sheet .se-radios label {
   padding-inline: 0;
 }
+
+/* Notices: a line under a heading starts where the heading does. */
+.se-mac .se-every {
+  padding: 0 0 8px;
+}
+.lm.phone .se-phone .se-every {
+  padding: 0 20px 8px;
+}
+.se-held {
+  margin-bottom: 12px;
+  color: var(--l1);
+}

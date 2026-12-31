@@ -20,6 +20,13 @@
   // The run at work holds it and its harness has not started: the header's "Working" says it all.
   const starting = $derived(chat.state === 'working' && !!turn.message?.run);
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
+  /** Said in the middle of the run that is at work, and given to its tool. */
+  const given = $derived(chat.state === 'working' && !!answer && turn.message?.run === answer.id && answer.outcome === 'working' && turn.message.at > answer.began);
+  // What was asked and answered stands by itself, one quiet line each.
+  const asks = $derived(turn.steps.filter((s) => s.key.startsWith('ask:')));
+  const work = $derived(turn.steps.filter((s) => !s.key.startsWith('ask:')));
+  // Before a message and after it are one run: the step still at work may stand above.
+  const above = $derived(!turn.part && !work.some((s) => s.state === 'working') && !!shell.store.views[chat.id]?.steps.some((s) => s.run === run?.id && s.state === 'working'));
   const meta = $derived.by(() => {
     const at = turn.message ? clock(turn.message.at) : '';
     if (!answer) return at;
@@ -39,15 +46,18 @@
 {#if turn.message?.from === 'user'}
   <Said text={turn.message.text} turn={turn.key} {meta} />
   {#if turn.message.cut}{@render rest(turn.message.id)}{/if}
-  {#if turn.message.state === 'sent' && !starting}
+  {#if turn.message.state === 'sent' && given}
+    <p class="queued">Sent, it will see this at its next step</p>
+  {:else if turn.message.state === 'sent' && !starting}
     <p class="queued">
-      {#if chat.state === 'queued'}{status(chat, shell.away).text}{:else if chat.state === 'working'}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
+      {#if chat.state === 'queued'}{status(chat, shell.away).text}{:else if chat.state === 'working'}Waits until this is done{:else}Waiting: not taken up yet{/if}
       {#if !busy(chat) && !shell.away && !asked}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
     </p>
   {/if}
 {:else}
   <div class="ai" data-turn={turn.key}>
-    {#if run}<Work {run} steps={turn.steps} {chat} {live} />{/if}
+    {#if run && !above}<Work run={{ ...run, steps: run.steps - asks.length }} steps={work} {chat} {live} part={turn.part || !!chat.asks} />{/if}
+    {#each asks as s (s.id)}<p class="answered">{s.label}</p>{/each}
     {#if turn.message?.text}<Markdown text={turn.message.text} writing={live} />{/if}
     {#if turn.message?.cut}{@render rest(turn.message.id)}{/if}
     {#if reason}
@@ -74,6 +84,7 @@
 <style>
   .queued { display: flex; align-items: center; gap: 12px; margin-top: -16px; font-size: 13px; color: var(--l3); }
   .whole { align-self: flex-start; }
+  .answered { margin-bottom: 8px; font-size: 14px; line-height: 20px; color: var(--l3); }
   .ai { color: var(--l2); }
   .why { margin-top: 16px; color: var(--l1); max-width: 70ch; }
   .why.bad { color: var(--need); }

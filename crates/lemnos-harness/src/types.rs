@@ -60,6 +60,10 @@ impl std::fmt::Debug for ProfileAccess {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
+    /// The chat whose tool stays open for its next turn. Empty: the tool is started for this
+    /// run alone and leaves with it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub chat: String,
     /// Who runs it.
     pub profile: ProfileAccess,
     /// The harness's own choice when absent.
@@ -145,6 +149,23 @@ pub enum RunEvent {
         /// The totals.
         usage: Usage,
     },
+    /// A message given with `say` was taken in by the tool.
+    Took {
+        /// The id it was given with.
+        id: String,
+    },
+    /// The tool asks the user and waits for `answer`.
+    Asked {
+        /// The id to answer with.
+        id: String,
+        /// What it asks.
+        questions: Vec<Question>,
+    },
+    /// The question is no longer open: answered, withdrawn or cut off.
+    AskEnded {
+        /// Its id.
+        id: String,
+    },
     /// The plan allows no more work.
     Limit {
         /// Unix milliseconds, when known.
@@ -161,6 +182,33 @@ pub enum RunEvent {
         reason: Option<String>,
     },
 }
+
+/// One thing a tool asks the user. A free answer is always possible.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub struct Question {
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub options: Vec<Choice>,
+    /// Whether more than one choice may be picked.
+    pub multi: bool,
+}
+
+/// A choice offered with a question.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[allow(missing_docs)]
+pub struct Choice {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// One list for each question, in their order.
+pub type Answers = Vec<Vec<String>>;
 
 /// What kind of thing a step is.
 #[derive(

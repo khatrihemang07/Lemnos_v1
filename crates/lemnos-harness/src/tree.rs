@@ -22,12 +22,14 @@ struct Process {
     group: i32,
     zombie: bool,
     began: String,
+    /// Its program, as `ps` names it.
+    program: String,
 }
 
 /// Every process on the machine, from `ps`, which needs no `unsafe`.
 fn table() -> Vec<Process> {
     let Ok(out) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,pgid=,stat=,lstart="])
+        .args(["-axo", "pid=,ppid=,pgid=,stat=,lstart=,comm="])
         .env("LC_ALL", "C")
         // Start times are kept and compared later, so a change of time zone must not move them.
         .env("TZ", "UTC0")
@@ -44,7 +46,8 @@ fn table() -> Vec<Process> {
                 parent: words.next()?.parse().ok()?,
                 group: words.next()?.parse().ok()?,
                 zombie: words.next()?.starts_with('Z'),
-                began: words.collect::<Vec<_>>().join(" "),
+                began: words.by_ref().take(5).collect::<Vec<_>>().join(" "),
+                program: words.collect::<Vec<_>>().join(" "),
             })
         })
         .collect()
@@ -105,9 +108,28 @@ impl Tree {
         }
     }
 
+    /// The descendants alive now that are helpers of Codex itself, by their program's name. It
+    /// starts one only with its first command, so when it began does not tell.
+    pub fn helpers(&self) -> Vec<i32> {
+        table()
+            .into_iter()
+            .filter(|p| {
+                self.known.contains_key(&p.pid) && p.program.ends_with("/codex-code-mode-host")
+            })
+            .map(|p| p.pid)
+            .collect()
+    }
+
     /// The descendants alive now, noting new ones.
     pub fn look(&mut self) -> Vec<(i32, i32)> {
-        let all = table();
+        let mut all = table();
+        if all.is_empty() {
+            all = table();
+        }
+        // A list that could not be read says nothing: what is known stays known.
+        if all.is_empty() {
+            return Vec::new();
+        }
         let by_pid: HashMap<i32, &Process> = all.iter().map(|p| (p.pid, p)).collect();
         let same = |known: &HashMap<i32, String>, p: &Process| {
             known.get(&p.pid).is_some_and(|began| *began == p.began)
@@ -139,6 +161,17 @@ impl Tree {
                 break;
             }
         }
+        // What is gone is forgotten: its id, also as a group's, may be given to another. A dead
+        // leader is remembered only while its group still has members of ours.
+        let led: HashSet<i32> = all
+            .iter()
+            .filter(|p| found.contains(&p.pid))
+            .map(|p| p.group)
+            .collect();
+        self.known.retain(|&pid, began| match by_pid.get(&pid) {
+            Some(p) => p.began == *began,
+            None => led.contains(&pid),
+        });
         all.iter()
             .filter(|p| found.contains(&p.pid) && !p.zombie)
             .map(|p| (p.pid, p.group))
@@ -209,5 +242,29 @@ impl Tree {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::os::unix::process::CommandExt;
+
+    use super::*;
+
+    #[test]
+    fn what_is_gone_is_forgotten_so_that_its_id_means_nothing_later() {
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut tree = Tree::of(&child);
+        assert_eq!(tree.look().len(), 1);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(tree.look().is_empty());
+        assert!(tree.seen().is_empty(), "{:?}", tree.seen());
     }
 }

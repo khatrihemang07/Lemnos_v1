@@ -33,6 +33,8 @@ pub enum ChatState {
 }
 
 /// A chat in a list.
+// Separate facts, not one state.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -85,6 +87,11 @@ pub struct ChatRow {
     /// `reason`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Whether the chat's tool is open.
+    pub open: bool,
+    /// What it asks. The state stays working; the chat needs the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<Ask>,
 }
 
 /// One chat, whole or since a `rev`.
@@ -190,6 +197,40 @@ pub struct Step {
     pub trimmed: bool,
     /// Whether parts are left out here; the query `step` gives it whole.
     pub cut: bool,
+}
+
+/// What a chat's tool asks, waiting for an answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    /// What to answer with.
+    pub id: String,
+    /// What is asked, in order.
+    pub questions: Vec<crate::Question>,
+    /// When it was asked. Kept, not told.
+    #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub at: i64,
+}
+
+/// A question as it is reported.
+pub(crate) struct Asking {
+    pub(crate) id: String,
+    pub(crate) questions: Vec<crate::Question>,
+}
+
+/// A question that waits, for notices.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Waits {
+    /// The run and the question, told of once.
+    pub id: String,
+    /// The chat to open.
+    pub chat: String,
+    /// Its title.
+    pub title: String,
+    /// When it was asked.
+    pub at: i64,
 }
 
 /// How a run went.

@@ -56,6 +56,8 @@ export type Turn = {
   run?: RunRow;
   steps: Step[];
   files: FileChange[];
+  /** The work up to a message sent in the middle of it: the rest follows that message. */
+  part?: boolean;
 };
 
 /** The files the harness named: what its steps reported, then any the run lists besides. */
@@ -75,25 +77,82 @@ export function reported(steps: Step[], run?: RunRow): FileChange[] {
   return [...files.values()];
 }
 
+/** Where a message stands: where it was taken up, not only when it was said. */
+function place(message: Message, runs: RunRow[]): number {
+  if (message.from !== 'user') return message.at;
+  const taken = runs.find((r) => r.id === message.run);
+  // Taken up by a run that began later: there. By one already at work: where it was said.
+  if (taken) return Math.max(message.at, taken.began);
+  // Not taken in by the run it was said during: after that run.
+  const during = runs.find((r) => r.began < message.at && (r.ended ?? Infinity) > message.at);
+  return during ? (during.ended ?? Number.MAX_SAFE_INTEGER) + 0.5 : message.at;
+}
+
 export function turns(view: ChatView): Turn[] {
-  const list: Turn[] = view.messages.map((message) => ({
-    key: message.id,
-    message,
-    steps: [],
-    files: [],
-  }));
+  type Placed = Turn & { at: number };
+  const list: Placed[] = view.messages
+    .map((message) => ({
+      key: message.id,
+      message,
+      steps: [],
+      files: [],
+      at: place(message, view.runs),
+    }))
+    .sort((a, b) => a.at - b.at);
   for (const run of view.runs) {
-    const steps = view.steps.filter((s) => s.run === run.id);
-    const full = { run, steps, files: reported(steps, run) };
-    const answer = findLast(list, (t) => t.message?.from === 'ai' && t.message.run === run.id);
-    if (answer) Object.assign(answer, full);
-    else {
-      // No words yet: the run stands after the last thing said before it began.
-      const after = findLastIndex(list, (t) => (t.message?.at ?? t.run!.began) <= run.began);
-      list.splice(after + 1, 0, { key: run.id, ...full });
+    const steps = view.steps.filter((s) => s.run === run.id).sort((a, b) => a.began - b.began);
+    const files = reported(steps, run);
+    // What was said while it worked and given to it cuts its steps in two.
+    const cuts = list.filter(
+      (t) => t.message?.from === 'user' && t.message.run === run.id && t.message.at > run.began,
+    );
+    let from = -Infinity;
+    let before = 0;
+    for (let i = 0; i <= cuts.length; i++) {
+      const cut = cuts[i];
+      const to = cut?.at ?? Infinity;
+      const mine = steps.filter((s) => s.began >= from && s.began < to);
+      const answer = findLast(
+        list,
+        (t) =>
+          t.message?.from === 'ai' &&
+          t.message.run === run.id &&
+          t.at >= from &&
+          (t.at < to || !cuts.length),
+      );
+      // Every step held may not be all there were: the last part counts the rest.
+      const full = {
+        run: cut
+          ? { ...run, steps: mine.length, usage: undefined, ended: undefined, blocked: 0 }
+          : before
+            ? { ...run, steps: Math.max(mine.length, run.steps - before) }
+            : run,
+        steps: mine,
+        files: cut ? [] : files,
+        ...(cut ? { part: true } : {}),
+      };
+      if (answer) Object.assign(answer, full);
+      else if (!cut || mine.length) {
+        // No words yet: after the last thing said before it began, or before what cuts it.
+        const at = cut
+          ? list.indexOf(cut)
+          : from > -Infinity
+            ? findLastIndex(list, (t) => t.at <= from) + 1
+            : findLastIndex(
+                list,
+                (t) => (t.message?.at === undefined ? t.run!.began : t.at) <= run.began,
+              ) + 1;
+        list.splice(at, 0, {
+          key: cut ? `${run.id}-${cut.key}` : run.id,
+          at: cut ? cut.at : Math.max(run.began, from),
+          ...full,
+        });
+      }
+      before += mine.length;
+      from = to;
     }
   }
-  return list;
+  return list.map(({ at: _, ...turn }) => turn);
 }
 
 /** The working step that began first, saying how many others work beside it. */

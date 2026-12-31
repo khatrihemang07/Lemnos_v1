@@ -308,7 +308,8 @@ impl Claude {
                         });
                     }
                 }
-                Some("tool_use") => {
+                // A question is told as one, not as a step.
+                Some("tool_use") if str_of(block, "name") != Some("AskUserQuestion") => {
                     if let (Some(key), Some(tool)) = (str_of(block, "id"), str_of(block, "name")) {
                         log.begin(begun(key, parent, tool, &block["input"]));
                     }

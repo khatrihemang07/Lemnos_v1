@@ -79,9 +79,19 @@ fn step(event: &str, item: &Value) -> Option<StepReport> {
                 .collect();
             step.label = label("Change", paths.first().copied());
             if state == StepState::Done {
-                let files = paths.iter().map(|path| FileChange {
-                    path: (*path).into(),
-                    ..FileChange::default()
+                let changes = item["changes"].as_array().into_iter().flatten();
+                let files = changes.filter_map(|change| {
+                    let diff = str_of(change, "diff").filter(|d| !d.is_empty());
+                    let count = |sign: char| {
+                        let lines = diff?.lines().filter(|l| l.starts_with(sign));
+                        u32::try_from(lines.count()).ok()
+                    };
+                    Some(FileChange {
+                        path: str_of(change, "path")?.into(),
+                        added: count('+'),
+                        removed: count('-'),
+                        diff: diff.map(Into::into),
+                    })
                 });
                 step.files = Some(files.collect());
             }

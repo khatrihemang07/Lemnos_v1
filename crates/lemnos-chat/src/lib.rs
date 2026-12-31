@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use lemnos_harness::{EventSink, RunHandle, Runner};
+pub use lemnos_harness::{Answers, Choice, EventSink, Question, RunHandle, Runner};
 pub use notify::Change;
 pub use types::*;
 
@@ -161,6 +161,14 @@ struct OfChat {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OfAnswer {
+    chat: String,
+    id: String,
+    answers: Answers,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct GiveTo {
     chat: String,
     profile: String,
@@ -251,6 +259,7 @@ impl ChatLibrary {
         let reader = db::reader(&config.data_dir)?;
         let core = runs::Core::new(db, reader, config, runner, profiles, clock);
         core.recover()?;
+        core.watch_tools();
         let worker = notify::spawn(&core, Box::new(changed))?;
         core.tick()?;
         Ok(Self {
@@ -344,6 +353,21 @@ impl ChatLibrary {
         self.core.terminal_command(chat)
     }
 
+    /// `asking`: the questions that wait for an answer, for notices.
+    pub fn asking(&self) -> Result<Vec<Waits>> {
+        self.core.asking()
+    }
+
+    /// `answer`: once, the open question `id` of a chat, one list for each of its questions.
+    pub fn answer(&self, chat: &str, id: &str, answers: Answers) -> Result<()> {
+        self.core.answer(chat, id, answers)
+    }
+
+    /// `close`: the chat's open tool. Refused while it works.
+    pub fn close(&self, chat: &str) -> Result<()> {
+        self.core.close_chat(chat)
+    }
+
     /// `send`: answers with the chat's id.
     pub fn send(&self, send: Send) -> Result<String> {
         self.core.send(send)
@@ -423,7 +447,7 @@ impl ChatLibrary {
                 answer(self.core.chat(&of.id, of.page()?)?)
             }
             "activity" => answer(self.activity(&input(value)?)?),
-            "ended" => Ok(json!({ "runs": self.ended()? })),
+            "ended" => Ok(json!({ "runs": self.ended()?, "asking": self.asking()? })),
             "run" => {
                 let of: Since = input(value)?;
                 answer(self.core.run(&of.id, of.page()?)?)
@@ -451,6 +475,11 @@ impl ChatLibrary {
             "send" => answer(self.send(input(value)?)?),
             "stop" => self.stop(&chat(value)?).map(done),
             "stopAll" => self.stop_all().map(done),
+            "answer" => {
+                let to: OfAnswer = input(value)?;
+                self.answer(&to.chat, &to.id, to.answers).map(done)
+            }
+            "close" => self.close(&chat(value)?).map(done),
             "carryOn" => self.carry_on(&chat(value)?).map(done),
             "giveTo" => {
                 let to: GiveTo = input(value)?;

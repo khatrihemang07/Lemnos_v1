@@ -1,4 +1,4 @@
-import { busy } from '../lib/actions';
+import { busy, canClose } from '../lib/actions';
 import type { Command } from '../lib/commands';
 import type { Place, Shell } from '../lib/shell.svelte';
 import { HARNESS, status } from '../lib/words';
@@ -34,6 +34,17 @@ export function commands(shell: Shell, places: [Place, string, number][]): Comma
         key: '⌥.',
         words: 'stop cancel halt',
         run: () => shell.stop(chat.id),
+      },
+    !away &&
+      shell.place === 'chat' &&
+      !!chat &&
+      canClose(chat) && {
+        id: 'close',
+        group: 'Do',
+        title: `Close ${HARNESS[chat.harness]}`,
+        hint: 'Frees memory',
+        words: 'close open tool memory quit',
+        run: () => void shell.closeTool(chat.id),
       },
     !away &&
       shell.store.rows.some(busy) && {

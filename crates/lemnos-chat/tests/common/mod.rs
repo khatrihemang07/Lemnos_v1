@@ -3,13 +3,14 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lemnos_chat::{
-    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId, Profile,
-    ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind, StepReport,
-    StepState, Usage,
+    Answers, Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId,
+    Profile, ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind,
+    StepReport, StepState, Usage,
 };
 
 /// 2026-03-10 12:00 UTC.
@@ -24,6 +25,10 @@ pub struct FakeRun {
     end_on_stop: bool,
     /// Whether it leaves processes running.
     leaves: bool,
+    /// Whether it takes messages in mid-work, and what it was given.
+    hears: bool,
+    pub said: Mutex<Vec<(String, String)>>,
+    pub answered: Mutex<Vec<(String, Answers)>>,
 }
 
 impl FakeRun {
@@ -63,6 +68,22 @@ impl RunHandle for Handle {
     fn left(&self) -> bool {
         self.0.leaves
     }
+
+    fn say(&self, text: &str, id: &str) -> bool {
+        if self.0.hears {
+            self.0.said.lock().unwrap().push((id.into(), text.into()));
+        }
+        self.0.hears
+    }
+
+    fn answer(&self, question_id: &str, answers: Answers) -> bool {
+        self.0
+            .answered
+            .lock()
+            .unwrap()
+            .push((question_id.into(), answers));
+        true
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +91,17 @@ pub struct FakeRunner {
     pub runs: Mutex<Vec<Arc<FakeRun>>>,
     pub hold_stop: AtomicBool,
     pub leaves: AtomicBool,
+    /// Whether its runs take messages in mid-work.
+    pub hears: AtomicBool,
+    /// The chats whose tool is open, those closed, and what each open tool runs.
+    pub opened: Mutex<Vec<String>>,
+    pub closed: Mutex<Vec<String>>,
+    pub tools: Mutex<Vec<Vec<ProcessId>>>,
+    watcher: Mutex<Option<Arc<dyn Fn() + std::marker::Send + Sync>>>,
+    /// Holds the next reading of the tools' processes until something is sent.
+    pub hold_read: Mutex<Option<Receiver<()>>>,
+    /// Whether closing them all takes long.
+    pub slow_close: AtomicBool,
     /// What it was asked to end, and how many runs it had started by then.
     pub ended: Mutex<Vec<(Vec<ProcessId>, usize)>>,
 }
@@ -86,9 +118,49 @@ impl FakeRunner {
     pub fn last(&self) -> Arc<FakeRun> {
         Arc::clone(self.runs.lock().unwrap().last().unwrap())
     }
+
+    /// Says which chats now have an open tool.
+    pub fn keeps(&self, chats: &[&str]) {
+        *self.opened.lock().unwrap() = chats.iter().map(|c| (*c).to_owned()).collect();
+        // Not held while it is called: two may call at once.
+        let watcher = self.watcher.lock().unwrap().clone();
+        if let Some(watcher) = watcher {
+            watcher();
+        }
+    }
 }
 
 impl Runner for FakeRunner {
+    fn open(&self) -> Vec<String> {
+        self.opened.lock().unwrap().clone()
+    }
+
+    fn close(&self, chat: &str) {
+        self.closed.lock().unwrap().push(chat.into());
+        self.opened.lock().unwrap().retain(|c| c != chat);
+    }
+
+    fn close_all(&self) {
+        if self.slow_close.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let open = std::mem::take(&mut *self.opened.lock().unwrap());
+        self.closed.lock().unwrap().extend(open);
+    }
+
+    fn watch_open(&self, changed: Box<dyn Fn() + std::marker::Send + Sync>) {
+        *self.watcher.lock().unwrap() = Some(Arc::from(changed));
+    }
+
+    fn open_processes(&self) -> Vec<Vec<ProcessId>> {
+        let tools = self.tools.lock().unwrap().clone();
+        let held = self.hold_read.lock().unwrap().take();
+        if let Some(held) = held {
+            let _ = held.recv_timeout(Duration::from_secs(5));
+        }
+        tools
+    }
+
     fn end_left_over(&self, processes: &[ProcessId]) {
         let started = self.count();
         self.ended
@@ -104,6 +176,9 @@ impl Runner for FakeRunner {
             stopped: AtomicBool::new(false),
             end_on_stop: !self.hold_stop.load(Ordering::SeqCst),
             leaves: self.leaves.load(Ordering::SeqCst),
+            hears: self.hears.load(Ordering::SeqCst),
+            said: Mutex::default(),
+            answered: Mutex::default(),
         });
         self.runs.lock().unwrap().push(Arc::clone(&run));
         Box::new(Handle(run))

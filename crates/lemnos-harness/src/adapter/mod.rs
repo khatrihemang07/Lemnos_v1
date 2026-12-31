@@ -7,10 +7,11 @@ mod codex_log;
 mod command_code;
 mod ending;
 
+use std::path::Path;
+
 use serde_json::Value;
 
-use crate::command::Call;
-use crate::{Ending, Harness, RunEvent, RunRequest, StepReport, StepState, Usage};
+use crate::{Ending, Harness, RunEvent, RunRequest, StepKind, StepReport, StepState, Usage};
 
 /// The longest text a step keeps of one thing; the end is what matters.
 const KEPT: usize = 32 * 1024;
@@ -213,9 +214,9 @@ impl Adapter {
         }
     }
 
-    pub fn before(&mut self, call: &Call) {
+    pub fn before(&mut self, codex_home: &Path) {
         if let Reader::Codex(codex) = &mut self.reader {
-            codex.before(&call.codex_home);
+            codex.before(codex_home);
         }
     }
 
@@ -257,8 +258,15 @@ impl Adapter {
         } else {
             "The run ended first."
         };
+        // Codex leaves a command in the background at work when its turn ends.
+        let runs_on = self.harness == Harness::Codex && ending.outcome == Ending::Done;
         for key in open {
             self.log.update(&key, |step| {
+                if runs_on && step.kind == StepKind::Run {
+                    step.state = StepState::Done;
+                    step.reason = Some("Still running".into());
+                    return;
+                }
                 step.state = StepState::Failed;
                 step.reason = Some(why.into());
             });

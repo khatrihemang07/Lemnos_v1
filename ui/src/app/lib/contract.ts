@@ -17,6 +17,7 @@ export type Usage = Read<Rust.Usage>;
 export type StepReport = Read<Rust.StepReport>;
 export type ChatRow = Read<Rust.ChatRow>;
 export type Message = Read<Rust.Message>;
+export type Question = Read<Rust.Question>;
 export type Step = Read<Rust.Step>;
 export type RunRow = Read<Rust.RunRow>;
 export type ChatView = Read<Rust.ChatView>;

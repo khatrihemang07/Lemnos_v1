@@ -67,9 +67,9 @@ describe.each([
     expect(within(page).queryByText(UNDER)).toBeNull();
     expect(under()).toBe('');
   });
-  it('waits to be taken up behind a run that began before it', async () => {
+  it('waits behind a run that began before it', async () => {
     await open('working', 'none', phone);
-    expect(under()).toBe('Waiting to be taken up');
+    expect(under()).toBe('Waits until this is done');
   });
   it('waits for a free place, as the header does, while the chat is queued', async () => {
     const page = await open('queued', 'none', phone);

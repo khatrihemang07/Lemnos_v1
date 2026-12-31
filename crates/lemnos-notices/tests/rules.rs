@@ -274,3 +274,26 @@ fn what_a_locked_screen_may_show_says_only_the_state() {
         ]
     );
 }
+
+#[test]
+fn a_question_is_told_once_and_again_not_after_a_restart() {
+    let mut rules = watching(&[]);
+    let asking = json!({ "runs": [], "asking": [
+        { "id": "r1:q1", "chat": "a", "title": "About a", "at": 5 },
+    ] });
+    let told = rules.observe(&asking, &Settings::default(), &at(NOON));
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].words.text(), "It has a question");
+    assert!(
+        rules
+            .observe(&asking, &Settings::default(), &at(NOON))
+            .is_empty()
+    );
+    let kept = serde_json::to_string(&rules.kept()).unwrap();
+    let mut later: Rules = serde_json::from_str(&kept).unwrap();
+    assert!(
+        later
+            .observe(&asking, &Settings::default(), &at(NOON))
+            .is_empty()
+    );
+}

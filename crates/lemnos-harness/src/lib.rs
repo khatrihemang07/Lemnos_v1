@@ -4,6 +4,7 @@
 mod adapter;
 mod command;
 mod drive;
+mod live;
 mod prices;
 mod search_path;
 mod terminal;
@@ -36,12 +37,45 @@ pub trait Runner: Send + Sync {
     /// `processes` that still started when it says, and their children. The tool comes first.
     /// Returns once they are gone.
     fn end_left_over(&self, processes: &[ProcessId]);
+
+    /// The chats whose tool is open.
+    fn open(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Closes a chat's tool, with every process it started. Nothing is done while a turn that
+    /// was not asked to stop is under way, so that a late close cannot end a newer turn.
+    /// Returns at once.
+    fn close(&self, _chat: &str) {}
+
+    /// Closes every open tool and returns when they are gone, for quitting.
+    fn close_all(&self) {}
+
+    /// Calls `changed` whenever [`Self::open`] or [`Self::open_processes`] answers differently.
+    /// It is called on a runner's thread and may ask either.
+    fn watch_open(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
+
+    /// The processes of each open tool, the tool first, to be kept and given to
+    /// [`Self::end_left_over`] after a crash: an idle tool belongs to no run.
+    fn open_processes(&self) -> Vec<Vec<ProcessId>> {
+        Vec::new()
+    }
 }
 
 /// A started run. Dropping it leaves the run going.
 pub trait RunHandle: Send + Sync {
     /// Asks the run to end, with every process it started. Returns at once; `Ended` follows.
     fn stop(&self);
+    /// Gives a message to the turn under way. True: the tool may take it in, and says so with
+    /// [`RunEvent::Took`]; the run does not end before the turn that holds it has. False: not
+    /// possible, keep it waiting.
+    fn say(&self, _text: &str, _id: &str) -> bool {
+        false
+    }
+    /// Answers what [`RunEvent::Asked`] asked. False: no longer open.
+    fn answer(&self, _question_id: &str, _answers: Answers) -> bool {
+        false
+    }
     /// Blocks until `Ended` has been delivered and the processes are gone. Does nothing when
     /// called from the event callback.
     fn wait(&self) {}
@@ -60,6 +94,8 @@ struct Config {
     home: PathBuf,
     /// How long a tool has to leave after being asked.
     grace: Duration,
+    /// How long a tool is kept open with nothing to do.
+    idle: Duration,
 }
 
 impl Config {
@@ -74,6 +110,7 @@ impl Config {
 #[derive(Debug, Clone)]
 pub struct Harnesses {
     config: Arc<Config>,
+    shelf: Arc<live::Shelf>,
 }
 
 impl Default for Harnesses {
@@ -131,8 +168,19 @@ impl Harnesses {
                 environment,
                 home,
                 grace: Duration::from_secs(3),
+                idle: live::IDLE,
             }),
+            shelf: Arc::default(),
         }
+    }
+
+    /// How long a tool is kept open with nothing to do. Set before the first run.
+    #[must_use]
+    pub fn idle(mut self, idle: Duration) -> Self {
+        if let Some(config) = Arc::get_mut(&mut self.config) {
+            config.idle = idle;
+        }
+        self
     }
 
     /// How long a stopped tool has before it is forced. Set before the first run.
@@ -150,7 +198,30 @@ impl Runner for Harnesses {
         tree::Tree::left_over(processes).end(None, self.config.grace);
     }
 
+    fn open(&self) -> Vec<String> {
+        self.shelf.open()
+    }
+
+    fn close(&self, chat: &str) {
+        self.shelf.close(chat);
+    }
+
+    fn close_all(&self) {
+        self.shelf.close_all();
+    }
+
+    fn watch_open(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        self.shelf.watch(changed);
+    }
+
+    fn open_processes(&self) -> Vec<Vec<ProcessId>> {
+        self.shelf.processes()
+    }
+
     fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle> {
+        if !request.chat.is_empty() && request.profile.harness != Harness::Address {
+            return self.shelf.start(&self.config, request, events);
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let config = self.config.clone();
         let asked = stop.clone();

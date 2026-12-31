@@ -112,7 +112,9 @@ export class Store {
   }
 
   row(id: string | null | undefined): ChatRow | undefined {
-    return id ? (this.rows.find((r) => r.id === id) ?? this.archived.find((r) => r.id === id)) : undefined;
+    return id
+      ? (this.rows.find((r) => r.id === id) ?? this.archived.find((r) => r.id === id))
+      : undefined;
   }
 
   draft(key: string, text: string): void {

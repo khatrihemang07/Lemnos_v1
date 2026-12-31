@@ -3,7 +3,9 @@ import { parse } from './markdown';
 
 describe('parse', () => {
   it('reads paragraphs, lists, headings and code', () => {
-    const blocks = parse('# Title\n\nSome **bold** and `code`.\n\n- a\n- b\n\n1. x\n2. y\n\n```ts\nconst a = 1;\n```');
+    const blocks = parse(
+      '# Title\n\nSome **bold** and `code`.\n\n- a\n- b\n\n1. x\n2. y\n\n```ts\nconst a = 1;\n```',
+    );
     expect(blocks.map((b) => b.type)).toEqual(['heading', 'paragraph', 'list', 'list', 'code']);
     expect(blocks[1]).toMatchObject({
       inline: [

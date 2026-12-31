@@ -7,7 +7,8 @@ const profiles: Profile[] = [
   { id: 'claude-work', name: 'Claude work', harness: 'claude', models: ['Opus'], isDefault: true },
   { id: 'codex', name: 'Codex', harness: 'codex', models: ['Luna'], isDefault: false },
 ];
-const labels = (items: MenuItem[]) => items.map((i) => (i === '-' ? '-' : i.off ? `(${i.label})` : i.label));
+const labels = (items: MenuItem[]) =>
+  items.map((i) => (i === '-' ? '-' : i.off ? `(${i.label})` : i.label));
 const does = () => ({
   open: vi.fn(),
   act: vi.fn(),
@@ -20,7 +21,11 @@ const does = () => ({
 
 describe('chatItems', () => {
   it('offers Stop for a working chat and keeps Archive off', () => {
-    const items = chatItems(row({ state: 'working' }), { away: false, profiles, shown: false }, does());
+    const items = chatItems(
+      row({ state: 'working' }),
+      { away: false, profiles, shown: false },
+      does(),
+    );
     expect(labels(items)).toEqual([
       'Open',
       'Open in full view',
@@ -55,7 +60,11 @@ describe('chatItems', () => {
     expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: 'Luna' });
   });
   it('cannot wait without a reset time', () => {
-    const items = chatItems(row({ state: 'limited' }), { away: false, profiles, shown: true }, does());
+    const items = chatItems(
+      row({ state: 'limited' }),
+      { away: false, profiles, shown: true },
+      does(),
+    );
     expect(labels(items).join()).not.toContain('Wait');
   });
   it('offers Carry on after a stop and Cancel the wait while waiting', () => {
@@ -64,11 +73,19 @@ describe('chatItems', () => {
     expect(labels(chatItems(row({ state: 'waiting' }), at, does()))).toContain('Cancel the wait');
   });
   it('only reads while the Mac is away', () => {
-    const items = chatItems(row({ state: 'working' }), { away: true, profiles, shown: false }, does());
+    const items = chatItems(
+      row({ state: 'working' }),
+      { away: true, profiles, shown: false },
+      does(),
+    );
     expect(labels(items)).toEqual(['Open', 'Open in full view', '-', 'Copy title']);
   });
   it('offers Unarchive and Delete in the archive', () => {
-    const items = chatItems(row({ archived: true }), { away: false, profiles, shown: true }, does());
+    const items = chatItems(
+      row({ archived: true }),
+      { away: false, profiles, shown: true },
+      does(),
+    );
     expect(labels(items)).toContain('Unarchive');
     expect(labels(items)).toContain('Delete');
   });

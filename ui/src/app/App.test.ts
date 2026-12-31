@@ -1,0 +1,233 @@
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App.svelte';
+import { FakeClient, type Mode } from './fake/fake';
+
+beforeAll(() => {
+  window.matchMedia ??= (() => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as never;
+});
+beforeEach(() => localStorage.clear());
+
+async function open(mode: Mode = 'home', phone = false) {
+  const client = new FakeClient(mode, phone ? 'android' : 'browser');
+  render(App, { props: { client, phone } });
+  if (mode !== 'error' && mode !== 'empty') await screen.findAllByText('Invoice totals are off');
+  return client;
+}
+const press = (key: string, more: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more });
+
+describe('Home', () => {
+  it('says what is going on and hides places that are not built', async () => {
+    await open();
+    expect(screen.getByRole('status', { name: '' })).toBeTruthy();
+    expect(document.querySelector('h1')!.textContent).toBe('Three working. Two need you.');
+    const places = within(screen.getByRole('navigation', { name: 'Places' })).getAllByRole(
+      'button',
+    );
+    expect(places.map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Chat']);
+  });
+  it('moves with the arrows, opens with Return and comes back to the same row with Escape', async () => {
+    await open();
+    const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
+    find.focus();
+    await press('ArrowDown');
+    await press('ArrowDown');
+    const row = () => document.querySelector('.row.sel .t')?.textContent;
+    expect(row()).toBe('Sort the recipe folder');
+    await press('Enter');
+    await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy());
+    await press('Escape');
+    await vi.waitFor(() => expect(row()).toBe('Sort the recipe folder'));
+  });
+  it('asks with what is typed and stays on Home', async () => {
+    const user = userEvent.setup();
+    const client = await open('quiet');
+    const act = vi.spyOn(client, 'act');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Find or ask anything' }),
+      'Tidy my desk{Enter}',
+    );
+    expect(act).toHaveBeenCalledWith(
+      'send',
+      expect.objectContaining({ text: 'Tidy my desk', profile: 'claude-work', model: 'Opus 5.6' }),
+    );
+    expect(await screen.findByText('Sent to Claude work')).toBeTruthy();
+  });
+  it('chooses a profile with @', async () => {
+    const user = userEvent.setup();
+    await open('quiet');
+    const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
+    await user.type(find, 'x @');
+    expect(screen.getByRole('listbox', { name: 'Choose profile and model' })).toBeTruthy();
+    await user.keyboard('codex{Enter}');
+    expect(document.querySelector('[data-who=home]')!.textContent).toContain('Codex');
+    expect((find as HTMLInputElement).value).toBe('x ');
+  });
+  it('jumps with Cmd+K', async () => {
+    const user = userEvent.setup();
+    await open();
+    await press('k', { metaKey: true });
+    await user.type(screen.getByRole('textbox', { name: 'Search or jump' }), 'lisbon{Enter}');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.chead h1')?.textContent).toBe('Rename the Lisbon photos'),
+    );
+  });
+  it('shows an error with a way to try again, and an empty start', async () => {
+    await open('error');
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    await fireEvent.click(again);
+    expect((await screen.findAllByText('Invoice totals are off')).length).toBeGreaterThan(0);
+  });
+  it('says when there are no chats', async () => {
+    await open('empty');
+    expect(await screen.findByText(/No chats yet/)).toBeTruthy();
+  });
+});
+
+describe('Chat', () => {
+  const into = async (title: string, mode: Mode = 'quiet') => {
+    const client = await open(mode);
+    await fireEvent.click(screen.getAllByText(title)[0]!);
+    await screen.findByRole('textbox', { name: 'Message' });
+    return client;
+  };
+  it('keeps a draft for each chat', async () => {
+    const user = userEvent.setup();
+    await into('Invoice totals are off');
+    const box = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+    await user.type(box(), 'half');
+    await fireEvent.click(screen.getByRole('button', { name: /Notes from the talk/ }));
+    expect(box().value).toBe('');
+    await fireEvent.click(screen.getByRole('button', { name: /Invoice totals are off/ }));
+    expect(box().value).toBe('half');
+  });
+  it('copies code', async () => {
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: write },
+      configurable: true,
+    });
+    await into('Invoice totals are off');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Copy code' }));
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('export function total'));
+  });
+  it('offers another AI and waiting at a limit', async () => {
+    const client = await into('Sort the recipe folder');
+    const act = vi.spyOn(client, 'act');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Try at 23:00' }));
+    expect(act).toHaveBeenCalledWith('wait', { chat: 'recipes' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Give it to Claude work' }));
+    expect(act).toHaveBeenCalledWith('giveTo', {
+      chat: 'recipes',
+      profile: 'claude-work',
+      model: 'Opus 5.6',
+    });
+  });
+  it('plays live steps with seconds and stops', async () => {
+    const client = await into('A page for my reading list', 'home');
+    client.tick(3);
+    await vi.waitFor(() =>
+      expect(document.querySelector('.live li.cur')?.textContent).toMatch(
+        /Writing index\.html\d+ s/,
+      ),
+    );
+    await fireEvent.click(screen.getByRole('button', { name: /^Stop/ }));
+    expect(await screen.findByRole('button', { name: 'Carry on' })).toBeTruthy();
+  });
+  it('shows a queued chat as waiting for a free place', async () => {
+    await into('Tidy the Downloads folder', 'states');
+    expect(screen.getAllByText(/Waiting for a free place/).length).toBeGreaterThan(0);
+  });
+  it('shows markup in an answer as text', async () => {
+    await into(
+      'Explain why the nightly export of every customer invoice to the accountant keeps failing on the first day of each month',
+      'states',
+    );
+    await screen.findByText('What I found');
+    expect(document.querySelector('.turns img')).toBeNull();
+  });
+  it('is read only while the Mac is away, with the saved time', async () => {
+    await into('Invoice totals are off', 'away');
+    expect(screen.getByText(/You can read, not send\. Saved \d\d:\d\d\./)).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).readOnly).toBe(
+      true,
+    );
+  });
+  it('gives a right click the same actions, with Archive and Undo', async () => {
+    const client = await into('Notes from the talk');
+    await fireEvent.contextMenu(screen.getByRole('button', { name: /Notes from the talk/ }));
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+    expect(await screen.findByText('Archived')).toBeTruthy();
+    expect((await client.query('list', { archived: true })).map((r) => r.id)).toEqual(['notes']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () =>
+      expect(await client.query('list', { archived: true })).toEqual([]),
+    );
+  });
+  it('hands the menu to the system where the app can', async () => {
+    const client = await open();
+    client.contextMenu = vi.fn();
+    await fireEvent.contextMenu(screen.getAllByText('Notes from the talk')[0]!);
+    expect(client.contextMenu).toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it('starts a new chat in a chosen folder', async () => {
+    const user = userEvent.setup();
+    const client = await open('quiet');
+    const act = vi.spyOn(client, 'act');
+    await press('†', { altKey: true, code: 'KeyT' });
+    await fireEvent.click(await screen.findByRole('button', { name: /Folder/ }));
+    await fireEvent.click(
+      await screen
+        .findByRole('menuitemcheckbox', { name: '~/Code/ledger' })
+        .catch(() => screen.findByRole('menuitem', { name: '~/Code/ledger' })),
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Go{Enter}');
+    expect(act).toHaveBeenCalledWith(
+      'send',
+      expect.objectContaining({ folder: '~/Code/ledger', text: 'Go' }),
+    );
+  });
+});
+
+describe('Phone', () => {
+  it('opens a chat from Home, has its actions in a sheet and goes back', async () => {
+    await open('quiet', true);
+    await fireEvent.click(screen.getByRole('button', { name: /Notes from the talk/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    const sheet = await screen.findByRole('dialog');
+    for (const label of [
+      'Continue with',
+      'Pin to top',
+      'Mark as unread',
+      'Rename',
+      'Copy title',
+      'Archive',
+    ])
+      expect(within(sheet).getByRole('button', { name: new RegExp(label) })).toBeTruthy();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: /Find or ask anything/ })).toBeTruthy();
+  });
+  it('gives a row its actions on a long press', async () => {
+    await open('home', true);
+    await fireEvent.contextMenu(screen.getByRole('button', { name: /Why is the disk full/ }));
+    expect(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: /Stop/ }),
+    ).toBeTruthy();
+  });
+  it('begins a chat from the new chat page', async () => {
+    const user = userEvent.setup();
+    await open('quiet', true);
+    await fireEvent.click(screen.getByRole('button', { name: /Find or ask anything/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Count the files');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+});

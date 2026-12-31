@@ -84,7 +84,6 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
     off: busy(chat),
     run: () => does.act('archive', { chat: id, on: !chat.archived }),
   });
-  if (chat.archived)
-    items.push({ label: 'Delete', danger: true, run: () => does.remove(chat) });
+  if (chat.archived) items.push({ label: 'Delete', danger: true, run: () => does.remove(chat) });
   return items;
 }

@@ -1,11 +1,11 @@
 // A pretend engine with invented chats. It plays live steps, keeps the queue and answers the
 // contract's queries and acts, so the screens can be built and tested without the real one.
+
 import type {
   Acts,
   ChatRow,
   Client,
   Device,
-  Harness,
   Message,
   Profile,
   Queries,
@@ -13,40 +13,103 @@ import type {
   Step,
   StepKind,
 } from '../lib/contract';
+import { findLast } from '../lib/last';
 
 export type Mode = 'home' | 'chat' | 'quiet' | 'away' | 'empty' | 'error' | 'states';
 type Chat = { row: ChatRow; messages: Message[]; runs: RunRow[]; steps: Step[] };
 type Plan = [StepKind, string, string, number];
-type Script = { steps: Plan[]; text: string; files: { path: string; added: number; removed: number; diff: string }[] };
-type Job = { script: Script; run: RunRow; i: number; secs: number; words: number; answer?: Message };
+type Script = {
+  steps: Plan[];
+  text: string;
+  files: { path: string; added: number; removed: number; diff: string }[];
+};
+type Job = {
+  script: Script;
+  run: RunRow;
+  i: number;
+  secs: number;
+  words: number;
+  answer?: Message;
+};
 
 const PROFILES: Profile[] = [
-  { id: 'claude-work', name: 'Claude work', harness: 'claude', models: ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'], isDefault: true },
-  { id: 'claude-personal', name: 'Claude personal', harness: 'claude', models: ['Sonnet 5.6', 'Opus 5.6'], isDefault: false },
-  { id: 'codex', name: 'Codex', harness: 'codex', models: ['GPT 6 Luna', 'GPT 5.6 Luna'], isDefault: false },
-  { id: 'command', name: 'Command Code', harness: 'commandCode', models: ['DeepSeek V4.1 Flash', 'DeepSeek V4'], isDefault: false },
+  {
+    id: 'claude-work',
+    name: 'Claude work',
+    harness: 'claude',
+    models: ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'],
+    isDefault: true,
+  },
+  {
+    id: 'claude-personal',
+    name: 'Claude personal',
+    harness: 'claude',
+    models: ['Sonnet 5.6', 'Opus 5.6'],
+    isDefault: false,
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    harness: 'codex',
+    models: ['GPT 6 Luna', 'GPT 5.6 Luna'],
+    isDefault: false,
+  },
+  {
+    id: 'command',
+    name: 'Command Code',
+    harness: 'commandCode',
+    models: ['DeepSeek V4.1 Flash', 'DeepSeek V4'],
+    isDefault: false,
+  },
 ];
 
-const CODE = '```\nexport function total(lines, rate) {\n  const sum = lines.reduce((s, l) => s + l.price, 0);\n  return round(sum * (1 + rate));\n}\n```';
-const added = (path: string, n: number) => ({ path, added: n, removed: 0, diff: '+first lines of the new version' });
+const CODE =
+  '```\nexport function total(lines, rate) {\n  const sum = lines.reduce((s, l) => s + l.price, 0);\n  return round(sum * (1 + rate));\n}\n```';
+const added = (path: string, n: number) => ({
+  path,
+  added: n,
+  removed: 0,
+  diff: '+first lines of the new version',
+});
 const SCRIPTS: Record<string, Script> = {
   notes: {
-    steps: [['think', 'Thinking', 'Thought about it', 3], ['read', 'Reading invoices.csv', 'Read invoices.csv', 3], ['change', 'Writing note-1042.md', 'Wrote note-1042.md', 5], ['change', 'Writing note-1047.md', 'Wrote note-1047.md', 5], ['run', 'Checking the amounts', 'Checked the amounts', 4]],
+    steps: [
+      ['think', 'Thinking', 'Thought about it', 3],
+      ['read', 'Reading invoices.csv', 'Read invoices.csv', 3],
+      ['change', 'Writing note-1042.md', 'Wrote note-1042.md', 5],
+      ['change', 'Writing note-1047.md', 'Wrote note-1047.md', 5],
+      ['run', 'Checking the amounts', 'Checked the amounts', 4],
+    ],
     text: 'Both notes are ready to read:\n\n- `note-1042.md`\n- `note-1047.md`\n\nEach says the total was **one cent** too high, says sorry, and gives the right amount. I have not sent them.',
     files: [added('note-1042.md', 9), added('note-1047.md', 9)],
   },
   page: {
-    steps: [['read', 'Reading books.csv', 'Read books.csv', 3], ['change', 'Writing index.html', 'Wrote index.html', 8], ['change', 'Writing style.css', 'Wrote style.css', 7], ['run', 'Opening the page to check it', 'Opened the page', 5], ['change', 'Fixing the dates', 'Fixed the dates', 4]],
+    steps: [
+      ['read', 'Reading books.csv', 'Read books.csv', 3],
+      ['change', 'Writing index.html', 'Wrote index.html', 8],
+      ['change', 'Writing style.css', 'Wrote style.css', 7],
+      ['run', 'Opening the page to check it', 'Opened the page', 5],
+      ['change', 'Fixing the dates', 'Fixed the dates', 4],
+    ],
     text: 'The page is ready in `Lemnos/reading-list`. It lists **61 books**, newest first, and works offline.',
     files: [added('index.html', 84), added('style.css', 52)],
   },
   disk: {
-    steps: [['run', 'Measuring the largest folders', 'Measured the largest folders', 14], ['read', 'Looking inside Developer', 'Looked inside Developer', 6], ['think', 'Thinking', 'Thought about it', 4]],
+    steps: [
+      ['run', 'Measuring the largest folders', 'Measured the largest folders', 14],
+      ['read', 'Looking inside Developer', 'Looked inside Developer', 6],
+      ['think', 'Thinking', 'Thought about it', 4],
+    ],
     text: 'Mostly old build files:\n\n- **38 GB** old build files, in 11 projects\n- **14 GB** phone simulators\n- **11 GB** photos\n\nNothing was deleted. The build files can all be made again.',
     files: [],
   },
   any: {
-    steps: [['think', 'Thinking', 'Thought about it', 2], ['read', 'Looking through the folder', 'Looked through the folder', 3], ['change', 'Making the change', 'Made the change', 5], ['run', 'Checking the result', 'Checked the result', 4]],
+    steps: [
+      ['think', 'Thinking', 'Thought about it', 2],
+      ['read', 'Looking through the folder', 'Looked through the folder', 3],
+      ['change', 'Making the change', 'Made the change', 5],
+      ['run', 'Checking the result', 'Checked the result', 4],
+    ],
     text: 'Done. I made the change and checked it.',
     files: [{ path: 'main.ts', added: 14, removed: 3, diff: '-const old = 1;\n+const next = 2;' }],
   },
@@ -106,7 +169,10 @@ export class FakeClient implements Client {
     return PROFILES;
   }
 
-  async query<N extends keyof Queries>(name: N, input: Queries[N]['input']): Promise<Queries[N]['answer']> {
+  async query<N extends keyof Queries>(
+    name: N,
+    input: Queries[N]['input'],
+  ): Promise<Queries[N]['answer']> {
     if (this.#error) {
       this.#error = false;
       throw new Error('Lemnos could not open its saved chats.');
@@ -163,7 +229,8 @@ export class FakeClient implements Client {
   }
 
   #do(name: keyof Acts, input: Record<string, never>): unknown {
-    const data = input as unknown as Acts['send']['input'] & Acts['rename']['input'] & { on: boolean };
+    const data = input as unknown as Acts['send']['input'] &
+      Acts['rename']['input'] & { on: boolean };
     if (name === 'send') return this.#send(data);
     if (name === 'stopAll') {
       this.#queue = [];
@@ -230,7 +297,19 @@ export class FakeClient implements Client {
 
   #chat(row: Partial<ChatRow> & { id: string; title: string }): Chat {
     return {
-      row: { state: 'idle', unread: false, pinned: false, archived: false, profile: 'claude-work', harness: 'claude', model: 'Opus 5.6', folder: '~/Lemnos', latest: '', at: this.#now(), ...row },
+      row: {
+        state: 'idle',
+        unread: false,
+        pinned: false,
+        archived: false,
+        profile: 'claude-work',
+        harness: 'claude',
+        model: 'Opus 5.6',
+        folder: '~/Lemnos',
+        latest: '',
+        at: this.#now(),
+        ...row,
+      },
       messages: [],
       runs: [],
       steps: [],
@@ -238,7 +317,15 @@ export class FakeClient implements Client {
   }
 
   #say(c: Chat, from: 'user' | 'ai', text: string, more: Partial<Message> = {}): Message {
-    const message: Message = { id: `m${++this.#n}`, rev: ++this.#rev, from, text, at: this.#now(), state: from === 'user' ? 'sent' : 'done', ...more };
+    const message: Message = {
+      id: `m${++this.#n}`,
+      rev: ++this.#rev,
+      from,
+      text,
+      at: this.#now(),
+      state: from === 'user' ? 'sent' : 'done',
+      ...more,
+    };
     c.messages.push(message);
     c.row.latest = text;
     return message;
@@ -257,7 +344,20 @@ export class FakeClient implements Client {
     }
     const plan = SCRIPTS[script === 'any' && row.id === 'invoice' ? 'notes' : script]!;
     const began = this.#now();
-    const run: RunRow = { id: `r${++this.#n}`, chat: row.id, title: row.title, ask: c.messages.findLast((m) => m.from === 'user')?.text ?? '', profile: row.profile, harness: row.harness, model: row.model, outcome: 'working', began, blocked: 0, files: [], steps: 0 };
+    const run: RunRow = {
+      id: `r${++this.#n}`,
+      chat: row.id,
+      title: row.title,
+      ask: findLast(c.messages, (m) => m.from === 'user')?.text ?? '',
+      profile: row.profile,
+      harness: row.harness,
+      model: row.model,
+      outcome: 'working',
+      began,
+      blocked: 0,
+      files: [],
+      steps: 0,
+    };
     c.runs.push(run);
     const job: Job = { script: plan, run, i: from, secs: 0, words: 0 };
     this.#jobs.set(row.id, job);
@@ -271,8 +371,25 @@ export class FakeClient implements Client {
     const key = `${job.run.id}-${i}`;
     const held = c.steps.find((s) => s.id === key);
     const now = this.#now();
-    const file = state === 'done' && kind === 'change' ? job.script.files.find((f) => done.includes(f.path)) ?? job.script.files[0] : undefined;
-    const step: Step = { id: key, key, run: job.run.id, rev: ++this.#rev, kind, state, label: state === 'done' ? done : doing, began: held?.began ?? (state === 'done' ? now - secs * 1000 : now), ended: state === 'done' ? now : undefined, trimmed: false, command: kind === 'run' ? 'npm test' : undefined, output: kind === 'run' && state === 'done' ? 'All checks passed' : undefined, files: file ? [file] : undefined };
+    const file =
+      state === 'done' && kind === 'change'
+        ? (job.script.files.find((f) => done.includes(f.path)) ?? job.script.files[0])
+        : undefined;
+    const step: Step = {
+      id: key,
+      key,
+      run: job.run.id,
+      rev: ++this.#rev,
+      kind,
+      state,
+      label: state === 'done' ? done : doing,
+      began: held?.began ?? (state === 'done' ? now - secs * 1000 : now),
+      ended: state === 'done' ? now : undefined,
+      trimmed: false,
+      command: kind === 'run' ? 'npm test' : undefined,
+      output: kind === 'run' && state === 'done' ? 'All checks passed' : undefined,
+      files: file ? [file] : undefined,
+    };
     if (held) Object.assign(held, step);
     else c.steps.push(step);
     job.run.steps = c.steps.filter((s) => s.run === job.run.id).length;
@@ -294,7 +411,11 @@ export class FakeClient implements Client {
     const parts = script.text.split(/(?<=\s)/);
     job.words = Math.min(parts.length, job.words + 10);
     const text = parts.slice(0, job.words).join('');
-    job.answer ??= this.#say(c, 'ai', '', { run: job.run.id, harness: job.run.harness, state: 'writing' });
+    job.answer ??= this.#say(c, 'ai', '', {
+      run: job.run.id,
+      harness: job.run.harness,
+      state: 'writing',
+    });
     Object.assign(job.answer, { text, rev: ++this.#rev });
     c.row.latest = text;
     if (job.words >= parts.length) this.#end(c, 'done');
@@ -306,18 +427,38 @@ export class FakeClient implements Client {
     const working = c.steps.find((s) => s.run === job.run.id && s.state === 'working');
     if (working) Object.assign(working, { state: 'done', ended: this.#now(), rev: ++this.#rev });
     const files = outcome === 'done' ? job.script.files.map((f) => f.path) : job.run.files;
-    Object.assign(job.run, { outcome, ended: this.#now(), files, usage: { input: 20_000, cacheRead: 8000, cacheWrite: 0, output: 900, usd: 0.12, estimated: false } });
+    Object.assign(job.run, {
+      outcome,
+      ended: this.#now(),
+      files,
+      usage: {
+        input: 20_000,
+        cacheRead: 8000,
+        cacheWrite: 0,
+        output: 900,
+        usd: 0.12,
+        estimated: false,
+      },
+    });
     if (job.answer) Object.assign(job.answer, { state: 'done', rev: ++this.#rev });
     else this.#say(c, 'ai', '', { run: job.run.id, harness: job.run.harness });
     this.#settle(c, outcome === 'done' ? 'idle' : 'stopped');
     c.row.unread = outcome === 'done';
     // A message sent while it worked starts its own run.
-    if (outcome === 'done' && c.messages.findLast((m) => m.from === 'user')!.at > job.run.began) this.#begin(c);
+    if (outcome === 'done' && findLast(c.messages, (m) => m.from === 'user')!.at > job.run.began)
+      this.#begin(c);
   }
 
   #settle(c: Chat, state: 'idle' | 'stopped'): void {
-    Object.assign(c.row, { state, step: undefined, began: undefined, queuePlace: undefined, at: this.#now(), reason: state === 'stopped' ? 'You stopped this. What was done so far is kept.' : undefined });
-    c.row.latest = c.messages.findLast((m) => m.text)?.text ?? '';
+    Object.assign(c.row, {
+      state,
+      step: undefined,
+      began: undefined,
+      queuePlace: undefined,
+      at: this.#now(),
+      reason: state === 'stopped' ? 'You stopped this. What was done so far is kept.' : undefined,
+    });
+    c.row.latest = findLast(c.messages, (m) => m.text)?.text ?? '';
     const run = c.runs.at(-1);
     if (state === 'stopped' && run) run.reason = c.row.reason;
   }
@@ -330,17 +471,62 @@ export class FakeClient implements Client {
   }
 
   /** A finished exchange from before. */
-  #past(c: Chat, ask: string, text: string, ago: number, plan: [StepKind, string, number][] = [], more: Partial<RunRow> = {}, files: Script['files'] = []): void {
+  #past(
+    c: Chat,
+    ask: string,
+    text: string,
+    ago: number,
+    plan: [StepKind, string, number][] = [],
+    more: Partial<RunRow> = {},
+    files: Script['files'] = [],
+  ): void {
     const at = Date.now() - ago;
     this.#say(c, 'user', ask, { at: at - 200_000 });
     const id = `r${++this.#n}`;
     const secs = plan.reduce((a, s) => a + s[2], 0) || 2;
     let began = at - secs * 1000;
-    const run: RunRow = { id, chat: c.row.id, title: c.row.title, ask, profile: c.row.profile, harness: c.row.harness, model: c.row.model, outcome: 'done', began, ended: at, blocked: 0, files: files.map((f) => f.path), steps: plan.length, usage: { input: 30_000, cacheRead: 12_000, cacheWrite: 0, output: 1400, usd: plan.length ? 0.42 : 0.01, estimated: false }, ...more };
+    const run: RunRow = {
+      id,
+      chat: c.row.id,
+      title: c.row.title,
+      ask,
+      profile: c.row.profile,
+      harness: c.row.harness,
+      model: c.row.model,
+      outcome: 'done',
+      began,
+      ended: at,
+      blocked: 0,
+      files: files.map((f) => f.path),
+      steps: plan.length,
+      usage: {
+        input: 30_000,
+        cacheRead: 12_000,
+        cacheWrite: 0,
+        output: 1400,
+        usd: plan.length ? 0.42 : 0.01,
+        estimated: false,
+      },
+      ...more,
+    };
     c.runs.push(run);
     plan.forEach(([kind, label, s], i) => {
       const changed = kind === 'change' ? files.find((f) => label.includes(f.path)) : undefined;
-      c.steps.push({ id: `${id}-${i}`, key: `${id}-${i}`, run: id, rev: ++this.#rev, kind, label, state: 'done', began, ended: began + s * 1000, trimmed: false, command: kind === 'run' ? 'npm test' : undefined, output: kind === 'run' ? 'All 48 tests passed' : undefined, files: changed ? [changed] : undefined });
+      c.steps.push({
+        id: `${id}-${i}`,
+        key: `${id}-${i}`,
+        run: id,
+        rev: ++this.#rev,
+        kind,
+        label,
+        state: 'done',
+        began,
+        ended: began + s * 1000,
+        trimmed: false,
+        command: kind === 'run' ? 'npm test' : undefined,
+        output: kind === 'run' ? 'All 48 tests passed' : undefined,
+        files: changed ? [changed] : undefined,
+      });
       began += s * 1000;
     });
     this.#say(c, 'ai', text, { run: id, harness: c.row.harness, at });
@@ -353,29 +539,124 @@ export class FakeClient implements Client {
       this.#chats.push(c);
       return c;
     };
-    const invoice = make({ id: 'invoice', title: 'Invoice totals are off', folder: '~/Code/ledger' });
-    this.#past(invoice, 'Morning! Are you connected to my Mac?', 'Yes, and everything is ready. What are we doing today?', 4 * 60_000);
-    this.#past(invoice, 'Some invoices are one cent too high since yesterday. The code is in ~/Code/ledger. Find out why and fix it.', `Fixed. Tax was rounded on **every line** and then again on the **total**, so some invoices ended up a cent too high.\n\nIt is now rounded once, at the end:\n\n${CODE}\n\nTwo invoices went out with the wrong total:\n\n- \`1042\`, sent yesterday at 18:20\n- \`1047\`, sent yesterday at 21:05\n\nAll 48 tests pass. I have not committed anything.`, 3 * 60_000, [['read', 'Read totals.ts', 1], ['run', 'Ran the tests, 2 failed', 9], ['think', 'Thought about it', 21], ['change', 'Edited totals.ts', 2], ['change', 'Edited totals.test.ts', 3], ['run', 'Ran the tests, all 48 passed', 9]], {}, [{ path: 'totals.ts', added: 3, removed: 5, diff: ' const sum = ...\n- lines.map(l => round(l.net * rate))\n+ round(sum(lines.map(l => l.net)) * rate)' }, { path: 'totals.test.ts', added: 12, removed: 0, diff: '+first lines of the new version' }]);
-    this.#past(invoice, 'Nice, thank you.', 'Any time. Shall I write a short note to those two customers?', 2 * 60_000);
+    const invoice = make({
+      id: 'invoice',
+      title: 'Invoice totals are off',
+      folder: '~/Code/ledger',
+    });
+    this.#past(
+      invoice,
+      'Morning! Are you connected to my Mac?',
+      'Yes, and everything is ready. What are we doing today?',
+      4 * 60_000,
+    );
+    this.#past(
+      invoice,
+      'Some invoices are one cent too high since yesterday. The code is in ~/Code/ledger. Find out why and fix it.',
+      `Fixed. Tax was rounded on **every line** and then again on the **total**, so some invoices ended up a cent too high.\n\nIt is now rounded once, at the end:\n\n${CODE}\n\nTwo invoices went out with the wrong total:\n\n- \`1042\`, sent yesterday at 18:20\n- \`1047\`, sent yesterday at 21:05\n\nAll 48 tests pass. I have not committed anything.`,
+      3 * 60_000,
+      [
+        ['read', 'Read totals.ts', 1],
+        ['run', 'Ran the tests, 2 failed', 9],
+        ['think', 'Thought about it', 21],
+        ['change', 'Edited totals.ts', 2],
+        ['change', 'Edited totals.test.ts', 3],
+        ['run', 'Ran the tests, all 48 passed', 9],
+      ],
+      {},
+      [
+        {
+          path: 'totals.ts',
+          added: 3,
+          removed: 5,
+          diff: ' const sum = ...\n- lines.map(l => round(l.net * rate))\n+ round(sum(lines.map(l => l.net)) * rate)',
+        },
+        { path: 'totals.test.ts', added: 12, removed: 0, diff: '+first lines of the new version' },
+      ],
+    );
+    this.#past(
+      invoice,
+      'Nice, thank you.',
+      'Any time. Shall I write a short note to those two customers?',
+      2 * 60_000,
+    );
 
-    const page = make({ id: 'page', title: 'A page for my reading list', profile: 'codex', harness: 'codex', model: 'GPT 6 Luna' });
-    const disk = make({ id: 'disk', title: 'Why is the disk full?', profile: 'command', harness: 'commandCode', model: 'DeepSeek V4.1 Flash', folder: '~/Lemnos' });
-    const photos = make({ id: 'photos', title: 'Rename the Lisbon photos', folder: '~/Pictures/Lisbon' });
-    this.#past(photos, 'Rename the photos in Pictures/Lisbon by the day and time they were taken.', 'All 214 photos are renamed, for example `2026-10-04 18.22.jpg`.\n\nThe originals are safe in **Pictures/Lisbon originals**. Three photos had no date inside, so I used the date of the file.', 2 * 3_600_000, [['read', 'Looked through 214 photos', 12], ['run', 'Made a backup', 20], ['run', 'Renamed 214 photos', 31]]);
+    const page = make({
+      id: 'page',
+      title: 'A page for my reading list',
+      profile: 'codex',
+      harness: 'codex',
+      model: 'GPT 6 Luna',
+    });
+    const disk = make({
+      id: 'disk',
+      title: 'Why is the disk full?',
+      profile: 'command',
+      harness: 'commandCode',
+      model: 'DeepSeek V4.1 Flash',
+      folder: '~/Lemnos',
+    });
+    const photos = make({
+      id: 'photos',
+      title: 'Rename the Lisbon photos',
+      folder: '~/Pictures/Lisbon',
+    });
+    this.#past(
+      photos,
+      'Rename the photos in Pictures/Lisbon by the day and time they were taken.',
+      'All 214 photos are renamed, for example `2026-10-04 18.22.jpg`.\n\nThe originals are safe in **Pictures/Lisbon originals**. Three photos had no date inside, so I used the date of the file.',
+      2 * 3_600_000,
+      [
+        ['read', 'Looked through 214 photos', 12],
+        ['run', 'Made a backup', 20],
+        ['run', 'Renamed 214 photos', 31],
+      ],
+    );
     photos.row.unread = true;
-    const recipes = make({ id: 'recipes', title: 'Sort the recipe folder', profile: 'codex', harness: 'codex', model: 'GPT 6 Luna' });
+    const recipes = make({
+      id: 'recipes',
+      title: 'Sort the recipe folder',
+      profile: 'codex',
+      harness: 'codex',
+      model: 'GPT 6 Luna',
+    });
     const resets = new Date().setHours(23, 0, 0, 0);
-    const reason = 'Codex reached its usage limit. It resets at 23:00. What was done so far is kept.';
-    this.#past(recipes, 'Sort my recipes into folders by meal.', 'I sorted 31 of 86 recipes.', DAY, [['read', 'Read 86 recipes', 9], ['run', 'Moved 31 recipes', 6]], { outcome: 'limited', reason, usage: undefined });
+    const reason =
+      'Codex reached its usage limit. It resets at 23:00. What was done so far is kept.';
+    this.#past(
+      recipes,
+      'Sort my recipes into folders by meal.',
+      'I sorted 31 of 86 recipes.',
+      DAY,
+      [
+        ['read', 'Read 86 recipes', 9],
+        ['run', 'Moved 31 recipes', 6],
+      ],
+      { outcome: 'limited', reason, usage: undefined },
+    );
     Object.assign(recipes.row, { state: 'limited', resetsAt: resets, reason });
     const notes = make({ id: 'notes', title: 'Notes from the talk' });
-    this.#past(notes, 'Turn talk.txt into one page of notes.', 'Done, in `notes.md`. It has six points, each with the example the speaker used.', 4 * DAY, [['read', 'Read talk.txt', 1], ['change', 'Wrote notes.md', 5]], {}, [added('notes.md', 31)]);
+    this.#past(
+      notes,
+      'Turn talk.txt into one page of notes.',
+      'Done, in `notes.md`. It has six points, each with the example the speaker used.',
+      4 * DAY,
+      [
+        ['read', 'Read talk.txt', 1],
+        ['change', 'Wrote notes.md', 5],
+      ],
+      {},
+      [added('notes.md', 31)],
+    );
 
     const ask = (c: Chat, text: string) => this.#say(c, 'user', text);
     ask(page, 'Make a simple web page from books.csv, newest first.');
     ask(disk, 'What is using the most space on this Mac? Do not delete anything.');
     if (mode === 'quiet' || mode === 'away' || mode === 'error') {
-      for (const [c, name] of [[page, 'page'], [disk, 'disk']] as const) {
+      for (const [c, name] of [
+        [page, 'page'],
+        [disk, 'disk'],
+      ] as const) {
         this.#begin(c, name);
         this.tick(40, false);
         c.row.unread = false;
@@ -397,15 +678,44 @@ export class FakeClient implements Client {
       ask(queued, 'Tidy the files in my Downloads folder');
       this.#begin(queued);
       this.#next();
-      const long = make({ id: 'long', title: 'Explain why the nightly export of every customer invoice to the accountant keeps failing on the first day of each month' });
-      this.#past(long, `${'Averylongwordwithoutanyspaces'.repeat(6)} <img src=x onerror=alert(1)>`, `## What I found\n\nThe export runs before the month is closed. [The guide](https://example.org/guide) says to wait.\n\n1. Close the month\n2. Run the export\n\n\`\`\`\n${'a very long line of code '.repeat(12)}\n\`\`\``, 3 * DAY);
-      for (const [id, title, state, reason] of [['failed', 'Update the site footer', 'failed', 'Codex is signed out on your Mac.'], ['cut', 'Back up the photos', 'interrupted', 'Lemnos closed while this was running.'], ['held', 'Convert the logs to CSV', 'stopped', 'You stopped this. What was done so far is kept.']] as const) {
+      const long = make({
+        id: 'long',
+        title:
+          'Explain why the nightly export of every customer invoice to the accountant keeps failing on the first day of each month',
+      });
+      this.#past(
+        long,
+        `${'Averylongwordwithoutanyspaces'.repeat(6)} <img src=x onerror=alert(1)>`,
+        `## What I found\n\nThe export runs before the month is closed. [The guide](https://example.org/guide) says to wait.\n\n1. Close the month\n2. Run the export\n\n\`\`\`\n${'a very long line of code '.repeat(12)}\n\`\`\``,
+        3 * DAY,
+      );
+      for (const [id, title, state, reason] of [
+        ['failed', 'Update the site footer', 'failed', 'Codex is signed out on your Mac.'],
+        ['cut', 'Back up the photos', 'interrupted', 'Lemnos closed while this was running.'],
+        [
+          'held',
+          'Convert the logs to CSV',
+          'stopped',
+          'You stopped this. What was done so far is kept.',
+        ],
+      ] as const) {
         const c = make({ id, title });
-        this.#past(c, `${title}.`, 'I started on it.', 2 * DAY, [['read', 'Read the folder', 2]], { outcome: state, reason });
+        this.#past(c, `${title}.`, 'I started on it.', 2 * DAY, [['read', 'Read the folder', 2]], {
+          outcome: state,
+          reason,
+        });
         Object.assign(c.row, { state, reason });
       }
-      const waiting = make({ id: 'waiting', title: 'Check links on the site', profile: 'codex', harness: 'codex' });
-      this.#past(waiting, 'Check the links on my site.', 'I checked the first half.', DAY, [], { outcome: 'limited', reason: 'Codex reached its usage limit.' });
+      const waiting = make({
+        id: 'waiting',
+        title: 'Check links on the site',
+        profile: 'codex',
+        harness: 'codex',
+      });
+      this.#past(waiting, 'Check the links on my site.', 'I checked the first half.', DAY, [], {
+        outcome: 'limited',
+        reason: 'Codex reached its usage limit.',
+      });
       Object.assign(waiting.row, { state: 'waiting', resetsAt: resets });
     }
   }

@@ -1,0 +1,81 @@
+<!-- The scrolling conversation. It stays at the end while new words arrive, unless you left it. -->
+<script lang="ts">
+  import { findLastIndex } from '../lib/last';
+  import { busy } from '../lib/actions';
+  import { turns } from '../lib/conversation';
+  import { useShell } from '../lib/shell.svelte';
+  import Turn from './Turn.svelte';
+
+  let { id, column = false, end = $bindable(true), newchat }: { id: string | null; column?: boolean; end?: boolean; newchat?: import('svelte').Snippet } = $props();
+  const shell = useShell();
+  const view = $derived(id ? shell.store.views[id] : undefined);
+  const chat = $derived(shell.store.row(id));
+  const list = $derived(view ? turns(view) : []);
+  const running = $derived(view?.runs.find((r) => r.outcome === 'working'));
+  const places = new Map<string, number>();
+  let box = $state<HTMLDivElement>();
+  let inner = $state<HTMLDivElement>();
+  let shown: string | null | undefined;
+
+  const atEnd = () => !box || box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+  export const latest = () => {
+    if (box) box.scrollTop = box.scrollHeight;
+    end = true;
+  };
+  function scrolled() {
+    end = atEnd();
+    if (shown) {
+      if (end) places.delete(shown);
+      else places.set(shown, box!.scrollTop);
+    }
+  }
+
+  // Before the page changes, note whether we follow the end; after it, follow or restore.
+  $effect.pre(() => {
+    void list;
+    if (box && shown === id) end = atEnd();
+  });
+  $effect(() => {
+    void list;
+    if (!box || (id && !view)) return;
+    if (shown !== id) {
+      shown = id;
+      const at = id ? places.get(id) : 0;
+      box.scrollTop = at ?? box.scrollHeight;
+      end = atEnd();
+    } else if (end) box.scrollTop = box.scrollHeight;
+  });
+  $effect(() => {
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => end && box && id && (box.scrollTop = box.scrollHeight));
+    watch.observe(inner);
+    watch.observe(box!);
+    return () => watch.disconnect();
+  });
+</script>
+
+<div class="talk" bind:this={box} onscroll={scrolled}>
+  <div class="turns" bind:this={inner}>
+    {#if !id}
+      {@render newchat?.()}
+    {:else if chat}
+      {#each list as turn, i (turn.key)}
+        <Turn
+          {turn}
+          {chat}
+          {column}
+          tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
+          queued={!!running && busy(chat) && turn.message?.from === 'user' && turn.message.at > running.began}
+        />
+      {/each}
+    {/if}
+  </div>
+</div>
+
+<style>
+  .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
+  .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+  :global(.lm.mac) .talk { margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; }
+  :global(.lm.phone) .talk { overflow-x: hidden; scrollbar-gutter: auto; touch-action: pan-y; padding: 24px 20px 16px; }
+  :global(.lm.phone) .turns { display: block; padding: 0; }
+</style>

@@ -1,5 +1,7 @@
 // A chat's view as the turns a screen draws, and how a newer part is added to what is held.
+
 import type { ChatView, FileChange, Message, RunRow, Step } from './contract';
+import { findLast, findLastIndex } from './last';
 
 const byId = <T extends { id: string }>(old: T[], next: T[]): T[] => {
   const map = new Map(old.map((x) => [x.id, x]));
@@ -17,7 +19,13 @@ export function merge(old: ChatView, next: ChatView): ChatView {
   };
 }
 
-export type Turn = { key: string; message?: Message; run?: RunRow; steps: Step[]; files: FileChange[] };
+export type Turn = {
+  key: string;
+  message?: Message;
+  run?: RunRow;
+  steps: Step[];
+  files: FileChange[];
+};
 
 /** The files the harness named: what its steps reported, then any the run lists besides. */
 export function reported(steps: Step[], run?: RunRow): FileChange[] {
@@ -46,11 +54,11 @@ export function turns(view: ChatView): Turn[] {
   for (const run of view.runs) {
     const steps = view.steps.filter((s) => s.run === run.id);
     const full = { run, steps, files: reported(steps, run) };
-    const answer = list.findLast((t) => t.message?.from === 'ai' && t.message.run === run.id);
+    const answer = findLast(list, (t) => t.message?.from === 'ai' && t.message.run === run.id);
     if (answer) Object.assign(answer, full);
     else {
       // No words yet: the run stands after the last thing said before it began.
-      const after = list.findLastIndex((t) => (t.message?.at ?? t.run!.began) <= run.began);
+      const after = findLastIndex(list, (t) => (t.message?.at ?? t.run!.began) <= run.began);
       list.splice(after + 1, 0, { key: run.id, ...full });
     }
   }

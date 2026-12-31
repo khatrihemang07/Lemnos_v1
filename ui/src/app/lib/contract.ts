@@ -139,18 +139,18 @@ export type Acts = {
     input: { chat?: string; text: string; profile?: string; model?: string; folder?: string };
     answer: string;
   };
-  stop: { input: OneChat; answer: void };
-  stopAll: { input: Nothing; answer: void };
-  carryOn: { input: OneChat; answer: void };
-  giveTo: { input: { chat: string; profile: string; model?: string }; answer: void };
-  wait: { input: OneChat; answer: void };
-  cancelWait: { input: OneChat; answer: void };
-  rename: { input: { chat: string; title: string }; answer: void };
-  pin: { input: { chat: string; on: boolean }; answer: void };
-  archive: { input: { chat: string; on: boolean }; answer: void };
-  read: { input: { chat: string; on: boolean }; answer: void };
-  delete: { input: OneChat; answer: void };
-  deleteAll: { input: Nothing; answer: void };
+  stop: { input: OneChat; answer: undefined };
+  stopAll: { input: Nothing; answer: undefined };
+  carryOn: { input: OneChat; answer: undefined };
+  giveTo: { input: { chat: string; profile: string; model?: string }; answer: undefined };
+  wait: { input: OneChat; answer: undefined };
+  cancelWait: { input: OneChat; answer: undefined };
+  rename: { input: { chat: string; title: string }; answer: undefined };
+  pin: { input: { chat: string; on: boolean }; answer: undefined };
+  archive: { input: { chat: string; on: boolean }; answer: undefined };
+  read: { input: { chat: string; on: boolean }; answer: undefined };
+  delete: { input: OneChat; answer: undefined };
+  deleteAll: { input: Nothing; answer: undefined };
   export: { input: Nothing; answer: unknown };
 };
 
@@ -185,7 +185,10 @@ export type MenuItem =
   | '-';
 
 export interface Client {
-  query<N extends keyof Queries>(name: N, input: Queries[N]['input']): Promise<Queries[N]['answer']>;
+  query<N extends keyof Queries>(
+    name: N,
+    input: Queries[N]['input'],
+  ): Promise<Queries[N]['answer']>;
   act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']>;
   /** Called after anything changes, the device's state included. Returns the way to stop. */
   onChange(listener: () => void): () => void;

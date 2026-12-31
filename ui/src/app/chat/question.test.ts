@@ -111,9 +111,9 @@ describe('an unsent answer', () => {
     await go(TITLE);
     const radio = await screen.findByRole('radio', { name: /Thursday/ });
     expect(radio.getAttribute('aria-checked')).toBe('true');
-    expect(
-      screen.getAllByRole<HTMLInputElement>('textbox', { name: /own words/ })[1]!.value,
-    ).toBe('Juice');
+    expect(screen.getAllByRole<HTMLInputElement>('textbox', { name: /own words/ })[1]!.value).toBe(
+      'Juice',
+    );
   });
 });
 
@@ -161,9 +161,7 @@ describe('a question taller than the view', () => {
       this: Element,
     ) {
       // The view starts at 0, the question 500 px above its end.
-      const top = this.classList.contains('question')
-        ? 500 - this.closest('.talk')!.scrollTop
-        : 0;
+      const top = this.classList.contains('question') ? 500 - this.closest('.talk')!.scrollTop : 0;
       return { top, bottom: top, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
     });
     await open();

@@ -67,7 +67,7 @@
       <div class="gone"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(id)}>Give it to {heir.name}</button>{/if}</div>
     {/if}
     <div class="box">
-      <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running && !(chat && takes(chat)) ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
+      <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running && !(chat && takes(chat)) ? 'Next message' : 'Message'} oninput={typed}></textarea>
       <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft(id, t)} />
       <button class="ainame" data-who="chat" aria-label="{who.name}, {modelName(who.model)}" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}><span>{who.name}</span><small>{modelName(who.model)}</small></button>
       <button class="send" disabled={shell.away || (gone && !stopping)} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>

@@ -9,7 +9,7 @@
   import AwayNote from '../states/AwayNote.svelte';
   import NewWaiting from '../states/NewWaiting.svelte';
   import NoProfile from '../states/NoProfile.svelte';
-  import { clock, groups, headline, plain, profileName } from '../lib/words';
+  import { clock, groups, headline, plain, profileName, steps as stepWords } from '../lib/words';
   import { homeList } from './list';
   import { detail, rowWords } from './model';
 
@@ -117,7 +117,7 @@
               {#if c}
                 <p>
                   {detail(c, shell.store.views[c.id])}
-                  {#if c.state === 'working' && !shell.away}<span class="seg" role="img" aria-label="{steps(c)} steps done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}
+                  {#if c.state === 'working' && !shell.away}<span class="seg" role="img" aria-label="{stepWords(steps(c))} done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}
                   <small class="with">{chosen(c)}</small>
                 </p>
                 <span class="a">

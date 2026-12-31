@@ -4,7 +4,7 @@
   import type { ChatRow } from '../lib/contract';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { firstSentence, groups, HARNESS, status } from '../lib/words';
+  import { firstSentence, groups, HARNESS, needing, status } from '../lib/words';
 
   const shell = useShell();
   const g = $derived(groups(shell.store.rows));
@@ -44,9 +44,9 @@
   <div class="sidehead">
     <h1>Chats</h1>
     <button class="btn" onclick={() => shell.fresh()}>New chat <span class="k">⌥T</span></button>
-    <button class="btn toggle" aria-expanded={!shell.nolist} aria-label="{shell.nolist ? 'Show' : 'Hide'} chats" title="{shell.nolist ? 'Show' : 'Hide'} chats" onclick={() => shell.toggleList()}>
+    <button class="btn toggle" aria-expanded={!shell.nolist} aria-label={shell.nolist ? needing('Show chats', g.needs.length) : 'Hide chats'} title="{shell.nolist ? 'Show' : 'Hide'} chats" onclick={() => shell.toggleList()}>
       <Icon name={shell.nolist ? 'side' : 'sideOn'} /><span class="k">⌘B</span>
-      {#if shell.nolist && g.needs.length}<i class="need-dot"></i>{/if}
+      {#if shell.nolist && g.needs.length}<i class="need-dot" aria-hidden="true"></i>{/if}
     </button>
   </div>
   <div class="listbox" inert={shell.nolist}>

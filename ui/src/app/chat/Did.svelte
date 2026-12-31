@@ -39,7 +39,7 @@
 </p>
 <h3>Steps</h3>
 {#if steps.length}
-  {#if steps.length < count}<p class="sub">Reading {count - steps.length} earlier steps</p>{/if}
+  {#if steps.length < count}<p class="sub">Reading {count - steps.length} earlier {count - steps.length === 1 ? 'step' : 'steps'}</p>{/if}
   <ul class="tl">
     {#each steps as s (s.id)}
       <li>

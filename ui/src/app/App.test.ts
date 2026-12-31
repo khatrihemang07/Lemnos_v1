@@ -32,7 +32,7 @@ describe('Home', () => {
     );
     expect(places.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Home',
-      'Chat',
+      'Chat, 2 need you',
       'Activity',
       'Analysis',
     ]);

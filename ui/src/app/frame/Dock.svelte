@@ -1,18 +1,19 @@
 <!-- The floating dock, or the labelled rail by choice. -->
 <script lang="ts">
   import { type Place, useShell } from '../lib/shell.svelte';
+  import { groups, needing } from '../lib/words';
   import Icon from './Icon.svelte';
 
   let { places }: { places: [Place, string, number][] } = $props();
   const shell = useShell();
-  const needs = $derived(shell.store.rows.some((r) => r.unread || ['limited', 'failed', 'interrupted'].includes(r.state)));
+  const needs = $derived(groups(shell.store.rows).needs.length);
 </script>
 
 <nav class="dock" aria-label="Places">
   {#each places as [id, title, n] (id)}
-    <button data-dock={id} aria-label={title} aria-current={shell.place === id ? 'page' : undefined} onclick={() => shell.go(id)}>
+    <button data-dock={id} aria-label={id === 'chat' ? needing(title, needs) : title} aria-current={shell.place === id ? 'page' : undefined} onclick={() => shell.go(id)}>
       <Icon name={id} /><span>{title}</span>
-      {#if id === 'chat' && needs}<i class="need-dot"></i>{/if}
+      {#if id === 'chat' && needs}<i class="need-dot" aria-hidden="true"></i>{/if}
       <kbd>{n}</kbd>
     </button>
   {/each}

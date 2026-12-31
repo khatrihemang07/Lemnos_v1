@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Place, useShell } from '../lib/shell.svelte';
-  import { groups } from '../lib/words';
+  import { groups, needing } from '../lib/words';
   import Icon from './Icon.svelte';
 
   let { places }: { places: [Place, string, number][] } = $props();
@@ -13,9 +13,9 @@
 <nav aria-label="Places" style="grid-template-columns: repeat({places.length}, 1fr)">
   {#if at >= 0}<i class="glide" style="left: calc({((at + 0.5) / places.length) * 100}% - 28px)"></i>{/if}
   {#each places as [id, title] (id)}
-    <button class:cur={shell.place === id} aria-current={shell.place === id ? 'page' : undefined} onclick={() => shell.go(id)}>
+    <button class:cur={shell.place === id} aria-current={shell.place === id ? 'page' : undefined} aria-label={id === 'chat' ? needing(title, needs.length) : title} onclick={() => shell.go(id)}>
       <span class="pill"><Icon name={id} /></span>{title}
-      {#if id === 'chat' && needs.length}<span class="badge" class:good={!stuck} aria-label="{needs.length} need you">{needs.length}</span>{/if}
+      {#if id === 'chat' && needs.length}<span class="badge" class:good={!stuck} aria-hidden="true">{needs.length}</span>{/if}
     </button>
   {/each}
 </nav>

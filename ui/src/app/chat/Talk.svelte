@@ -82,7 +82,6 @@
           {column}
           {beside}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
-          queued={busy(chat) && turn.message?.from === 'user' && turn.message.state === 'sent'}
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}

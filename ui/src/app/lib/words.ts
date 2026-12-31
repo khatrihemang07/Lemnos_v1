@@ -90,6 +90,12 @@ export function groups(rows: ChatRow[]): Groups {
   return { needs, working, rest: sorted.filter((r) => !working.includes(r) && !needs.includes(r)) };
 }
 
+export const steps = (n: number): string => `${n} ${n === 1 ? 'step' : 'steps'}`;
+
+/** The name of a button that carries the dot or the count of what needs you. */
+export const needing = (title: string, n: number): string =>
+  n ? `${title}, ${n} ${n === 1 ? 'needs' : 'need'} you` : title;
+
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n: number): string => NUMBERS[n] ?? String(n);
 

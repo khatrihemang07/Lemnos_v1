@@ -1,13 +1,7 @@
 // An engine with invented data, for tests and the dev page.
-import type {
-  ActivityFilter,
-  Analysis,
-  Client,
-  Harness,
-  Profile,
-  RunRow,
-  Step,
-} from '../lib/contract';
+
+import type { Analysis } from '../analysis/types';
+import type { ActivityFilter, Client, Harness, Profile, RunRow, Step } from '../lib/contract';
 import { stepMatches } from './logic';
 
 export const NOW = new Date(2026, 11, 31, 12, 0).getTime();
@@ -237,7 +231,7 @@ export const RUNS: Fake[] = [
   ),
 ];
 
-export function analysisOf(days: 7 | 30, harness?: Harness): Analysis {
+export function analysisOf(days: 7 | 30, harness?: Harness, day?: string): Analysis {
   let seed = 11;
   const rnd = () => {
     seed = (seed * 16807) % 2147483647;
@@ -302,7 +296,8 @@ export function analysisOf(days: 7 | 30, harness?: Harness): Analysis {
   const span = all.filter((t) => t.b < days && (!harness || t.ai === harness));
   const before = all.filter((t) => t.b >= days && t.b < days * 2 && (!harness || t.ai === harness));
   const sum = (l: T[]) => l.reduce((a, t) => a + t.usd, 0);
-  const failed = span.filter((t) => t.end === 'failed');
+  const alone = day ? span.filter((t) => iso(t.b) === day) : span;
+  const failed = alone.filter((t) => t.end === 'failed');
   return {
     usd: sum(span),
     previousUsd: sum(before),
@@ -313,10 +308,10 @@ export function analysisOf(days: 7 | 30, harness?: Harness): Analysis {
       const byHarness: Partial<Record<Harness, number>> = {};
       for (const t of span.filter((x) => x.b === b))
         byHarness[t.ai] = (byHarness[t.ai] ?? 0) + t.usd;
-      return { day: iso(b), byHarness };
+      return { day: iso(b), runs: span.filter((x) => x.b === b).length, byHarness };
     }),
     harnesses: AIS.map((ai) => {
-      const l = span.filter((t) => t.ai === ai);
+      const l = alone.filter((t) => t.ai === ai);
       const times = l.map((t) => t.secs).sort((a, b) => a - b);
       return {
         harness: ai,
@@ -326,14 +321,15 @@ export function analysisOf(days: 7 | 30, harness?: Harness): Analysis {
         usdPerRun: l.length ? sum(l) / l.length : undefined,
       };
     }).filter((h) => h.runs),
-    failures: WHY.map((reason) => ({
-      reason,
-      runs: failed.filter((t) => t.why === reason).length,
-      last: 'locked',
-    }))
+    failures: WHY.map((reason) => {
+      const these = failed.filter((t) => t.why === reason);
+      const byHarness: Partial<Record<Harness, number>> = {};
+      for (const t of these) byHarness[t.ai] = (byHarness[t.ai] ?? 0) + 1;
+      return { reason, runs: these.length, last: 'locked', byHarness };
+    })
       .filter((f) => f.runs)
       .sort((a, b) => b.runs - a.runs),
-    longest: [...span]
+    longest: [...alone]
       .sort((a, b) => b.secs - a.secs)
       .slice(0, 5)
       .map((t, i) => ({
@@ -373,6 +369,7 @@ export function fakeClient(state: FakeState = {}) {
         id?: string;
         after?: number;
         days?: 7 | 30;
+        day?: string;
         harness?: Harness;
       };
       if (name === 'activity') {
@@ -418,7 +415,7 @@ export function fakeClient(state: FakeState = {}) {
             failures: [],
             longest: [],
           };
-        return analysisOf(q.days!, q.harness);
+        return analysisOf(q.days!, q.harness, q.day);
       }
       return [];
     },

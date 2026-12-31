@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { dayName } from '../activity/format';
+  import type { MenuItem } from '../lib/contract';
   import Menu from '../activity/Menu.svelte';
   import { menus, pointOf } from '../activity/menus.svelte';
   import type { PairedDevice } from './engine';
@@ -59,13 +60,22 @@
     model.attempt(async () => {
       model.devices = await model.engine.call('device_rename', { id, name });
     });
+  const itemsFor = (d: PairedDevice): MenuItem[] => [
+    { label: 'Rename', run: () => (renaming = d.id) },
+    '-',
+    { label: 'Remove', danger: true, run: () => ask(d.id) },
+  ];
+  function more(e: MouseEvent, d: PairedDevice) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu.show(itemsFor(d), r.left, r.bottom + 4, !e.detail);
+  }
   function context(e: MouseEvent) {
     const row = (e.target as Element).closest<HTMLElement>('[data-dev]');
     const d = row && list.find((x) => x.id === row.dataset.dev);
     if (phone || !d) return;
     e.preventDefault();
     const at = pointOf(e, row);
-    menu.show([{ label: 'Rename', run: () => (renaming = d.id) }, '-', { label: 'Remove', danger: true, run: () => ask(d.id) }], at.x, at.y, at.keyboard);
+    menu.show(itemsFor(d), at.x, at.y, at.keyboard);
   }
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && confirm) {
@@ -98,6 +108,7 @@
               <div class="se-devacts">
                 {#if phone}<button class="se-btn" aria-label="Rename {d.name}" onclick={() => (renaming = d.id)}>Rename</button>{/if}
                 <button class="se-btn" data-k="ask-{d.id}" aria-label="Remove {d.name}" onclick={() => ask(d.id)}>Remove</button>
+                {#if !phone}<button class="se-more" aria-label="More for {d.name}" aria-haspopup="menu" onclick={(e) => more(e, d)}>⋯</button>{/if}
               </div>
             </div>
           {/if}

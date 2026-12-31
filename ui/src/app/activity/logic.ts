@@ -1,13 +1,29 @@
 import type { ActivityFilter, RunRow, Step } from '../lib/contract';
+import type { ActivityEntry } from '../settings/engine';
 import { dayName, plural } from './format';
 
-export function byDay(runs: RunRow[], now = Date.now()) {
-  const groups: { day: string; runs: RunRow[] }[] = [];
-  for (const run of [...runs].sort((a, b) => b.began - a.began)) {
-    const day = dayName(run.began, now);
+export type AppEvent = ActivityEntry & { time: number };
+
+/** The engine's own Activity, less what only repeats a chat act: that run is listed already. */
+export const eventsOf = (entries: ActivityEntry[]): AppEvent[] =>
+  entries.filter((e) => e.module !== 'chat').map((e) => ({ ...e, time: new Date(e.at).getTime() }));
+
+export type Row = { run: RunRow; event?: undefined } | { event: AppEvent; run?: undefined };
+
+const when = (r: Row) => r.run?.began ?? r.event!.time;
+
+/** Runs and events newest first under day names. Events below `floor` wait for older runs. */
+export function interleave(runs: RunRow[], events: AppEvent[], floor: number, now = Date.now()) {
+  const rows: Row[] = [
+    ...runs.map((run) => ({ run })),
+    ...events.filter((e) => e.time >= floor).map((event) => ({ event })),
+  ].sort((a, b) => when(b) - when(a));
+  const groups: { day: string; items: Row[] }[] = [];
+  for (const row of rows) {
+    const day = dayName(when(row), now);
     const last = groups.at(-1);
-    if (last?.day === day) last.runs.push(run);
-    else groups.push({ day, runs: [run] });
+    if (last?.day === day) last.items.push(row);
+    else groups.push({ day, items: [row] });
   }
   return groups;
 }

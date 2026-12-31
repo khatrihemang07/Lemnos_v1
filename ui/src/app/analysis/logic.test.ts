@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Analysis } from '../lib/contract';
 import { adviceHead, byDays, compare, costHead, dayLabel, niceScale, troubleHead } from './logic';
+import type { Analysis } from './types';
 
 const a = (over: Partial<Analysis> = {}): Analysis => ({
   usd: 5,
@@ -45,10 +45,15 @@ describe('cost heading', () => {
   });
   it('speaks of one day', () => {
     const now = new Date(2026, 11, 31, 12).getTime();
-    const day = { day: '2026-12-30', byHarness: { claude: 1, codex: 0.5 } };
-    expect(costHead(a(), 7, undefined, day, now)).toBe('$1.50 yesterday.');
-    expect(dayLabel(day, false, now)).toBe('Yesterday: $1.50. Claude $1.00, Codex $0.50');
-    expect(dayLabel({ day: '2026-12-31', byHarness: {} }, false, now)).toBe('Today: no cost given');
+    const day = { day: '2026-12-30', runs: 3, byHarness: { claude: 1, codex: 0.5 } };
+    expect(costHead(a(), 7, undefined, day, now)).toBe('$1.50 yesterday, for 3 tasks.');
+    expect(dayLabel(day, false, now)).toBe('Yesterday: $1.50, 3 tasks. Claude $1.00, Codex $0.50');
+    expect(dayLabel({ day: '2026-12-31', runs: 0, byHarness: {} }, false, now)).toBe(
+      'Today: no tasks',
+    );
+    expect(dayLabel({ day: '2026-12-31', runs: 1, byHarness: {} }, false, now)).toBe(
+      'Today: 1 task, no cost given',
+    );
   });
 });
 
@@ -98,8 +103,8 @@ describe('trouble heading', () => {
         a({
           harnesses: [h('claude', 9, 6)],
           failures: [
-            { reason: 'Signed out', runs: 2, last: 'r1' },
-            { reason: 'Limit', runs: 1, last: 'r2' },
+            { reason: 'Signed out', runs: 2, last: 'r1', byHarness: {} },
+            { reason: 'Limit', runs: 1, last: 'r2', byHarness: {} },
           ],
         }),
       ),
@@ -114,9 +119,9 @@ describe('chart', () => {
   });
   it('fills each day of the period, oldest first', () => {
     const now = new Date(2026, 11, 31, 12).getTime();
-    const days = byDays([{ day: '2026-12-30', byHarness: { claude: 1 } }], 7, now);
+    const days = byDays([{ day: '2026-12-30', runs: 2, byHarness: { claude: 1 } }], 7, now);
     expect(days).toHaveLength(7);
-    expect(days.at(-1)).toEqual({ day: '2026-12-31', byHarness: {} });
+    expect(days.at(-1)).toEqual({ day: '2026-12-31', runs: 0, byHarness: {} });
     expect(days.at(-2)?.byHarness.claude).toBe(1);
   });
 });

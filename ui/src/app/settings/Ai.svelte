@@ -138,6 +138,10 @@
       { label: 'Remove', danger: true, off: c.isDefault, run: () => void remove(c) },
     ];
   }
+  function more(e: MouseEvent, c: AiConnection) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu.show(itemsFor(c), r.left, r.bottom + 4, !e.detail);
+  }
   function context(e: MouseEvent) {
     const t = e.target as Element;
     const row = t.closest<HTMLElement>('[data-prof]');
@@ -231,9 +235,12 @@
                 {#if c.target.kind === 'tool' && modelsOf(c).length}
                   {@render radios(`model-${c.id}`, `Default model for ${c.name}`, 'se-seg se-wrap', modelsOf(c).map((m) => [m, m]), modelOf(c), (m) => void save(c, { model: m }))}
                 {/if}
+                <span class="se-tail">
                 <button class="se-btn" data-k="test-{c.id}" aria-label="Test {c.name}" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : 'Test'}</button>
                 <span class="se-mk">
                   {#if c.isDefault}<span class="se-isdef">Default</span>{:else}<button class="se-btn" aria-label="Make {c.name} the default" onclick={() => makeDefault(c)}>Make default</button>{/if}
+                </span>
+                <button class="se-more" data-k="more-{c.id}" aria-label="More for {c.name}" aria-haspopup="menu" onclick={(e) => more(e, c)}>⋯</button>
                 </span>
               </div>
             {/each}

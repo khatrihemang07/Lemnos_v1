@@ -97,7 +97,27 @@ export type Outcome = { message: string; undo: UndoToken | null };
 /** NEW: what is kept on the Mac, in bytes. */
 export type StorageInfo = { chats: number; activity: number; settings: number };
 
+/** One entry of the engine's own Activity: what was done on the app and its devices. */
+export type ActivityEntry = {
+  id: number;
+  /** Absent for Lemnos itself; `chat` for what a chat did. */
+  module: string | null;
+  title: string;
+  detail: string;
+  /** Local date and time, such as `2026-12-26T10:20`. */
+  at: string;
+  device: string;
+  state: 'done' | 'failed' | 'unconfirmed' | 'started';
+  /** How many times in a row, for repeated failures. */
+  count: number;
+};
+export type ActivityPage = { entries: ActivityEntry[]; next: number | null };
+
 export type EngineApi = {
+  activity_page: {
+    params: { before?: number; words?: string };
+    result: ActivityPage;
+  };
   engine_info: { params: null; result: EngineInfo };
   settings_get: { params: null; result: CoreSettings };
   settings_set: { params: { patch: Partial<CoreSettings> }; result: CoreSettings };

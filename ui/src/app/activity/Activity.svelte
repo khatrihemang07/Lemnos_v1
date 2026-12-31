@@ -4,43 +4,52 @@
   import Detail from './Detail.svelte';
   import { clock, dayName, dur, profileName } from './format';
   import Icon from './Icon.svelte';
-  import { byDay, mergeSteps, outcomeLine } from './logic';
+  import { type AppEvent, eventsOf, interleave, mergeSteps, outcomeLine } from './logic';
   import Marked from './Marked.svelte';
   import Menu from './Menu.svelte';
   import { menus, pointOf } from './menus.svelte';
   import Screen from './Screen.svelte';
   import Sheet from './Sheet.svelte';
+  import type { ActivityEntry, Engine } from '../settings/engine';
   import './activity.css';
 
   let {
     client,
+    engine,
     phone = client.device().kind === 'android',
     toast = () => {},
     openChat,
     now = () => Date.now(),
   }: {
     client: Client;
+    /** For app and device events, which the chat contract does not have. */
+    engine?: Engine;
     phone?: boolean;
     toast?: (text: string) => void;
     openChat?: (chat: string) => void;
     now?: () => number;
   } = $props();
 
-  const FILTERS: [ActivityFilter, string][] = [
+  type Filter = ActivityFilter | 'app';
+  const FILTERS: [Filter, string][] = untrack(() => [
     ['all', 'All'],
     ['files', 'Files changed'],
     ['commands', 'Commands'],
     ['web', 'Web'],
     ['trouble', 'Trouble'],
-  ];
-  const nameOf = (f: ActivityFilter) => FILTERS.find((x) => x[0] === f)?.[1] ?? '';
+    ...(engine ? ([['app', 'App and devices']] as [Filter, string][]) : []),
+  ]);
+  const nameOf = (f: Filter) => FILTERS.find((x) => x[0] === f)?.[1] ?? '';
   const menu = menus(() => client);
 
-  let filter = $state<ActivityFilter>('all');
+  let filter = $state<Filter>('all');
   let q = $state('');
   let runs = $state.raw<RunRow[]>([]);
   let counts = $state.raw<Partial<Record<ActivityFilter, number>>>({});
   let more = $state(false);
+  let entries = $state.raw<ActivityEntry[]>([]);
+  let next = $state<number | null>(null);
+  let eventsFailed = $state(false);
   let loaded = $state(false);
   let failed = $state(false);
   let profiles = $state.raw<Profile[]>([]);
@@ -58,16 +67,56 @@
   let listTop = 0;
   let asked = 0;
 
-  const groups = $derived(byDay(runs, time));
+  const events = $derived(eventsOf(entries));
+  const shownRuns = $derived(filter === 'app' ? [] : runs);
+  const shownEvents = $derived<AppEvent[]>(filter === 'all' || filter === 'app' ? events : []);
+  const floor = $derived(filter === 'all' && more ? (runs.at(-1)?.began ?? 0) : 0);
+  const groups = $derived(interleave(shownRuns, shownEvents, floor, time));
+  const canOlder = $derived(filter === 'app' ? !!next : more || (filter === 'all' && !!next));
   const current = $derived(
-    phone ? (paged ? selected : null) : (runs.find((r) => r.id === selected)?.id ?? runs[0]?.id ?? null),
+    phone
+      ? paged ? selected : null
+      : (shownRuns.find((r) => r.id === selected)?.id ?? shownRuns[0]?.id ?? null),
   );
+  const countOf = (f: Filter) => {
+    const apps = `${events.length}${next ? '+' : ''}`;
+    if (f === 'app') return apps;
+    const n = counts[f];
+    if (n === undefined) return '';
+    return f === 'all' ? `${n + events.length}${next ? '+' : ''}` : String(n);
+  };
   const shown = $derived(detail && detail.run.id === current ? detail : null);
 
+  const asChat = (): ActivityFilter => (filter === 'app' ? 'all' : filter);
+  const timeOf = (e: ActivityEntry | undefined) => (e ? new Date(e.at).getTime() : 0);
+
+  /** Events reach back as far as the runs read, so that they sit between them. */
+  async function loadEvents(mine: number, reach: number) {
+    if (!engine) return;
+    const words = q || undefined;
+    try {
+      let page = await engine.call('activity_page', { words });
+      let list = page.entries;
+      for (let i = 0; i < 20 && page.next && reach && timeOf(list.at(-1)) > reach; i++) {
+        page = await engine.call('activity_page', { words, before: page.next });
+        list = [...list, ...page.entries];
+      }
+      if (mine !== asked) return;
+      // Older pages already read stay below the newest.
+      const oldest = timeOf(list.at(-1));
+      const held = page.next ? entries.filter((e) => timeOf(e) < oldest) : [];
+      entries = [...list, ...held];
+      if (!held.length) next = page.next;
+      eventsFailed = false;
+    } catch {
+      if (mine === asked) eventsFailed = true;
+    }
+  }
   async function load() {
     const mine = ++asked;
+    let reach = 0;
     try {
-      const answer = await client.query('activity', { filter, search: q || undefined });
+      const answer = await client.query('activity', { filter: asChat(), search: q || undefined });
       if (mine !== asked) return;
       // Older pages already read stay below the newest.
       const oldest = answer.runs.at(-1)?.began ?? 0;
@@ -75,18 +124,27 @@
       runs = [...answer.runs, ...older];
       counts = answer.counts;
       if (!older.length) more = answer.more;
+      reach = more ? (runs.at(-1)?.began ?? 0) : 0;
       failed = false;
     } catch {
       if (mine === asked) failed = true;
     }
-    loaded = true;
+    await loadEvents(mine, reach);
+    if (mine === asked) loaded = true;
   }
   async function older() {
-    const before = runs.at(-1)?.began;
     try {
-      const answer = await client.query('activity', { filter, search: q || undefined, before });
-      runs = [...runs, ...answer.runs];
-      more = answer.more;
+      if (filter !== 'app' && more) {
+        const before = runs.at(-1)?.began;
+        const answer = await client.query('activity', { filter: asChat(), search: q || undefined, before });
+        runs = [...runs, ...answer.runs];
+        more = answer.more;
+        if (more) await loadEvents(asked, runs.at(-1)?.began ?? 0);
+      } else if (engine && next) {
+        const page = await engine.call('activity_page', { words: q || undefined, before: next });
+        entries = [...entries, ...page.entries];
+        next = page.next;
+      }
     } catch {
       toast('Could not read older activity');
     }
@@ -103,11 +161,14 @@
       if (current === id) detailFailed = true;
     }
   }
-  function narrow(next: { filter?: ActivityFilter; q?: string }) {
-    filter = next.filter ?? filter;
-    q = next.q ?? q;
+  function narrow(to: { filter?: Filter; q?: string }) {
+    filter = to.filter ?? filter;
+    q = to.q ?? q;
     opened = {};
     runs = [];
+    entries = [];
+    next = null;
+    loaded = false;
     void load();
   }
 
@@ -161,7 +222,7 @@
   function filterMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     menu.show(
-      FILTERS.map(([id, label]) => ({ label, key: String(counts[id] ?? ''), check: filter === id, run: () => narrow({ filter: id }) })),
+      FILTERS.map(([id, label]) => ({ label, key: countOf(id), check: filter === id, run: () => narrow({ filter: id }) })),
       r.left,
       r.bottom + 8,
       !e.detail,
@@ -228,9 +289,9 @@
 </script>
 
 {#snippet list()}
-  {#if failed && !runs.length}
-    <div class="ac-empty"><p role="alert">Could not read activity.</p><button class="ac-btn" onclick={() => load()}>Try again</button></div>
-  {:else if !runs.length && loaded}
+  {#if (filter === 'app' ? eventsFailed : failed) && !groups.length}
+    <div class="ac-empty"><p role="alert">{filter === 'app' ? 'Could not read app and device events.' : 'Could not read activity.'}</p><button class="ac-btn" onclick={() => load()}>Try again</button></div>
+  {:else if !groups.length && loaded && !canOlder}
     {#if q || filter !== 'all'}
       <div class="ac-empty"><p>Nothing matches.</p><button class="ac-btn" onclick={() => narrow({ q: '', filter: 'all' })}>Clear search and filters</button></div>
     {:else}
@@ -239,7 +300,12 @@
   {:else}
     {#each groups as g (g.day)}
       <h2 class="ac-day">{g.day}</h2>
-      {#each g.runs as r (r.id)}
+      {#each g.items as item (item.run ? item.run.id : `e${item.event.id}`)}
+        {#if item.event}
+          {@const e = item.event}
+          <div class="ac-event" class:ac-need={e.state === 'failed'}><Icon name="other" /><span>{clock(e.time)} <Marked text={e.title} {q} />{#if e.detail}, <Marked text={e.detail} {q} />{/if}{e.count > 1 ? `, ${e.count} times` : ''}</span></div>
+        {:else}
+        {@const r = item.run}
         {@const out = outcomeLine(r)}
         <button class="ac-item" data-run={r.id} aria-current={phone ? undefined : r.id === current} onclick={() => openRun(r.id)}>
           <b><Marked text={r.title} {q} /></b>
@@ -250,19 +316,20 @@
           {/if}
           <small class="ac-out" class:ac-need={out.tone === 'need'} class:ac-live={out.tone === 'live'}>{out.text}</small>
         </button>
+        {/if}
       {/each}
     {/each}
-    {#if more}<button class="ac-btn ac-more" onclick={older}>Show older</button>{/if}
+    {#if canOlder}<button class="ac-btn ac-more" onclick={older}>Show older</button>{/if}
   {/if}
 {/snippet}
 
 {#snippet one()}
   {#if shown}
-    <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} {filter} {q} now={time} {opened} bind:all oncopy={(c) => copy(c)} />
+    <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} filter={asChat()} {q} now={time} {opened} bind:all oncopy={(c) => copy(c)} />
   {:else if detailFailed && current}
     <div class="ac-empty"><p role="alert">Could not read this task.</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
   {:else if !current && loaded}
-    <p class="ac-empty">No task to show.</p>
+    <p class="ac-empty">{filter === 'app' ? 'App and device events are listed on the left.' : 'No task to show.'}</p>
   {/if}
 {/snippet}
 
@@ -306,7 +373,7 @@
 {#if sheet}
   <Sheet title="Filter" {phone} onclose={() => (sheet = false)}>
     {#each FILTERS as [id, label] (id)}
-      <button class="ac-pick" onclick={() => { sheet = false; narrow({ filter: id }); }}><span>{label}{filter === id ? ', shown now' : ''}</span><span>{counts[id] ?? ''}</span></button>
+      <button class="ac-pick" onclick={() => { sheet = false; narrow({ filter: id }); }}><span>{label}{filter === id ? ', shown now' : ''}</span><span>{countOf(id)}</span></button>
     {/each}
   </Sheet>
 {/if}

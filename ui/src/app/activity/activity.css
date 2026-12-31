@@ -925,3 +925,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ac-root .ac-event span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

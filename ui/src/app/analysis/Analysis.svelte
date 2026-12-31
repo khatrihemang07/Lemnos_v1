@@ -5,9 +5,10 @@
   import { OUTCOMES } from '../activity/logic';
   import Screen from '../activity/Screen.svelte';
   import Sheet from '../activity/Sheet.svelte';
-  import type { Analysis, Client, Harness, RunRow } from '../lib/contract';
+  import type { Client, Harness, RunRow } from '../lib/contract';
   import Chart from './Chart.svelte';
   import { adviceHead, byDays, COLOR, compare, costHead, dayLabel, dayTime, ORDER, total, troubleHead } from './logic';
+  import { type Analysis, readAnalysis } from './types';
   import './analysis.css';
 
   let {
@@ -33,7 +34,7 @@
   const ais = $derived(ORDER.filter((h) => h !== 'address' || ownSeen));
   const period = $derived(data ? byDays(data.days, days, time) : []);
   const picked = $derived(period.find((d) => d.day === day));
-  const runs = $derived(data?.harnesses.reduce((a, h) => a + h.runs, 0) ?? 0);
+  const runs = $derived(period.reduce((a, d) => a + d.runs, 0));
   const rows = $derived([...(data?.harnesses ?? [])].filter((h) => h.runs).sort((a, b) => ORDER.indexOf(a.harness) - ORDER.indexOf(b.harness)));
   const columns = $derived(harness ? [harness] : ais);
   const average = $derived(period.reduce((a, d) => a + total(d), 0) / (period.length || 1));
@@ -44,7 +45,7 @@
   async function load() {
     const mine = ++asked;
     try {
-      const answer = await client.query('analysis', { days, harness: harness || undefined });
+      const answer = await readAnalysis(client, { days, harness: harness || undefined, day: day ?? undefined });
       if (mine !== asked) return;
       data = answer;
       failed = false;
@@ -59,6 +60,11 @@
     if (next.days) day = null;
     void load();
   }
+  function pick(next: string | null) {
+    if (next === day) return;
+    day = next;
+    void load();
+  }
   async function expand(reason: string, id: string) {
     open[reason] = !open[reason];
     if (!open[reason] || latest[id]) return;
@@ -68,7 +74,6 @@
       open[reason] = false;
     }
   }
-  const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
   const facts = (r: RunRow): [string, string][] => [
     ['AI', `${HARNESS_NAMES[r.harness]}${r.model ? `, ${r.model}` : ''}`],
@@ -132,12 +137,12 @@
         <div class="an-line">
           {#if picked}
             <p>{dayLabel(picked, data.estimated, time)}</p>
-            <button class="an-btn" onclick={() => (day = null)}>Show all days</button>
+            <button class="an-btn" onclick={() => pick(null)}>Show all days</button>
           {:else}
             <p class="an-sub">{runs ? `${plural(runs, 'task')}. ${phone ? 'Press or drag' : 'Press'} a day to see only that day.` : 'No tasks in this period.'}{data.unpriced ? ` ${plural(data.unpriced, 'task')} gave no cost.` : ''}</p>
           {/if}
         </div>
-        <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={(d) => (day = d)} />
+        <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={pick} />
         <div class="an-legend">
           {#each columns as h (h)}<span>{@render key(h)}{HARNESS_NAMES[h]}</span>{/each}
           <span><i class="an-dash" aria-hidden="true"></i>Average {data.estimated ? 'about ' : ''}{usd(average)} a day</span>
@@ -146,10 +151,10 @@
         {#if table}
           <div class="an-tablewrap">
             <table>
-              <thead><tr><th scope="col">Day</th>{#each columns as h (h)}<th scope="col">{HARNESS_NAMES[h]}</th>{/each}{#if !harness}<th scope="col">Total</th>{/if}</tr></thead>
+              <thead><tr><th scope="col">Day</th>{#each columns as h (h)}<th scope="col">{HARNESS_NAMES[h]}</th>{/each}{#if !harness}<th scope="col">Total</th>{/if}<th scope="col">Tasks</th></tr></thead>
               <tbody>
                 {#each [...period].reverse() as d (d.day)}
-                  <tr><th scope="row">{dayName(dayTime(d.day), time)}</th>{#each columns as h (h)}<td>{usd(d.byHarness[h] ?? 0)}</td>{/each}{#if !harness}<td>{usd(total(d))}</td>{/if}</tr>
+                  <tr><th scope="row">{dayName(dayTime(d.day), time)}</th>{#each columns as h (h)}<td>{usd(d.byHarness[h] ?? 0)}</td>{/each}{#if !harness}<td>{usd(total(d))}</td>{/if}<td>{d.runs}</td></tr>
                 {/each}
               </tbody>
             </table>
@@ -187,18 +192,14 @@
             <ul class="an-reasons">
               {#each data.failures as f (f.reason)}
                 <li>
-                  {#if isDay(f.last)}
-                    <div class="an-still"><span class="an-rtext"><span class="an-name">{f.reason}</span><span class="an-sub">Last {dayName(dayTime(f.last), time)}</span></span><b>{plural(f.runs, 'task')}</b></div>
-                  {:else}
                     <button class="an-reason an-press" aria-expanded={!!open[f.reason]} onclick={() => expand(f.reason, f.last)}>
                       <span class="an-chev" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5l5 5-5 5" /></svg></span>
-                      <span class="an-rtext"><span class="an-name">{f.reason}</span></span>
+                      <span class="an-rtext"><span class="an-name">{f.reason}</span><span class="an-sub">{#each ORDER.filter((h) => f.byHarness[h]) as h, i (h)}{#if i}<span class="an-sp"></span>{/if}{@render key(h)}{HARNESS_NAMES[h]} {f.byHarness[h]}{/each}</span></span>
                       <b>{plural(f.runs, 'task')}</b>
                     </button>
                     <ul class="an-sublist" hidden={!open[f.reason]}>
                       {#if latest[f.last]}<li><span class="an-sub">The latest</span>{@render runButton(latest[f.last]!)}</li>{/if}
                     </ul>
-                  {/if}
                 </li>
               {/each}
             </ul>

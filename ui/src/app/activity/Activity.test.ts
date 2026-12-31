@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { fakeEngine } from '../settings/fake';
 import Activity from './Activity.svelte';
 import { fakeClient, NOW } from './fake';
 
@@ -8,6 +9,7 @@ const open = async (over: { phone?: boolean; empty?: boolean; fail?: boolean } =
   const toast = vi.fn();
   const view = render(Activity, {
     client: fake.client,
+    engine: over.empty ? undefined : fakeEngine().engine,
     phone: !!over.phone,
     toast,
     now: () => NOW,
@@ -106,6 +108,19 @@ describe('Activity', () => {
     fake.changed();
     await screen.findByText('A late step');
     expect(container.querySelector('[data-step="helper-0"]')).toBeTruthy();
+  });
+
+  it('shows app and device events between runs, and alone under their filter', async () => {
+    const { container } = await open();
+    await screen.findByText(/Pixel paired/);
+    expect(container.textContent).not.toContain('Message sent');
+    await fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: /App and devices/ }));
+    await waitFor(() => expect(items(container)).toHaveLength(0));
+    expect(container.querySelectorAll('.ac-event').length).toBeGreaterThan(0);
+    expect(screen.getByText('App and device events are listed on the left.')).toBeTruthy();
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'browser' } });
+    await waitFor(() => expect(container.querySelectorAll('.ac-event')).toHaveLength(1));
   });
 
   it('has an empty and an error state', async () => {

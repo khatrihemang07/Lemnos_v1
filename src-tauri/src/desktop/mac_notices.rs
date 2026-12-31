@@ -2,10 +2,11 @@
 // The centre's delegate is an Objective-C class of our own, which Rust counts as unsafe.
 #![allow(unsafe_code)]
 
-use std::sync::{OnceLock, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
 use block2::{DynBlock, RcBlock};
+use lemnos_core::Engine;
 use lemnos_notices::{Notice, Words};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
@@ -68,7 +69,14 @@ define_class!(
             if let Some(app) = app {
                 super::show(app);
             }
-            notices::tapped(app, chat);
+            let engine = app.and_then(tauri::Manager::try_state::<Arc<Engine>>);
+            match engine.map(|engine| Arc::clone(&engine)) {
+                // A click that started Lemnos may wait for Chat: not on the main thread.
+                Some(engine) => {
+                    std::thread::spawn(move || notices::clicked(APP.get(), &engine, chat));
+                }
+                None => notices::tapped(app, chat),
+            }
             done.call(());
         }
     }

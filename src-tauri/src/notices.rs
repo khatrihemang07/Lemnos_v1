@@ -41,6 +41,14 @@ pub struct Status {
     pub permission: Permission,
     /// Whether the system restricts Lemnos in the background, so that notices may not come.
     pub restricted: bool,
+    /// Whether the system leaves Lemnos out of battery optimisation. Always so on a Mac.
+    pub exempt: bool,
+    /// How long the phone was last found to have paused Lemnos while it was to listen.
+    #[serde(rename = "pausedSeconds", skip_serializing_if = "Option::is_none")]
+    pub paused_seconds: Option<u64>,
+    /// When that was found, in Unix milliseconds.
+    #[serde(rename = "pausedAt", skip_serializing_if = "Option::is_none")]
+    pub paused_at: Option<i64>,
 }
 
 /// Where this device keeps its own choice.
@@ -109,6 +117,25 @@ pub fn tapped(app: Option<&AppHandle>, chat: String) {
     }
 }
 
+/// A notice was clicked on the Mac: its chat, or Home if that is gone.
+#[cfg(desktop)]
+pub fn clicked(app: Option<&AppHandle>, engine: &Engine, chat: String) {
+    tapped(app, lands(engine, chat));
+}
+
+/// `chat`, or an empty one for Home if there is no such chat.
+#[cfg(desktop)]
+fn lands(engine: &Engine, chat: String) -> String {
+    match engine.query(
+        lemnos_notices::MODULE,
+        "chat",
+        serde_json::json!({ "id": chat }),
+    ) {
+        Err(e) if e.code == lemnos_core::ErrorCode::NotFound => String::new(),
+        _ => chat,
+    }
+}
+
 /// Sets this device's choice if one is given, and answers with where notices stand. Turning
 /// them on asks the system for permission if it has not been asked; that answer is told as
 /// `notices-changed`.
@@ -129,11 +156,33 @@ pub fn status(app: &AppHandle, set: Option<bool>) -> Result<Status, AppError> {
         let _ = app;
         crate::phone::android::permission_and_restriction(ask)
     };
+    #[cfg(target_os = "android")]
+    let (exempt, paused) = {
+        let asleep = crate::phone::android::asleep();
+        (asleep.exempt, asleep.paused)
+    };
+    #[cfg(desktop)]
+    let (exempt, paused) = (true, None::<(u64, i64)>);
     Ok(Status {
         on: on(),
         permission,
         restricted,
+        exempt,
+        paused_seconds: paused.map(|(seconds, _)| seconds),
+        paused_at: paused.map(|(_, at)| at),
     })
+}
+
+/// Asks the person, in the system's own dialog, to leave Lemnos out of battery optimisation.
+#[cfg(target_os = "android")]
+pub fn ask_exemption(app: &AppHandle) -> Result<(), AppError> {
+    crate::phone::android::ask_exemption(app)
+}
+
+/// Only phones have battery optimisation to leave.
+#[cfg(not(target_os = "android"))]
+pub fn ask_exemption(_app: &AppHandle) -> Result<(), AppError> {
+    Err(AppError::validation("This device has nothing to ask."))
 }
 
 /// Opens the system's own page for Lemnos's notices, or for what it may do in the background.
@@ -204,7 +253,11 @@ pub fn look_at(
     now: &Moment,
 ) -> Option<(Vec<Notice>, Settings)> {
     let page = engine
-        .query(lemnos_notices::MODULE, "activity", serde_json::json!({}))
+        .query(
+            lemnos_notices::MODULE,
+            lemnos_notices::QUERY,
+            serde_json::json!({}),
+        )
         .ok()?;
     let core = serde_json::to_value(engine.settings()).unwrap_or_default();
     let settings = Settings::read(&core);

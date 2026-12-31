@@ -1,6 +1,7 @@
 package com.hemang.lemnos
 
 import android.app.Activity
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -65,6 +66,31 @@ class LinkPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: ActivityNotFoundException) {
       invoke.reject("The phone's settings could not be opened.")
     }
+  }
+
+  /**
+   * Android's own question whether Lemnos may be left out of battery optimisation, or Lemnos's
+   * page in the settings where there is none. Lemnos is not on Play, whose rules limit asking.
+   */
+  @SuppressLint("BatteryLife")
+  @Command
+  fun batteryExemption(invoke: Invoke) {
+    val app = Uri.fromParts("package", activity.packageName, null)
+    for (action in listOf(
+      Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+      Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+    )) {
+      try {
+        activity.startActivity(Intent(action, app))
+        invoke.resolve()
+        return
+      } catch (e: ActivityNotFoundException) {
+        // The next one.
+      } catch (e: SecurityException) {
+        // The next one.
+      }
+    }
+    invoke.reject("The phone's settings could not be opened.")
   }
 
   /** One line in logcat, which Rust cannot write to itself. Only the Sandbox asks. */

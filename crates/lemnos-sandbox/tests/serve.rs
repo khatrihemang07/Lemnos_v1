@@ -249,3 +249,75 @@ fn the_device_methods_are_answered_and_tailscale_is_never_found() {
     let page = ask("activity_page", Value::Null);
     assert_eq!(page["entries"][0]["title"], "Browser access");
 }
+
+/// The dev server, given real tools to find on its path and in its home folder, starts none.
+#[test]
+fn serve_starts_no_tool_it_could_find() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (home, marks) = (dir.path().join("home"), dir.path().join("started"));
+    let bins = home.join(".local/bin");
+    std::fs::create_dir_all(&bins).unwrap();
+    for tool in ["claude", "codex", "cmd", "command-code"] {
+        let path = bins.join(tool);
+        let script = format!("#!/bin/sh\necho {tool} >> {}\n", marks.display());
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut serve = std::process::Command::new(env!("CARGO_BIN_EXE_serve"))
+        .args(["--port", &port.to_string(), "--data-dir"])
+        .arg(dir.path().join("data"))
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", bins.display()))
+        .env("SHELL", "/bin/sh")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let ask = |method: &str, params: &str| {
+        use std::io::{Read, Write};
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut stream = loop {
+            match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                Ok(stream) => break stream,
+                Err(e) => assert!(std::time::Instant::now() < until, "{e}"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let body = format!(r#"{{"method":"{method}","params":{params}}}"#);
+        write!(
+            stream,
+            "POST /call HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    };
+    let view = ask("ai_view", "null");
+    ask("ai_found", "null");
+    let id = view
+        .split("\"id\":\"")
+        .nth(1)
+        .and_then(|s| s.split('"').next());
+    ask(
+        "ai_connection_test",
+        &format!(r#"{{"id":"{}"}}"#, id.unwrap_or_default()),
+    );
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let view = ask("ai_view", "null");
+    let _ = serve.kill();
+    let _ = serve.wait();
+    assert!(view.contains("sam@example.com"), "{view}");
+    assert!(
+        !marks.exists(),
+        "started {:?}",
+        std::fs::read_to_string(&marks)
+    );
+}

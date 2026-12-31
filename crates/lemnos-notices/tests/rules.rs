@@ -1,7 +1,7 @@
 //! What is told, and what is not. All data is invented.
 #![allow(clippy::unwrap_used)]
 
-use lemnos_notices::{Moment, Notice, Rules, Settings, Words, together};
+use lemnos_notices::{Moment, Notice, Posting, Rules, Settings, Words};
 use serde_json::{Value, json};
 
 const NOON: u16 = 12 * 60;
@@ -238,21 +238,39 @@ fn what_is_too_old_or_ended_in_quiet_hours_is_dropped() {
 }
 
 #[test]
-fn several_at_once_are_one_notice_naming_the_last_few() {
+fn each_chat_has_a_notice_of_its_own() {
     let mut rules = watching(&[]);
     let runs: Vec<Value> = (0..7)
         .map(|n| run(&n.to_string(), &format!("c{n}"), "done", Some(20 - n)))
         .collect();
     let told = look(&mut rules, &runs, &Settings::default(), &at(NOON));
-    let one = together(told[..1].to_vec()).unwrap();
+    assert_eq!(told.len(), 7);
+    assert_eq!(told[0].ended, 20);
+    let one = Posting::from(told[0].clone());
+    assert_eq!((one.chat.as_str(), one.text.as_str()), ("c0", "Done"));
+}
+
+#[test]
+fn what_a_locked_screen_may_show_says_only_the_state() {
+    let mut rules = watching(&[]);
+    let runs = [
+        run("1", "a", "done", Some(10)),
+        run("2", "b", "limited", Some(11)),
+        run("3", "c", "interrupted", Some(12)),
+        run("4", "d", "failed", Some(13)),
+    ];
+    let told = look(&mut rules, &runs, &Settings::default(), &at(NOON));
+    let shown: Vec<_> = told
+        .into_iter()
+        .map(|notice| Posting::from(notice).public)
+        .collect();
     assert_eq!(
-        (one.chat.as_deref(), one.text.as_str()),
-        (Some("c0"), "Done")
+        shown,
+        [
+            "A chat is done",
+            "A chat needs you",
+            "A chat needs you",
+            "A chat failed"
+        ]
     );
-    let several = together(told).unwrap();
-    assert_eq!(several.chat, None);
-    assert_eq!(several.title, "7 chats have news");
-    assert_eq!(several.text.lines().count(), 5);
-    assert!(several.text.starts_with("About c0: Done"));
-    assert_eq!(together(Vec::new()), None);
 }

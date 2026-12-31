@@ -125,7 +125,7 @@ impl Engine {
             .into_iter()
             .chain(manifests.iter().map(|(m, _)| m.id))
             .collect();
-        let store = Store::open(&data_dir, &sections)?;
+        let store = Store::open(&data_dir, &sections);
         let first_launch = store.first_launch;
         let listener = Arc::new(Listener::new());
         let store = Arc::new(Mutex::new(store));
@@ -232,7 +232,15 @@ impl Engine {
         if chosen || self.launch.begun() {
             return Ok(());
         }
-        self.save_enabled(slot, true)
+        if self.save_enabled(slot, true).is_err() {
+            // The settings file is protected or the disk is full: on all the same, this time.
+            lock(&self.store).assume(|doc| {
+                if let Some(table) = crate::settings::table_mut(doc, slot.manifest.id) {
+                    table.insert("enabled".into(), true.into());
+                }
+            });
+        }
+        Ok(())
     }
 
     /// What is kept on this disk.

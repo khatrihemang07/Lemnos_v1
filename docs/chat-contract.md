@@ -52,6 +52,7 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `step` | `{ id }` | `Step`, whole |
 | `message` | `{ id }` | `Message`, whole |
 | `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
+| `ended` | `{}` | `{ runs: RunRow[] }`: those at work, then the 50 that ended last. For the hosts' notices; the interface does not ask it |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
 

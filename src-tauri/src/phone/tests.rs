@@ -29,6 +29,9 @@ impl EngineLink for &'static Mac {
             removed: self.removed,
         }
     }
+    fn engine_id(&self) -> Option<String> {
+        None
+    }
     fn heard_at(&self) -> Option<u64> {
         None
     }

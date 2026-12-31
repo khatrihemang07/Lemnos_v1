@@ -245,6 +245,8 @@ fn switches_quiet_hours_over_midnight_and_the_open_chat_silence_it() {
 
     let chat = mac.send("On screen");
     *mac.open.lock().unwrap() = Some(chat);
+    // A look that read the screen before this is over.
+    std::thread::sleep(SILENCE);
     mac.script.end(Ending::Done);
     mac.hears_nothing();
 }
@@ -264,6 +266,9 @@ fn a_restarted_mac_tells_nothing_of_before() {
 struct Linked(Arc<Engine>);
 
 impl crate::phone::EngineLink for Linked {
+    fn engine_id(&self) -> Option<String> {
+        None
+    }
     fn heard_at(&self) -> Option<u64> {
         None
     }
@@ -302,7 +307,14 @@ impl crate::phone::notices::Android for Android {
         Permission::Granted
     }
     fn keep(&self, _: bool) {}
-    fn post(&self, posting: &lemnos_notices::Posting) {
+    fn clear(&self) {}
+    fn shown(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn cancel(&self, _: &str) {}
+    fn working(&self, _: bool) {}
+    fn late(&self, _: i64) {}
+    fn post(&self, posting: &lemnos_notices::Posting, _: &str) {
         self.0.borrow_mut().push(posting.text.clone());
     }
 }
@@ -332,6 +344,36 @@ fn a_phone_hears_of_a_run_the_mac_was_quit_in_the_middle_of() {
     look(&mac.engine);
     look(&mac.engine);
     assert_eq!(*android.0.borrow(), ["Needs you: interrupted"]);
+}
+
+#[test]
+fn a_long_run_is_told_however_many_began_after_it() {
+    let mac = Mac::new();
+    let long = mac.send("The long one");
+    // So that it began first by the clock too.
+    std::thread::sleep(Duration::from_millis(5));
+    for n in 0..51 {
+        mac.send(&format!("Short {n}"));
+        mac.script.end(Ending::Done);
+        assert_eq!(mac.hears(), Words::Done);
+    }
+    let first = mac.script.0.lock().unwrap()[0].clone();
+    first(RunEvent::Ended {
+        outcome: Ending::Failed,
+        reason: None,
+    });
+    let (chat, _, words) = mac.told.recv_timeout(PATIENCE).expect("the long one");
+    assert_eq!((chat, words), (long, Words::Failed));
+}
+
+#[test]
+fn a_clicked_notice_of_a_chat_that_is_gone_leads_home() {
+    let mac = Mac::new();
+    let chat = mac.send("Soon deleted");
+    mac.script.end(Ending::Done);
+    assert_eq!(lands(&mac.engine, chat.clone()), chat);
+    mac.act("delete", &chat);
+    assert_eq!(lands(&mac.engine, chat), "");
 }
 
 #[test]

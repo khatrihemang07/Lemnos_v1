@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS run (
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
+CREATE INDEX IF NOT EXISTS run_ended ON run (ended);
 CREATE TABLE IF NOT EXISTS step (
     seq INTEGER PRIMARY KEY,
     run TEXT NOT NULL,
@@ -155,6 +156,7 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
             }
         }
     }
+    reached("columns-inside");
     transaction.commit()
 }
 
@@ -185,7 +187,17 @@ fn index(db: &Connection) -> rusqlite::Result<()> {
         search::answers(db, &run)?;
     }
     db.execute("INSERT INTO meta VALUES ('indexed', 1)", [])?;
+    reached("index-inside");
     transaction.commit()
+}
+
+/// A stage of opening. For the upgrade's tests, a debug build dies at the one named, as if killed.
+fn reached(stage: &str) {
+    #[cfg(debug_assertions)]
+    if std::env::var("LEMNOS_KILL_AT").is_ok_and(|at| at == stage) {
+        std::process::abort();
+    }
+    let _ = stage;
 }
 
 /// A second connection, to ask on while the first one writes.
@@ -230,13 +242,17 @@ fn connect(path: &Path) -> std::result::Result<Connection, Fail> {
     db.query_row("PRAGMA journal_size_limit = 1048576", [], |_| Ok(()))?;
     db.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL")?;
     db.execute_batch(SCHEMA)?;
+    reached("tables");
     add_columns(&db)?;
+    reached("columns");
     index(&db)?;
+    reached("indexed");
     let vacuum: i64 = db.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
     if vacuum != INCREMENTAL {
         // Once. Without room for it, what is deleted stays in the file until a later launch.
         let _ = db.execute_batch("VACUUM");
     }
+    reached("vacuumed");
     db.prepare(PROBE)?;
     let check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check == "ok" {

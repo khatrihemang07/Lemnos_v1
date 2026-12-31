@@ -82,7 +82,9 @@ export function fakeTransport(options: Options = {}) {
       const { name, input } = p as unknown as { name: string; input: never };
       return ['activity', 'run', 'analysis'].includes(name)
         ? others.client.query(name as 'activity', input)
-        : chats.query(name as 'list', input);
+        : name === 'profiles'
+          ? chats.profiles()
+          : chats.query(name as 'list', input);
     }
     if (method === 'module_act') {
       const { name, input } = p as unknown as { name: 'send'; input: never };

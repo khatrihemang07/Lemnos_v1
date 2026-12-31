@@ -134,6 +134,7 @@ export type Queries = {
   run: { input: { id: string; after?: number }; answer: RunView };
   analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; answer: Analysis };
   folders: { input: Record<string, never>; answer: string[] };
+  profiles: { input: Record<string, never>; answer: Profile[] };
 };
 
 type OneChat = { chat: string };
@@ -159,7 +160,7 @@ export type Acts = {
   export: { input: Nothing; answer: unknown };
 };
 
-/** Not in the contract yet: the profiles the `@` picker offers. `ChatRow.profile` is an `id`. */
+/** A connection the `@` picker offers. `ChatRow.profile` is its `id`. */
 export type Profile = {
   id: string;
   name: string;

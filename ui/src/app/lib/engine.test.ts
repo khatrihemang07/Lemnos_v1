@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, type Client as Link } from '../../lib/client/client';
 import { CONTRACT } from '../../modules/chat/types';
-import { EngineClient, profilesOf, type Standing } from './engine';
+import { EngineClient, type Standing } from './engine';
 
 function setup(more: Partial<Standing> = {}) {
   const calls: [string, unknown][] = [];
@@ -86,33 +86,9 @@ describe('EngineClient', () => {
     client.changed(null);
     expect(heard).toHaveBeenCalledTimes(2);
   });
-  it('makes profiles of the AI connections', () => {
-    expect(
-      profilesOf({
-        tools: true,
-        connections: [
-          {
-            id: '1',
-            name: 'Work',
-            target: { kind: 'tool', tool: 'command_code', model: null, token_file: null },
-            models: ['a'],
-            hasKey: false,
-            status: { state: 'working' },
-            isDefault: true,
-          },
-          {
-            id: '2',
-            name: 'Own',
-            target: { kind: 'endpoint', address: 'x', model: 'm' },
-            hasKey: true,
-            status: { state: 'untested' },
-            isDefault: false,
-          },
-        ],
-      }),
-    ).toEqual([
-      { id: '1', name: 'Work', harness: 'commandCode', models: ['a'], isDefault: true },
-      { id: '2', name: 'Own', harness: 'address', models: ['m'], isDefault: false },
-    ]);
+  it('asks the chat module for the profiles', async () => {
+    const { client, calls } = setup();
+    await client.profiles();
+    expect(calls).toEqual([['module_query', { module: 'chat', name: 'profiles', input: {} }]]);
   });
 });

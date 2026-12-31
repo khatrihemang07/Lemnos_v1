@@ -1,8 +1,7 @@
-// The chat contract over the engine: `module_query` and `module_act` on 'chat', the profiles
-// from `ai_view`, and the saved copy where a phone cannot reach its Mac.
+// The chat contract over the engine: `module_query` and `module_act` on 'chat', and the saved
+// copy where a phone cannot reach its Mac.
 import { ApiError, type Client as Link } from '../../lib/client/client';
 import { CONTRACT } from '../../modules/chat/types';
-import type { AiView } from '../settings/engine';
 import type { Acts, Client, Device, MenuItem, Profile, Queries } from './contract';
 
 /** How the device stands with its engine, as the session knows it. */
@@ -23,28 +22,7 @@ export type Standing = {
 /** What a device kind has that a browser does not. */
 export type Native = Pick<Client, 'contextMenu' | 'pickFolder'>;
 
-const PROFILES = 'lemnos.profiles';
 const NOT_SENT = 'Your Mac did not answer, so nothing was changed.';
-
-const harness = { claude: 'claude', codex: 'codex', command_code: 'commandCode' } as const;
-
-export function profilesOf(view: AiView): Profile[] {
-  return view.connections.map((c) => ({
-    id: c.id,
-    name: c.name,
-    harness: c.target.kind === 'tool' ? harness[c.target.tool] : 'address',
-    models: c.models?.length ? c.models : c.target.model ? [c.target.model] : [],
-    isDefault: c.isDefault,
-  }));
-}
-
-const remembered = (): Profile[] => {
-  try {
-    return JSON.parse(localStorage.getItem(PROFILES) ?? '[]');
-  } catch {
-    return [];
-  }
-};
 
 const code = (e: unknown) => (e instanceof ApiError ? e.code : null);
 
@@ -119,19 +97,7 @@ export class EngineClient implements Client {
     }
   }
 
-  async profiles(): Promise<Profile[]> {
-    if (this.standing.savedFirst()) return remembered();
-    try {
-      const profiles = profilesOf((await this.link.call('ai_view', null)) as unknown as AiView);
-      try {
-        localStorage.setItem(PROFILES, JSON.stringify(profiles));
-      } catch {
-        // Names are then not shown while the Mac is away.
-      }
-      return profiles;
-    } catch (error) {
-      if (code(error) !== 'unreachable') throw error;
-      return remembered();
-    }
+  profiles(): Promise<Profile[]> {
+    return this.query('profiles', {});
   }
 }

@@ -1,5 +1,6 @@
 <!-- One run: what was asked, what went wrong, the files it named, every step it reported. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { ActivityFilter, RunRow, Step } from '../lib/contract';
   import Diff from './Diff.svelte';
   import { clock, cost, dayName, dur, num, plural } from './format';
@@ -19,6 +20,10 @@
     opened,
     all = $bindable(),
     oncopy,
+    older,
+    onolder,
+    onall,
+    onwhole,
   }: {
     run: RunRow;
     steps: Step[];
@@ -31,7 +36,14 @@
     /** What the user opened or closed, kept by the page. */
     opened: Record<string, boolean>;
     all: boolean;
-    oncopy: (command: string) => void;
+    oncopy: (step: Step) => void;
+    /** There are steps before those held. */
+    older: boolean;
+    onolder: () => void;
+    /** Reads every earlier step. */
+    onall: () => Promise<void>;
+    /** A step shown is cut: read it whole. */
+    onwhole: (id: string) => void;
   } = $props();
 
   const KIND = { think: 'Thinking', read: 'Read', change: 'Change', run: 'Command', web: 'Web', helper: 'Helper', plan: 'Plan', other: 'Step' };
@@ -66,7 +78,14 @@
     s.kind === 'think' ? (tookMs(s) > 1000 ? `Thinking, ${dur(tookMs(s))}` : 'Thinking') : s.label;
   const since = (s: Step) => `+${dur(s.began - run.began)}`;
   const safe = (url: string) => /^https?:\/\//i.test(url);
-  const openAll = (open: boolean) => {
+  const want = (s: Step) => () => {
+    if (s.cut) onwhole(s.id);
+  };
+  const openAll = async (open: boolean) => {
+    if (open) {
+      await onall();
+      await tick();
+    }
     for (const b of list?.querySelectorAll<HTMLElement>('[data-open]') ?? [])
       opened[b.dataset.open!] = open;
   };
@@ -81,6 +100,7 @@
 {/snippet}
 
 {#snippet body(s: Step)}
+  {#if s.cut}<p class="ac-sub" {@attach want(s)}>Reading the rest</p>{/if}
   {#if s.reason}
     <h4>{s.state === 'blocked' ? 'Why it was blocked' : s.state === 'failed' ? 'Why it failed' : 'Note'}</h4>
     <p class:ac-need={s.state === 'blocked' || s.state === 'failed'}><Marked text={s.reason} {q} /></p>
@@ -89,7 +109,7 @@
     <h4>{s.kind === 'web' ? 'Searched for' : 'Command'}</h4>
     <div class="ac-cmd">
       <pre><Marked text={s.command} {q} /></pre>
-      {#if s.kind !== 'web'}<button class="ac-btn" onclick={() => oncopy(s.command!)}>Copy</button>{/if}
+      {#if s.kind !== 'web'}<button class="ac-btn" onclick={() => oncopy(s)}>Copy</button>{/if}
     </div>
   {/if}
   {#if s.thinking}<h4>In its own words</h4><pre><Marked text={s.thinking} {q} /></pre>{/if}
@@ -164,6 +184,7 @@
             </button>
             <div class="ac-pane" hidden={!open}>
               {#if open}
+                {#each steps.filter((s) => s.cut && s.files?.some((x) => x.path === f.path)) as s (s.id)}<p class="ac-sub" {@attach want(s)}>Reading the rest</p>{/each}
                 {#each f.diffs as d}<Diff diff={d} {q} />{/each}
                 {#if f.trimmed}<p class="ac-sub">The change was removed by your keeping setting.</p>{/if}
               {/if}
@@ -189,6 +210,7 @@
     <button class="ac-btn" onclick={() => openAll(false)}>Close all</button>
   </div>
   {#if narrowed}<p class="ac-sub">Showing only the steps that match.</p>{/if}
+  {#if older}<button class="ac-btn ac-more" onclick={onolder}>Show earlier steps</button>{/if}
   {#each items as item (item.key)}
     {#if item.type === 'step'}
       {@render stepRow(item.step, item.helped)}

@@ -55,7 +55,7 @@
   let profiles = $state.raw<Profile[]>([]);
   let selected = $state<string | null>(null);
   let paged = $state(false);
-  let detail = $state.raw<{ run: RunRow; steps: Step[]; answer: string; rev: number } | null>(null);
+  let detail = $state.raw<{ run: RunRow; steps: Step[]; answer: string; rev: number; older: boolean } | null>(null);
   let detailFailed = $state(false);
   let opened = $state<Record<string, boolean>>({});
   let all = $state(false);
@@ -152,13 +152,52 @@
   async function read(id: string) {
     const held = detail?.run.id === id ? detail : null;
     try {
-      const v = await client.query('run', { id, after: held?.rev });
+      let v = await client.query('run', { id, after: held?.rev });
+      let steps = v.steps;
+      // What did not fit in one answer is asked for at once.
+      for (let i = 0; v.more && i < 50; i++) {
+        v = await client.query('run', { id, after: v.rev });
+        steps = mergeSteps(steps, v.steps);
+      }
       if (current !== id) return;
-      const base = detail?.run.id === id ? detail.steps : [];
-      detail = { run: v.run, answer: v.answer, rev: v.rev, steps: mergeSteps(base, v.steps) };
+      const now = detail?.run.id === id ? detail : null;
+      detail = { run: v.run, answer: v.answer, rev: v.rev, steps: mergeSteps(now?.steps ?? [], steps), older: now ? now.older : v.older };
       detailFailed = false;
     } catch {
       if (current === id) detailFailed = true;
+    }
+  }
+  /** One page of earlier steps, put above those shown. */
+  async function earlier(): Promise<boolean> {
+    const held = detail;
+    const before = held?.older ? held.steps[0]?.id : undefined;
+    if (!held || !before) return false;
+    try {
+      const v = await client.query('run', { id: held.run.id, before });
+      if (detail?.run.id !== held.run.id) return false;
+      detail = { ...detail, steps: mergeSteps(v.steps, detail.steps), older: v.older };
+      return detail.older;
+    } catch {
+      toast('Could not read earlier steps');
+      return false;
+    }
+  }
+  async function allEarlier() {
+    for (let i = 0; i < 100 && (await earlier()); i++);
+  }
+  const asked_whole = new Set<string>();
+  /** A step whose words were cut, read whole. */
+  async function whole(id: string): Promise<Step | undefined> {
+    if (asked_whole.has(id)) return;
+    asked_whole.add(id);
+    try {
+      const full = await client.query('step', { id });
+      if (detail) detail = { ...detail, steps: detail.steps.map((s) => (s.id === id ? full : s)) };
+      return full;
+    } catch {
+      return undefined;
+    } finally {
+      asked_whole.delete(id);
     }
   }
   function narrow(to: { filter?: Filter; q?: string }) {
@@ -246,8 +285,10 @@
       const s = shown?.steps.find((x) => x.id === step.dataset.step);
       const path = step.dataset.file;
       list = [{ label: step.getAttribute('aria-expanded') === 'true' ? 'Close' : 'Open', key: '⏎', run: () => step.click() }];
-      if (s?.command) list.push({ label: 'Copy command', run: () => copy(s.command!) });
-      if (s?.output) list.push({ label: 'Copy output', run: () => copy(s.output!, 'Output copied', 'Could not copy the output') });
+      // What was cut is read whole before it is copied.
+      const full = async () => (s!.cut ? ((await whole(s!.id)) ?? s!) : s!);
+      if (s?.command) list.push({ label: 'Copy command', run: async () => copy((await full()).command!) });
+      if (s?.output) list.push({ label: 'Copy output', run: async () => copy((await full()).output!, 'Output copied', 'Could not copy the output') });
       if (path) list.push({ label: 'Copy name', run: () => copy(path, 'Copied', 'Could not copy') });
     }
     if (!list) return;
@@ -325,7 +366,7 @@
 
 {#snippet one()}
   {#if shown}
-    <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} filter={asChat()} {q} now={time} {opened} bind:all oncopy={(c) => copy(c)} />
+    <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} filter={asChat()} {q} now={time} {opened} bind:all oncopy={async (s) => copy((s.cut ? ((await whole(s.id)) ?? s) : s).command!)} older={shown.older} onolder={earlier} onall={allEarlier} onwhole={(id) => void whole(id)} />
   {:else if detailFailed && current}
     <div class="ac-empty"><p role="alert">Could not read this task.</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
   {:else if !current && loaded}

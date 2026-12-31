@@ -33,7 +33,7 @@
 
 {#if turn.message?.from === 'user'}
   <div class="you" data-turn={turn.key}>{turn.message.text}</div>
-  {#if queued}<p class="queued">Sends when this run finishes</p>{/if}
+  {#if queued}<p class="queued">Waiting to be taken up</p>{/if}
 {:else}
   <div class="ai" class:short={isShort(turn)} data-turn={turn.key}>
     {#if live && !shell.phone}

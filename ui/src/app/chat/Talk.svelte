@@ -11,7 +11,6 @@
   const view = $derived(id ? shell.store.views[id] : undefined);
   const chat = $derived(shell.store.row(id));
   const list = $derived(view ? turns(view) : []);
-  const running = $derived(view?.runs.find((r) => r.outcome === 'working'));
   const places = new Map<string, number>();
   let box = $state<HTMLDivElement>();
   let inner = $state<HTMLDivElement>();
@@ -66,7 +65,7 @@
           {column}
           {beside}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
-          queued={!!running && busy(chat) && turn.message?.from === 'user' && turn.message.at > running.began}
+          queued={busy(chat) && turn.message?.from === 'user' && turn.message.state === 'sent'}
         />
       {/each}
     {/if}

@@ -7,7 +7,6 @@ export type Does = {
   open(id: string): void;
   full?(id: string): void;
   act<N extends keyof Acts>(name: N, input: Acts[N]['input']): void;
-  choose(chat: string, profile: string, model: string): void;
   rename(chat: ChatRow): void;
   copy(text: string): void;
   remove(chat: ChatRow): void;
@@ -45,10 +44,7 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
         off: stuck && p.id === chat.profile,
         sub: p.models.map((model) => ({
           label: model,
-          run: () =>
-            stuck || chat.state === 'failed'
-              ? does.act('giveTo', { chat: id, profile: p.id, model })
-              : does.choose(id, p.id, model),
+          run: () => does.act('giveTo', { chat: id, profile: p.id, model }),
         })),
       })),
     });

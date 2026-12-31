@@ -261,12 +261,12 @@ export class Shell {
               () => void this.run('archive', { chat, on: !on }),
             );
           } else if (name === 'stop') this.say('Stopped. What was done is kept.');
-        },
-        choose: (id, profile, model) => {
-          this.choose(id, profile, model);
-          this.open(id);
-          const name = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
-          this.say(`Next reply comes from ${name}`);
+          else if (name === 'giveTo') {
+            const { chat, profile } = input as Acts['giveTo']['input'];
+            delete this.chosen[chat];
+            const to = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
+            this.say(`${to} has it now.`);
+          }
         },
         rename: (c) => {
           this.ask = {

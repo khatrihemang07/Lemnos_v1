@@ -12,7 +12,6 @@ const labels = (items: MenuItem[]) =>
 const does = () => ({
   open: vi.fn(),
   act: vi.fn(),
-  choose: vi.fn(),
   rename: vi.fn(),
   copy: vi.fn(),
   remove: vi.fn(),
@@ -20,6 +19,19 @@ const does = () => ({
 });
 
 describe('chatItems', () => {
+  it('gives an idle chat to another profile with giveTo', () => {
+    const d = does();
+    const items = chatItems(row(), { away: false, profiles, shown: true }, d);
+    const give = items[0];
+    if (!give || give === '-') throw new Error('no item');
+    expect(give.label).toBe('Continue with');
+    const codex = give.sub?.[1];
+    if (codex && codex !== '-') {
+      const model = codex.sub?.[0];
+      if (model && model !== '-') model.run?.();
+    }
+    expect(d.act).toHaveBeenCalledWith('giveTo', { chat: 'a', profile: 'codex', model: 'Luna' });
+  });
   it('offers Stop for a working chat and keeps Archive off', () => {
     const items = chatItems(
       row({ state: 'working' }),

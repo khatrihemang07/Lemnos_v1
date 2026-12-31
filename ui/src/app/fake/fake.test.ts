@@ -34,6 +34,20 @@ describe('FakeClient', () => {
     const view = await c.query('chat', { id: 'invoice' });
     expect(view.runs.filter((r) => r.outcome === 'done').length).toBeGreaterThanOrEqual(2);
   });
+  it('leaves a follow-up message waiting until a run takes it up', async () => {
+    const c = new FakeClient('home');
+    await c.act('send', { chat: 'invoice', text: 'And one more' });
+    const last = async () =>
+      (await c.query('chat', { id: 'invoice' })).messages.filter((m) => m.from === 'user').at(-1)!;
+    expect((await last()).state).toBe('sent');
+    c.tick(80);
+    expect((await last()).state).toBe('done');
+  });
+  it('only sends by itself on giveTo when the chat was stuck', async () => {
+    const c = new FakeClient('quiet');
+    await c.act('giveTo', { chat: 'notes', profile: 'codex' });
+    expect(await one(c, 'notes')).toMatchObject({ state: 'idle', profile: 'codex' });
+  });
   it('waits, gives a limited chat to another AI and refuses a new folder', async () => {
     const c = new FakeClient('quiet');
     await c.act('wait', { chat: 'recipes' });

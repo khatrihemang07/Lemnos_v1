@@ -253,8 +253,9 @@ export class FakeClient implements Client {
       else this.#settle(c, 'stopped');
     } else if (name === 'carryOn') this.#begin(c);
     else if (name === 'giveTo') {
+      const stuck = ['limited', 'waiting', 'failed'].includes(row.state);
       this.#use(row, data.profile, data.model);
-      this.#begin(c);
+      if (stuck) this.#begin(c);
     } else if (name === 'wait') {
       if (!row.resetsAt) throw new Error('This limit does not say when it resets.');
       row.state = 'waiting';
@@ -342,6 +343,8 @@ export class FakeClient implements Client {
       this.#queue.push(row.id);
       return;
     }
+    for (const m of c.messages)
+      if (m.state === 'sent') Object.assign(m, { state: 'done', rev: ++this.#rev });
     const plan = SCRIPTS[script === 'any' && row.id === 'invoice' ? 'notes' : script]!;
     const began = this.#now();
     const run: RunRow = {

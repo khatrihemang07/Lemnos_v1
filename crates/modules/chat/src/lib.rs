@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use lemnos_chat::{ChatLibrary, Config, Harness, Retention, Runner, SystemClock};
 use lemnos_core::{
-    Ai, AiPurpose, AppError, Change, KeepActivity, Manifest, Module, ModuleContext, Note,
+    Ai, AiPurpose, AiTarget, AppError, Change, KeepActivity, Manifest, Module, ModuleContext, Note,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,6 +39,9 @@ pub struct Profile {
     pub harness: Harness,
     /// The models on offer.
     pub models: Vec<String>,
+    /// The model Settings names for it; without one the tool's own default answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
     /// Whether a new chat gets it.
     pub is_default: bool,
 }
@@ -359,6 +362,10 @@ impl Module for ChatModule {
             .map(|p| Profile {
                 is_default: default.as_ref() == Some(&p.id),
                 harness: profiles::harness(&p.target),
+                default_model: match &p.target {
+                    AiTarget::Tool { model, .. } => model.clone(),
+                    AiTarget::Endpoint { .. } => None,
+                },
                 id: p.id,
                 name: p.name,
                 models: p.models,

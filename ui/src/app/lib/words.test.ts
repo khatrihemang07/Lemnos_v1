@@ -83,6 +83,10 @@ describe('words', () => {
   });
   it('strips markdown for one-line places', () => {
     expect(plain('**Big** `x`\n\n```\ncode\n```\n- one')).toBe('Big x one');
+    expect(plain('| App | Size |\n|---|--:|\n| Editor | 12 MB |\n\nThat is all.')).toBe(
+      'App, Size. Editor, 12 MB. That is all.',
+    );
+    expect(plain('a | b')).toBe('a | b');
     expect(firstSentence('All done. Nothing else.')).toBe('All done.');
   });
 });

@@ -532,7 +532,7 @@ export class Shell {
     return this.store.profiles.map((p) => ({
       label: p.name,
       check: p.id === now.id,
-      sub: choices(p.models).map(({ id: model, name, full }) => ({
+      sub: choices(p).map(({ id: model, name, full }) => ({
         label: model ? (full ?? name) : `${name}, ${full}`,
         check: p.id === now.id && model === now.model,
         run: () => this.choose(key, p.id, model),

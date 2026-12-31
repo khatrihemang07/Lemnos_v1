@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  choices,
   found,
   type Group,
   grouped,
@@ -32,6 +33,16 @@ describe('model names', () => {
     expect(matching(list, 'z-ai').map((m) => m.name)).toEqual(['glm-5']);
     expect(matching(list, ' v4 pro ').map((m) => m.name)).toEqual(['DeepSeek-V4-Pro']);
     expect(matching(list, 'nope')).toEqual([]);
+  });
+});
+
+describe('what Default stands for', () => {
+  it('is said as it is: the terminal’s, or the one named in Settings', () => {
+    const of = (defaultModel?: string, harness: 'claude' | 'address' = 'claude') =>
+      choices({ models: ['opus'], harness, defaultModel })[0]!.full;
+    expect(of()).toBe('as in the terminal');
+    expect(of('sonnet')).toBe('sonnet, set in Settings');
+    expect(of(undefined, 'address')).toBeUndefined();
   });
 });
 

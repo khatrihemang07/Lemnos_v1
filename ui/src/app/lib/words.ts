@@ -119,6 +119,17 @@ export function headline(
 export const plain = (text: string): string =>
   text
     .replace(/```[\s\S]*?(```|$)/g, ' ')
+    // A table is read as its cells, without the lines that draw it.
+    .replace(/\|(?:\s*:?-+:?\s*\|)+/g, ' ')
+    .replace(
+      /^\s*\|.*$/gm,
+      (row) =>
+        `${row
+          .split('|')
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .join(', ')}. `,
+    )
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[*`]|^#+ |^- /gm, '')
     .replace(/\s+/g, ' ')

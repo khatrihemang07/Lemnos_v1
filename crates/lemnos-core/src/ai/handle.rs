@@ -74,19 +74,20 @@ impl Ai {
             .collect()
     }
 
-    /// The skills a connection's tool offers in `folder`, as last listed. They are listed again
-    /// behind the answer, and the change signal follows when they differ.
+    /// The skills a connection's tool offers in `folder`, as last listed; none while the first
+    /// listing is under way. They are listed again behind the answer, and the change signal
+    /// follows when the answer would differ.
     #[must_use]
-    pub fn skills(&self, connection: &str, folder: &Path) -> Vec<AiSkill> {
+    pub fn skills(&self, connection: &str, folder: &Path) -> Option<Vec<AiSkill>> {
         if self.default_profile().is_none() {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let target = {
             let store = lock(&self.hub.store);
             Book::read(&store).get(connection).map(|c| c.target.clone())
         };
         let Some(target @ AiTarget::Tool { .. }) = target else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let key = serde_json::json!([connection, known::service(&target), folder]).to_string();
         let look = |hub: &Hub| {
@@ -115,6 +116,7 @@ impl Ai {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .learn(&key, None);
+                return Some(kept.unwrap_or_default());
             }
         }
         kept

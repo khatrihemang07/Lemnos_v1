@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-pub use search_path::{LoginShell, login_shell};
+pub use search_path::{
+    LoginShell, SHELL_LIMIT, chooses_claude_account, login_shell, session_variable,
+};
 pub use terminal::terminal_command;
 pub use types::*;
 
@@ -60,6 +62,14 @@ struct Config {
     grace: Duration,
 }
 
+impl Config {
+    /// What the login shell says, asked the first time.
+    fn shell(&self) -> &LoginShell {
+        self.found
+            .get_or_init(|| login_shell(None, &self.environment, &self.home, SHELL_LIMIT))
+    }
+}
+
 /// The installed harnesses.
 #[derive(Debug, Clone)]
 pub struct Harnesses {
@@ -79,7 +89,22 @@ impl Harnesses {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_default();
-        Self::config(OnceLock::new(), environment, home)
+        let harnesses = Self::config(OnceLock::new(), environment, home);
+        // A phone runs no tools.
+        if !cfg!(target_os = "android") {
+            harnesses.read_ahead();
+        }
+        harnesses
+    }
+
+    /// Asks the login shell behind the launch, so that the first run need not wait for it. A run
+    /// that comes first waits for this one answer.
+    fn read_ahead(&self) {
+        let config = self.config.clone();
+        // Without a thread the first run asks.
+        let _ = thread::Builder::new().spawn(move || {
+            config.shell();
+        });
     }
 
     /// With the tools, the inherited variables and the home folder given.
@@ -90,7 +115,7 @@ impl Harnesses {
     ) -> Self {
         let found = LoginShell {
             search_path,
-            environment: environment.clone(),
+            environment: search_path::outside_a_session(&environment),
         };
         Self::config(OnceLock::from(found), environment, home)
     }
@@ -196,5 +221,80 @@ impl RunHandle for Handle {
     fn left(&self) -> bool {
         let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         left.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A shell that says what it was given, then what the user's own files set, and a `claude`.
+    fn harnesses(dir: &std::path::Path) -> Harnesses {
+        for (name, body) in [
+            (
+                "shell",
+                "echo __lemnos_environment__\n/usr/bin/env -0\n\
+                 printf 'CLAUDE_CONFIG_DIR=/mine\\0CLAUDE_CODE_USE_BEDROCK=1\\0'\n\
+                 echo __lemnos_environment__",
+            ),
+            ("claude", "exit 0"),
+        ] {
+            let file = dir.join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let environment = [
+            ("SHELL", dir.join("shell").into_os_string()),
+            ("PATH", dir.as_os_str().to_owned()),
+            ("CLAUDECODE", "1".into()),
+            ("CLAUDE_CODE_SESSION_ID", "outer".into()),
+            ("AI_AGENT", "outer".into()),
+        ];
+        let environment = environment.map(|(n, v)| (n.into(), v)).to_vec();
+        Harnesses::config(OnceLock::new(), environment, dir.to_owned())
+    }
+
+    fn given(harnesses: &Harnesses, profile: ProfileAccess) -> Vec<String> {
+        let request = RunRequest {
+            profile,
+            folder: harnesses.config.home.to_string_lossy().into_owned(),
+            prompt: "Hello".into(),
+            ..RunRequest::default()
+        };
+        let call = command::call(&harnesses.config, &request).unwrap();
+        call.env
+            .iter()
+            .map(|(n, v)| format!("{}={}", n.to_string_lossy(), v.to_string_lossy()))
+            .filter(|v| v.starts_with("CLAUDE") || v.starts_with("AI_AGENT"))
+            .collect()
+    }
+
+    #[test]
+    fn the_users_own_claude_variables_go_to_the_macs_sign_in_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let harnesses = harnesses(dir.path());
+        harnesses.read_ahead();
+        let waited = std::time::Instant::now();
+        while harnesses.config.found.get().is_none() {
+            assert!(waited.elapsed() < Duration::from_secs(5), "never read");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            given(&harnesses, ProfileAccess::default()),
+            ["CLAUDE_CONFIG_DIR=/mine", "CLAUDE_CODE_USE_BEDROCK=1"]
+        );
+        std::fs::write(dir.path().join("token"), "not-a-real-token").unwrap();
+        let token = ProfileAccess {
+            token_file: Some("~/token".into()),
+            ..ProfileAccess::default()
+        };
+        assert_eq!(
+            given(&harnesses, token),
+            ["CLAUDE_CODE_OAUTH_TOKEN=not-a-real-token"]
+        );
     }
 }

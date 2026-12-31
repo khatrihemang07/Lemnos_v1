@@ -83,7 +83,7 @@ pub const QUERIES: [(&str, &str, &str); 11] = [
     ),
     ("folders", "Record<string, never>", "string[]"),
     ("profiles", "Record<string, never>", "Profile[]"),
-    ("skills", "{ profile: string; folder?: string }", "Skill[]"),
+    ("skills", "{ profile: string; folder?: string }", "Skill[] | null"),
     ("terminalCommand", "{ chat: string }", "string"),
 ];
 
@@ -333,15 +333,15 @@ impl Module for ChatModule {
             let folder = of
                 .folder
                 .map_or_else(|| self.home.join("Lemnos"), PathBuf::from);
-            let skills: Vec<_> = open
-                .ai
-                .skills(&of.profile, &folder)
-                .into_iter()
-                .map(|s| Skill {
-                    name: s.name,
-                    description: s.description,
-                })
-                .collect();
+            let skills: Option<Vec<_>> = open.ai.skills(&of.profile, &folder).map(|found| {
+                found
+                    .into_iter()
+                    .map(|s| Skill {
+                        name: s.name,
+                        description: s.description,
+                    })
+                    .collect()
+            });
             return Ok(json!(skills));
         }
         if name != "profiles" {

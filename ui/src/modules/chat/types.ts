@@ -35,6 +35,7 @@ export type ChatRow = {
 	profile: string,
 	harness: Harness,
 	model?: string | null,
+	chosen?: string | null,
 	folder: string,
 	latest: string,
 	at: number,
@@ -204,7 +205,7 @@ export type ChatQueries = {
 	analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; result: Analysis };
 	folders: { input: Record<string, never>; result: string[] };
 	profiles: { input: Record<string, never>; result: Profile[] };
-	skills: { input: { profile: string; folder?: string }; result: Skill[] };
+	skills: { input: { profile: string; folder?: string }; result: Skill[] | null };
 	terminalCommand: { input: { chat: string }; result: string };
 };
 
@@ -226,4 +227,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "27f089aa7661";
+export const CONTRACT = "19efaa78343c";

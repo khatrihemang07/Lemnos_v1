@@ -61,10 +61,20 @@ pub fn terminal_command(
     let mut words: Vec<String> = Vec::new();
     // What the terminal holds that would be used instead of the profile's own account.
     let without = |names: &[&str]| names.iter().map(|n| format!("-u {n}")).collect::<Vec<_>>();
+    // The providers it would be sent to instead.
+    let providers = [
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ];
     match (profile.harness, &profile.token_file, &profile.home) {
         (Harness::Claude, Some(file), account) => {
             words.push("env".into());
             words.extend(without(&ACCOUNT_CLAUDE));
+            words.extend(without(&providers));
+            if account.is_none() {
+                words.push("-u CLAUDE_CONFIG_DIR".into());
+            }
             words.push(format!(
                 "CLAUDE_CODE_OAUTH_TOKEN=\"$(cat {})\"",
                 quoted(&full(file)?)
@@ -76,6 +86,7 @@ pub fn terminal_command(
         (Harness::Claude, None, Some(account)) => {
             words.push("env".into());
             words.extend(without(&ACCOUNT_CLAUDE));
+            words.extend(without(&providers));
             words.push("-u CLAUDE_CODE_OAUTH_TOKEN".into());
             words.push(format!("CLAUDE_CONFIG_DIR={}", quoted(&full(account)?)));
         }
@@ -141,6 +152,8 @@ mod tests {
             " CLAUDE_CODE_OAUTH_TOKEN=\"$(cat /home/sample/keys/amber)\" claude --dangerously"
         ));
         assert!(token.contains("env -u ANTHROPIC_API_KEY "));
+        assert!(token.contains(" -u CLAUDE_CONFIG_DIR "));
+        assert!(token.contains(" -u CLAUDE_CODE_USE_BEDROCK "));
         let mut keyed = profile(Harness::CommandCode);
         keyed.key = Some("not-a-real-key".into());
         assert!(terminal_command(&keyed, "/w", "s", Path::new("/")).is_err());

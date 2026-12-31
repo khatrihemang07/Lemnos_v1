@@ -4,10 +4,9 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use crate::adapter::name;
-use crate::{Config, Harness, RunRequest, login_shell};
+use crate::{Config, Harness, RunRequest, chooses_claude_account};
 
 /// Variables that choose an account. A run gets only what its profile gives.
 const ACCOUNT: [&str; 3] = [
@@ -27,9 +26,6 @@ pub(crate) const ACCOUNT_CLAUDE: [&str; 4] = [
 /// The same for Codex with a config folder of its own.
 pub(crate) const ACCOUNT_CODEX: [&str; 3] =
     ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"];
-
-/// How long the login shell may take, each of the two ways it is asked.
-const SHELL_LIMIT: Duration = Duration::from_secs(10);
 
 pub(crate) struct Call {
     pub program: PathBuf,
@@ -182,30 +178,25 @@ pub(crate) fn call(config: &Config, request: &RunRequest) -> Result<Call, String
         (Some(_), _) => return Err(format!("{} takes no API key here.", name(harness))),
     };
 
-    let shell = config
-        .found
-        .get_or_init(|| login_shell(None, &config.environment, &config.home, SHELL_LIMIT));
+    let shell = config.shell();
     let folders = &shell.search_path;
     let program = find(folders, harness)
         .ok_or_else(|| format!("{} is not installed here.", name(harness)))?;
 
     let own = token.is_some() || account_folder.is_some();
-    let beats: &[&str] = match harness {
-        Harness::Claude if own => &ACCOUNT_CLAUDE,
-        Harness::Codex if own => &ACCOUNT_CODEX,
-        _ => &[],
+    let beats = |variable: &str| {
+        own && match harness {
+            Harness::Claude => chooses_claude_account(variable),
+            Harness::Codex => ACCOUNT_CODEX.contains(&variable),
+            _ => false,
+        }
     };
     let mut env: Vec<(OsString, OsString)> = shell
         .environment
         .iter()
         .filter(|(variable, _)| {
             let name = variable.to_string_lossy();
-            // A parent Claude Code session must not leak in.
-            !(name.starts_with("CLAUDE")
-                || name == "AI_AGENT"
-                || name == "PATH"
-                || ACCOUNT.contains(&&*name)
-                || beats.contains(&&*name))
+            !(name == "PATH" || ACCOUNT.contains(&&*name) || beats(&name))
         })
         .cloned()
         .collect();

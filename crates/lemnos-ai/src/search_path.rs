@@ -13,7 +13,7 @@ pub(crate) fn search_path(config: &Config) -> Vec<PathBuf> {
         config.login_shell.as_deref(),
         &config.environment,
         &config.home,
-        config.probe_timeout,
+        config.shell_limit,
     );
     let _ = config.merged.set(found.environment);
     found.search_path

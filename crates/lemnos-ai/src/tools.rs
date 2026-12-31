@@ -14,6 +14,8 @@ use lemnos_core::{
     AiTool, AiUsage, AppError,
 };
 
+use lemnos_harness::chooses_claude_account;
+
 use crate::Config;
 use crate::error::Failure;
 use crate::prices;
@@ -40,20 +42,6 @@ const SESSION_MARKERS: [&str; 16] = [
     "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
     "CLAUDE_EFFORT",
     "CLAUDE_PID",
-];
-
-/// Credentials and providers that Claude would use instead of a different account's token.
-const BEATS_A_TOKEN: [&str; 10] = [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_FOUNDRY",
-    "CLAUDE_CODE_USE_VERTEX",
 ];
 
 const fn name(tool: AiTool) -> &'static str {
@@ -224,12 +212,15 @@ pub(crate) fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
 /// The inherited variables, without session markers, and with the `PATH` the tool was found on,
 /// which tools written as Node scripts need.
 fn environment(config: &Config, path: &[PathBuf]) -> Vec<(OsString, OsString)> {
-    let mut variables: Vec<_> = config
-        .merged
-        .get()
+    // What the login shell was asked with had no session's variables, so what it says is the
+    // user's own.
+    let merged = config.merged.get();
+    let mut variables: Vec<_> = merged
         .unwrap_or(&config.environment)
         .iter()
-        .filter(|(name, _)| name != "PATH" && !SESSION_MARKERS.iter().any(|m| name == m))
+        .filter(|(name, _)| {
+            name != "PATH" && (merged.is_some() || !SESSION_MARKERS.iter().any(|m| name == m))
+        })
         .cloned()
         .collect();
     if let Ok(joined) = std::env::join_paths(path) {
@@ -251,13 +242,8 @@ pub(crate) fn account_environment(
     let mut env = environment(config, path);
     env.retain(|(name, _)| {
         let name = name.to_string_lossy();
-        !(name.starts_with("CLAUDE")
-            || [
-                "CODEX_HOME",
-                "COMMAND_CODE_API_KEY",
-                "COMMANDCODE_SESSION_ID",
-            ]
-            .contains(&&*name))
+        !((config.merged.get().is_none() && lemnos_harness::session_variable(&name))
+            || ["CODEX_HOME", "COMMAND_CODE_API_KEY"].contains(&&*name))
     });
     if let Some(typed) = config_folder {
         let account = expand(typed, &config.home).filter(|f| f.is_dir())?;
@@ -265,7 +251,7 @@ pub(crate) fn account_environment(
     }
     if let Some(file) = token_file.filter(|_| tool == AiTool::Claude) {
         let token = read_token(file, &config.home).ok()?;
-        env.retain(|(name, _)| !BEATS_A_TOKEN.iter().any(|b| name == b));
+        leave_to_the_token(&mut env, config_folder.is_some());
         env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.into()));
     }
     Some(env)
@@ -321,14 +307,30 @@ pub(crate) fn expand(typed: &str, home: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Takes out what Claude would use instead of a token, keeping the settings folder that was
+/// chosen with it.
+fn leave_to_the_token(env: &mut Vec<(OsString, OsString)>, own_folder: bool) {
+    env.retain(|(name, _)| {
+        let name = name.to_string_lossy();
+        (own_folder && name == "CLAUDE_CONFIG_DIR") || !chooses_claude_account(&name)
+    });
+}
+
 /// Points a tool at another account's settings folder, so that nothing inherited chooses another.
 fn use_folder(env: &mut Vec<(OsString, OsString)>, tool: AiTool, folder: &Path) {
-    let (variable, beats): (&str, &[&str]) = match tool {
-        AiTool::Codex => ("CODEX_HOME", &["CODEX_API_KEY", "OPENAI_API_KEY"]),
-        _ => ("CLAUDE_CONFIG_DIR", &BEATS_A_TOKEN),
+    let variable = if tool == AiTool::Codex {
+        "CODEX_HOME"
+    } else {
+        "CLAUDE_CONFIG_DIR"
     };
     env.retain(|(name, _)| {
-        name != variable && name != "CLAUDE_CODE_OAUTH_TOKEN" && !beats.iter().any(|b| name == b)
+        let name = name.to_string_lossy();
+        name != variable
+            && name != "CLAUDE_CODE_OAUTH_TOKEN"
+            && match tool {
+                AiTool::Codex => !["CODEX_API_KEY", "OPENAI_API_KEY"].contains(&&*name),
+                _ => !chooses_claude_account(&name),
+            }
     });
     env.push((variable.into(), folder.into()));
 }
@@ -546,9 +548,7 @@ fn asked(
     if let Some(file) = token_file {
         let token =
             read_token(file, &config.home).map_err(|message| fail(Failure::TokenFile(message)))?;
-        env.retain(|(name, _)| {
-            name != "CLAUDE_CODE_OAUTH_TOKEN" && !BEATS_A_TOKEN.iter().any(|b| name == b)
-        });
+        leave_to_the_token(&mut env, call.config_folder.is_some());
         env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.into()));
     }
 

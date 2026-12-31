@@ -173,3 +173,27 @@ fn the_terminal_line_needs_a_session_of_the_chats_own_ai() {
     world.lib().give_to(&chat, "birch", None).unwrap();
     assert!(ask().is_err());
 }
+
+#[test]
+fn only_a_picked_model_is_chosen_however_the_run_names_one() {
+    let world = World::new();
+    let chat = world.start("first");
+    let row = || world.lib().chat(&chat, None).unwrap().chat;
+    let report = || {
+        world.runner.last().emit(RunEvent::Model {
+            model: "reported-model".into(),
+        });
+        world.runner.last().done();
+    };
+    report();
+    assert_eq!(row().model.as_deref(), Some("reported-model"));
+    assert_eq!(row().chosen, None);
+    world.say(&chat, "second");
+    assert_eq!(world.runner.last().request.model, None);
+    report();
+    let mut send = to(message(Some(&chat), "third"), "amber");
+    send.model = Some("picked-model".into());
+    world.lib().send(send).unwrap();
+    report();
+    assert_eq!(row().chosen.as_deref(), Some("picked-model"));
+}

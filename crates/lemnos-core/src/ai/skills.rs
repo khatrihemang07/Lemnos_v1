@@ -30,6 +30,8 @@ pub(crate) struct Skills {
     kept: Vec<Entry>,
     looking: Vec<String>,
     looked: Vec<(String, Instant)>,
+    /// Listed without an answer and nothing kept: known to have none, until it says otherwise.
+    silent: Vec<String>,
 }
 
 fn cut(text: &mut String, most: usize) {
@@ -50,13 +52,17 @@ impl Skills {
             kept,
             looking: Vec::new(),
             looked: Vec::new(),
+            silent: Vec::new(),
         }
     }
 
-    /// What is kept, and whether to look again; [`Self::learn`] must then follow.
-    pub(crate) fn ask(&mut self, key: &str) -> (Vec<AiSkill>, bool) {
+    /// What is known, none before the first listing is over, and whether to look again;
+    /// [`Self::learn`] must then follow.
+    pub(crate) fn ask(&mut self, key: &str) -> (Option<Vec<AiSkill>>, bool) {
         let kept = self.kept.iter().find(|e| e.key == key);
-        let kept = kept.map(|e| e.skills.clone()).unwrap_or_default();
+        let kept = kept
+            .map(|e| e.skills.clone())
+            .or_else(|| self.silent.iter().any(|k| k == key).then(Vec::new));
         self.looked.retain(|(_, at)| at.elapsed() < REST);
         let look =
             !self.looking.iter().any(|k| k == key) && !self.looked.iter().any(|(k, _)| k == key);
@@ -67,21 +73,33 @@ impl Skills {
     }
 
     /// Keeps what was listed; a tool that could not say keeps what was known. Whether that
-    /// changed anything.
+    /// changed what [`Self::ask`] answers.
     pub(crate) fn learn(&mut self, key: &str, listed: Option<Vec<AiSkill>>) -> bool {
         self.looking.retain(|k| k != key);
         self.looked.push((key.to_owned(), Instant::now()));
+        let at = self.kept.iter().position(|e| e.key == key);
+        let silent = self.silent.iter().position(|k| k == key);
         let Some(mut skills) = listed else {
-            return false;
+            if at.is_some() || silent.is_some() {
+                return false;
+            }
+            self.silent.push(key.to_owned());
+            let over = self.silent.len().saturating_sub(KEPT);
+            self.silent.drain(..over);
+            return true;
         };
+        if let Some(silent) = silent {
+            self.silent.remove(silent);
+        }
         skills.truncate(SKILLS);
         for skill in &mut skills {
             cut(&mut skill.name, NAME);
             cut(&mut skill.description, DESCRIPTION);
         }
-        let at = self.kept.iter().position(|e| e.key == key);
         let before = at.map(|at| self.kept.remove(at).skills);
-        let news = before.map_or(!skills.is_empty(), |before| before != skills);
+        let news = before.map_or(silent.is_none() || !skills.is_empty(), |before| {
+            before != skills
+        });
         self.kept.push(Entry {
             key: key.to_owned(),
             skills,
@@ -117,15 +135,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ai-skills.json");
         let mut skills = Skills::read(path.clone());
-        assert_eq!(skills.ask("a"), (Vec::new(), true));
-        assert_eq!(skills.ask("a"), (Vec::new(), false));
+        // Not known until it has been listed.
+        assert_eq!(skills.ask("a"), (None, true));
+        assert_eq!(skills.ask("a"), (None, false));
         assert!(skills.learn("a", Some(vec![skill("tide")])));
         let (kept, again) = skills.ask("a");
+        let kept = kept.unwrap();
         assert_eq!((kept[0].name.as_str(), again), ("tide", false));
         assert_eq!(kept[0].description.len(), DESCRIPTION);
         assert!(!skills.learn("a", Some(vec![skill("tide")])));
         assert!(!skills.learn("a", None));
-        assert_eq!(Skills::read(path).ask("a").0.len(), 1);
+        assert_eq!(Skills::read(path).ask("a").0.unwrap().len(), 1);
+        // A first listing that fails, or finds nothing, is news: it is now known to be none.
+        for (key, listed) in [("failed", None), ("empty", Some(Vec::new()))] {
+            assert_eq!(skills.ask(key), (None, true));
+            assert!(skills.learn(key, listed));
+            assert_eq!(skills.ask(key), (Some(Vec::new()), false));
+        }
+        assert!(!skills.learn("failed", None));
         for n in 0..KEPT + 5 {
             skills.learn(&n.to_string(), Some(Vec::new()));
         }

@@ -20,21 +20,57 @@ const MARK: &[u8] = b"__lemnos_environment__";
 /// The same words work in zsh, bash and fish, which all join `PATH` with colons. NUL ends each
 /// variable, so that one holding line ends stays whole.
 const SCRIPT: &str = "echo __lemnos_environment__; /usr/bin/env -0; echo __lemnos_environment__";
+/// How long the login shell may take, each of the two ways it is asked. One limit for whoever
+/// asks first, since what it says is shared.
+pub const SHELL_LIMIT: Duration = Duration::from_secs(10);
 /// The most the shell may print.
 const MOST: usize = 2 * 1024 * 1024;
-/// The shell's own bookkeeping, what is kept apart, and what must not reach a tool: those of a
-/// surrounding Claude session and those that choose an account.
-const NOT_TAKEN: [&str; 9] = [
+/// The shell's own bookkeeping, what is kept apart, and what chooses another account of Codex
+/// or Command Code.
+const NOT_TAKEN: [&str; 8] = [
     "PATH",
     "PWD",
     "OLDPWD",
     "SHLVL",
     "_",
-    "AI_AGENT",
     "CODEX_HOME",
     "COMMAND_CODE_API_KEY",
     "COMMANDCODE_SESSION_ID",
 ];
+
+/// Whether a variable of the app's own is one of a surrounding session, which neither the login
+/// shell nor a tool may get. What the shell itself sets is the user's own.
+#[must_use]
+pub fn session_variable(name: &str) -> bool {
+    name.starts_with("CLAUDE") || name == "AI_AGENT" || name == "COMMANDCODE_SESSION_ID"
+}
+
+/// Whether a variable would choose another account or provider of Claude than a profile's own.
+#[must_use]
+pub fn chooses_claude_account(name: &str) -> bool {
+    name.starts_with("CLAUDE_CODE_USE_")
+        || [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+            "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+        ]
+        .contains(&name)
+}
+
+/// `variables` without those of a surrounding session.
+pub(crate) fn outside_a_session(variables: &[(OsString, OsString)]) -> Variables {
+    variables
+        .iter()
+        .filter(|(name, _)| !session_variable(&name.to_string_lossy()))
+        .cloned()
+        .collect()
+}
 
 type Variables = Vec<(OsString, OsString)>;
 
@@ -60,6 +96,8 @@ pub fn login_shell(
     limit: Duration,
 ) -> LoginShell {
     static ASKED: Mutex<Vec<Arc<Asked>>> = Mutex::new(Vec::new());
+    let inherited = outside_a_session(inherited);
+    let inherited = inherited.as_slice();
     let value = |variables: &[(OsString, OsString)], name: &str| {
         variables
             .iter()
@@ -115,7 +153,7 @@ pub fn login_shell(
     let mut environment = inherited.to_vec();
     for (name, value) in said {
         let text = name.to_string_lossy();
-        if text.starts_with("CLAUDE") || NOT_TAKEN.contains(&&*text) {
+        if NOT_TAKEN.contains(&&*text) {
             continue;
         }
         environment.retain(|(n, _)| *n != name);
@@ -225,12 +263,12 @@ mod tests {
     }
 
     #[test]
-    fn the_shells_variables_lie_over_the_inherited_ones_but_not_a_session_or_an_account() {
+    fn the_shells_variables_lie_over_the_inherited_ones_but_not_another_account() {
         let dir = tempfile::tempdir().unwrap();
         let shell = shell(
             dir.path(),
             "echo run >> \"$HOME/asked\"\necho __lemnos_environment__\n\
-             printf 'A=new\\0B=b\\0CLAUDE_X=1\\0AI_AGENT=1\\0CODEX_HOME=/c\\0PATH=/from/shell\\0'\n\
+             printf 'A=new\\0B=b\\0CLAUDE_X=1\\0CODEX_HOME=/c\\0PATH=/from/shell\\0'\n\
              echo __lemnos_environment__",
         );
         let inherited: Variables = vec![
@@ -252,7 +290,7 @@ mod tests {
             .map(|(n, v)| format!("{}={}", n.to_string_lossy(), v.to_string_lossy()))
             .filter(|v| !v.starts_with("HOME="))
             .collect();
-        assert_eq!(names, ["PATH=/inherited", "A=new", "B=b"]);
+        assert_eq!(names, ["PATH=/inherited", "A=new", "B=b", "CLAUDE_X=1"]);
         assert_eq!(found.search_path[0], Path::new("/from/shell"));
         assert_eq!(found.search_path[1], Path::new("/inherited"));
     }

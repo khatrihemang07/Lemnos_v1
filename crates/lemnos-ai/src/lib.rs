@@ -39,6 +39,8 @@ struct Config {
     login_shell: Option<PathBuf>,
     kill_grace: Duration,
     probe_timeout: Duration,
+    /// How long the login shell may take: the harness's limit, as what it says is shared.
+    shell_limit: Duration,
     /// A certificate to trust instead of the built-in roots.
     trust: Option<Vec<u8>>,
 }
@@ -71,6 +73,7 @@ impl Runner {
                 // Once for the shell and once for the tools, within the ten seconds a paired device
                 // waits for an answer.
                 probe_timeout: Duration::from_secs(4),
+                shell_limit: lemnos_harness::SHELL_LIMIT,
                 trust: None,
             },
             path: OnceLock::new(),
@@ -131,6 +134,7 @@ impl Runner {
     #[must_use]
     pub fn probe_timeout(mut self, limit: Duration) -> Self {
         self.config.probe_timeout = limit;
+        self.config.shell_limit = limit;
         self
     }
 

@@ -76,7 +76,7 @@ exit {s.exitCode}{/if}</pre>{/if}
 
   .inline { font-size: 14px; }
   .inline li, :global(.lm.phone) .inline li { border: 0; padding: 4px 0; min-height: 0; font-size: 14px; color: var(--l3); }
-  :global(.lm.phone) .inline summary, :global(.lm.phone) .inline .plain { min-height: 32px; }
+  :global(.lm.phone) .inline summary, :global(.lm.phone) .inline .plain { min-height: 48px; }
   .inline pre { margin-top: 4px; background: var(--plane); font-size: 13px; line-height: 20px; }
   .live pre { white-space: pre; overflow-x: auto; overflow-y: hidden; }
   .thought { color: var(--l4); white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }

@@ -6,7 +6,7 @@ The written form of the approved prototype, `design/reference/index.html` (Mac a
 
 A workshop with one lamp. The lamp is your attention: a slim amber caret and a brighter surface mark where you are, and glide there. Character comes from that light, exact alignment, quick motion and few, sure words ("Paused, needs another AI"). Never a mascot, illustration, gradient, glass or loud colour.
 
-- Everything is fully readable. Text never fades with distance.
+- Everything is fully readable. Text never fades with distance. One exception: a conversation ends softly in its last few pixels above the message box.
 - Amber is for where you are, the main action and live work. Red only for trouble, green only for good news. One colour per AI, in charts only.
 - The AI stays quiet: never in Home's rows, softly beside the input.
 - Clear before clever: every action has a visible way. Keys show on the selected item, and everywhere while Option is held.

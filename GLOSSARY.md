@@ -60,7 +60,7 @@ A named way of working that a harness already has, started by writing "/name" fi
 _Avoid_: Command, plugin
 
 **Work line**:
-The one line under an answer that says what was done, how long it took and what it cost.
+The one line above an answer that says what was done, how long it took and what it cost.
 _Avoid_: Summary, footer
 
 **Mac access**:

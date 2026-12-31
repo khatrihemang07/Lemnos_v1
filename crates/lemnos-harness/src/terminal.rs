@@ -47,6 +47,9 @@ pub fn terminal_command(
     if profile.harness == Harness::Address {
         return Err("This AI has no terminal to continue in.".into());
     }
+    if profile.harness == Harness::CommandCode && profile.key.is_some() {
+        return Err("This AI uses a key, which is not copied. Continue it in Lemnos.".into());
+    }
     if !usable(session) {
         return Err("The session id is not usable.".into());
     }
@@ -59,13 +62,16 @@ pub fn terminal_command(
     // What the terminal holds that would be used instead of the profile's own account.
     let without = |names: &[&str]| names.iter().map(|n| format!("-u {n}")).collect::<Vec<_>>();
     match (profile.harness, &profile.token_file, &profile.home) {
-        (Harness::Claude, Some(file), _) => {
+        (Harness::Claude, Some(file), account) => {
             words.push("env".into());
             words.extend(without(&ACCOUNT_CLAUDE));
             words.push(format!(
                 "CLAUDE_CODE_OAUTH_TOKEN=\"$(cat {})\"",
                 quoted(&full(file)?)
             ));
+            if let Some(account) = account {
+                words.push(format!("CLAUDE_CONFIG_DIR={}", quoted(&full(account)?)));
+            }
         }
         (Harness::Claude, None, Some(account)) => {
             words.push("env".into());
@@ -127,11 +133,17 @@ mod tests {
         ));
         let mut token = profile(Harness::Claude);
         token.token_file = Some("~/keys/amber".into());
+        let mut both = token.clone();
+        both.home = Some("~/second".into());
+        assert!(line(&both, "/work").contains(" CLAUDE_CONFIG_DIR=/home/sample/second claude "));
         let token = line(&token, "/work");
         assert!(token.contains(
             " CLAUDE_CODE_OAUTH_TOKEN=\"$(cat /home/sample/keys/amber)\" claude --dangerously"
         ));
         assert!(token.contains("env -u ANTHROPIC_API_KEY "));
+        let mut keyed = profile(Harness::CommandCode);
+        keyed.key = Some("not-a-real-key".into());
+        assert!(terminal_command(&keyed, "/w", "s", Path::new("/")).is_err());
         assert!(terminal_command(&profile(Harness::Address), "/w", "s", Path::new("/")).is_err());
         assert!(terminal_command(&profile(Harness::Claude), "/w", "-x y", Path::new("/")).is_err());
     }

@@ -39,7 +39,7 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
-`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. Runs and skill listings get the login shell's variables over the app's own, read once with the search path (10 s at most for each of two tries), without anything named `CLAUDE*`, `AI_AGENT` or a variable that would choose another account. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. Runs and skill listings get the login shell's variables over the app's own, read once with the search path (10 s at most for each of two tries), without anything named `CLAUDE*`, `AI_AGENT` or, for a profile with an account of its own, a variable that would choose another. A profile with this Mac's sign-in takes such a variable as the terminal does. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ## Queries, `module_query('chat', name, input)`
 
@@ -118,7 +118,7 @@ The default folder, `~/Lemnos`, is made when it is needed, also when `send` name
 
 ## Continue in terminal
 
-`terminalCommand` is one line for fish, zsh or bash: `cd <folder> && …` resuming the chat's session with full access as the chat's profile. A token file is named and read by the line itself (`"$(cat <file>)"`), never copied into it; an account folder is given as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; variables that would choose another account are unset. It is refused with a sentence when the chat has no session yet, or its AI has no terminal.
+`terminalCommand` is one line for fish, zsh or bash: `cd <folder> && …` resuming the chat's session with full access as the chat's profile. A token file is named and read by the line itself (`"$(cat <file>)"`), never copied into it; an account folder is given as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; variables that would choose another account are unset. It is refused with a sentence when the chat has no session yet, its AI has no terminal, or its AI uses a key, which is never copied.
 
 ## Acts, `module_act('chat', name, input)`
 

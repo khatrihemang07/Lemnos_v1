@@ -30,6 +30,8 @@ const h = (
   usd?: number,
 ) => ({
   harness,
+  profile: harness,
+  name: { claude: 'Claude', codex: 'Codex', commandCode: 'Command Code' }[harness],
   runs,
   finished,
   medianMs: 60_000,

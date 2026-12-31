@@ -135,6 +135,7 @@ impl Profiles for FakeProfiles {
     fn profile(&self, id: &str) -> Option<Profile> {
         let (name, harness) = match id {
             "amber" => ("Amber", Harness::Claude),
+            "aspen" => ("Aspen", Harness::Claude),
             "birch" => ("Birch", Harness::Codex),
             "cedar" => ("Cedar", Harness::CommandCode),
             _ => return None,

@@ -441,7 +441,7 @@ fn date(db: &Connection, day: i64) -> rusqlite::Result<String> {
     db.query_row("SELECT date(?1, 'unixepoch')", [day * 86_400], |r| r.get(0))
 }
 
-/// What is summed per harness.
+/// What is summed per account.
 #[derive(Default)]
 struct Tally {
     runs: u32,
@@ -469,7 +469,7 @@ struct Sums {
     by_day: Vec<Day>,
     /// The one day looked at closely, counted as in `by_day`.
     chosen: Option<usize>,
-    tallies: BTreeMap<Harness, Tally>,
+    tallies: BTreeMap<(Harness, String), Tally>,
     failures: BTreeMap<String, (BTreeMap<Harness, u32>, String)>,
     longest: Vec<RunRow>,
     usd: Option<f64>,
@@ -506,7 +506,10 @@ impl Sums {
         if self.chosen.is_some_and(|chosen| chosen != index) {
             return;
         }
-        let tally = self.tallies.entry(run.harness).or_default();
+        let tally = self
+            .tallies
+            .entry((run.harness, run.profile.clone()))
+            .or_default();
         tally.runs += 1;
         if run.outcome == Outcome::Done {
             tally.finished += 1;
@@ -558,8 +561,9 @@ impl Sums {
         let harnesses = self
             .tallies
             .into_iter()
-            .map(|(harness, t)| HarnessSummary {
+            .map(|((harness, profile), t)| HarnessSummary {
                 harness,
+                profile,
                 runs: t.runs,
                 finished: t.finished,
                 median_ms: median(t.times),

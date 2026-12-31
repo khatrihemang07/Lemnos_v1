@@ -91,6 +91,25 @@ describe('Home', () => {
     expect(document.querySelector('[data-who=home]')!.textContent).toContain('Codex');
     expect((find as HTMLInputElement).value).toBe('x ');
   });
+  it('goes between AIs with left and right, and between their models with up and down', async () => {
+    const user = userEvent.setup();
+    await open('quiet');
+    const who = () => document.querySelector('[data-who=home]')!.textContent;
+    await user.type(screen.getByRole('textbox', { name: 'Find or ask anything' }), '@');
+    expect(screen.getByRole('tab', { selected: true }).textContent).toContain('Claude');
+    expect(screen.getAllByRole('option')).toHaveLength(5);
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getAllByRole('option').map((x) => x.textContent!.trim())).toEqual([
+      'GPT 6 Luna',
+      'GPT 5.6 Luna',
+    ]);
+    expect(who()).toContain('Claude work');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(who()).toMatch(/^Codex\s*GPT/);
+    await user.type(screen.getByRole('textbox', { name: 'Find or ask anything' }), '@');
+    await user.keyboard('personal opus{Enter}');
+    expect(who()).toMatch(/^Claude personal\s*Opus 5.6/);
+  });
   it('jumps with Cmd+K', async () => {
     const user = userEvent.setup();
     await open();
@@ -276,6 +295,7 @@ describe('a profile whose models are not known', () => {
     const act = vi.spyOn(client, 'act');
     const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
     await user.type(find, '@');
+    await user.click(await screen.findByRole('tab', { name: 'Codex' }));
     await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
     await user.type(find, 'Tidy my desk{Enter}');
     expect(act).toHaveBeenCalledWith(
@@ -283,12 +303,23 @@ describe('a profile whose models are not known', () => {
       expect.objectContaining({ profile: 'local', model: undefined }),
     );
   });
+  it('comes along from Home into a new chat on the phone', async () => {
+    const user = userEvent.setup();
+    await bare(true);
+    await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
+    await user.click(await screen.findByRole('tab', { name: 'Codex' }));
+    await user.click(await screen.findByRole('option', { name: /My server/ }));
+    await user.click(screen.getByRole('button', { name: /Find or ask anything/ }));
+    expect(document.querySelector('.chip[data-who="chat"]')!.textContent).toBe(
+      'My server, Its own default',
+    );
+  });
   it('can be chosen on the phone', async () => {
     const user = userEvent.setup();
     await bare(true);
     await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
-    await user.click(await screen.findByRole('button', { name: /My server/ }));
-    await user.click(await screen.findByRole('button', { name: /Its own default/ }));
+    await user.click(await screen.findByRole('tab', { name: 'Codex' }));
+    await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
     expect(document.querySelector('[data-who="home"]')!.textContent).toBe(
       'My serverIts own default',
     );

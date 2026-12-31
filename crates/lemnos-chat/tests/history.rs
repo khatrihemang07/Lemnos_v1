@@ -429,3 +429,24 @@ fn an_unreadable_database_is_set_aside() {
     .unwrap();
     assert!(library.notice().unwrap().contains("chat.damaged-"));
 }
+
+#[test]
+fn analysis_compares_two_accounts_of_one_harness_apart() {
+    let world = World::new();
+    a_run(&world, NOW, "amber", Some(0.5), false, 1000);
+    a_run(&world, NOW, "aspen", Some(2.0), false, 3000);
+    a_run(&world, NOW, "aspen", Some(4.0), false, 3000);
+    let week = world.lib().analysis(7, None, None).unwrap();
+    let apart: Vec<_> = week
+        .harnesses
+        .iter()
+        .map(|h| (h.profile.as_str(), h.harness, h.runs, h.usd_per_run))
+        .collect();
+    assert_eq!(
+        apart,
+        [
+            ("amber", Harness::Claude, 1, Some(0.5)),
+            ("aspen", Harness::Claude, 2, Some(3.0)),
+        ]
+    );
+}

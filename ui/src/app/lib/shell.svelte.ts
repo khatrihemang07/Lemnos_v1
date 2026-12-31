@@ -222,6 +222,9 @@ export class Shell {
     if (this.phone) {
       this.from = this.place;
       this.composing = true;
+      // Home's line leads here, so who was chosen beside it comes along.
+      const home = this.chosen.home;
+      if (this.place === 'home' && home) this.chosen.new = { ...home };
     }
     this.openId = null;
     this.did = null;
@@ -487,12 +490,9 @@ export class Shell {
     else this.menu = { items, x, y, title };
   }
 
-  /** Choosing the AI: the list beside the line on the Mac, a sheet on a phone. */
+  /** Choosing the AI and its model: beside the line on the Mac, a sheet on a phone. */
   pickProfile(where: 'home' | 'chat', anchor: Element): void {
-    if (this.phone) {
-      this.menu = { items: this.profileItems(where), x: 0, y: 0, title: 'Profile and model' };
-    } else
-      this.picker = this.picker ? null : { where, row: -1, anchor: anchor.getBoundingClientRect() };
+    this.picker = this.picker ? null : { where, row: -1, anchor: anchor.getBoundingClientRect() };
   }
 
   profileItems(where: 'home' | 'chat'): MenuItem[] {

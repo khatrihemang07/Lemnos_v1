@@ -320,6 +320,7 @@ export function analysisOf(days: 7 | 30, harness?: Harness, day?: string): Analy
       const times = l.map((t) => t.secs).sort((a, b) => a - b);
       return {
         harness: ai,
+        profile: ai,
         runs: l.length,
         finished: l.filter((t) => t.end === 'done').length,
         medianMs: l.length ? times[times.length >> 1]! * 1000 : undefined,

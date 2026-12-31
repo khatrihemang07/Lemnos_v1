@@ -4,7 +4,8 @@ import type { Analysis, Day } from './types';
 
 export type { Day };
 
-type Row = Analysis['harnesses'][number];
+/** One account, under its own name. */
+export type Row = Analysis['harnesses'][number] & { name: string };
 
 export const ORDER: Harness[] = ['claude', 'codex', 'commandCode', 'address'];
 export const COLOR: Record<Harness, string> = {
@@ -103,7 +104,7 @@ export function dayLabel(d: Day, estimated: boolean, now = Date.now()): string {
 const join = (a: string[]) =>
   a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
 const rate = (r: Row) => Math.round((r.finished / r.runs) * 100);
-const name = (r: Row) => HARNESS_NAMES[r.harness];
+const name = (r: Row) => r.name;
 const ENOUGH = 5;
 
 export function adviceHead(rows: Row[]): string {
@@ -166,6 +167,8 @@ export function compare(rows: Row[], estimated: boolean) {
   });
   return rows.map((r) => ({
     harness: r.harness,
+    profile: r.profile,
+    name: r.name,
     few: r.runs < ENOUGH,
     metrics: metrics.map((m, i) => ({
       name: m.name,

@@ -4,7 +4,7 @@
   import { reported } from '../lib/conversation';
   import Icon, { type IconName } from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { counting, duration, HARNESS } from '../lib/words';
+  import { counting, duration, profileName } from '../lib/words';
 
   let { run, steps, total = false }: { run?: RunRow; steps: Step[]; total?: boolean } = $props();
   const shell = useShell();
@@ -35,7 +35,7 @@
 {/snippet}
 
 <p class="sub">
-  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{count} {count === 1 ? 'step' : 'steps'}{#if total}{' '}· {all}{/if} · {cost}
+  {#if total && run}{profileName(shell.store.profiles, run.profile, run.harness)}{' '}·{' '}{/if}{count} {count === 1 ? 'step' : 'steps'}{#if total}{' '}· {all}{/if} · {cost}
 </p>
 <h3>Steps</h3>
 {#if steps.length}

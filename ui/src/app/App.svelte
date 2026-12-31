@@ -262,6 +262,7 @@
     {:else if shell.composing}
       <Compose />
     {/if}
+    <Picker />
     <Actions />
   {/if}
   {#if shell.didSheet && sheetRun}

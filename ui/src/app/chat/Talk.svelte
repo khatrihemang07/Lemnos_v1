@@ -97,10 +97,12 @@
   // Before the page changes, note whether we follow the end; after it, follow or restore.
   $effect.pre(() => {
     void list;
+    void chat?.asks?.id;
     if (box && shown === id) end = atEnd();
   });
   $effect(() => {
     void list;
+    void chat?.asks?.id;
     if (!box || (id && !view)) return;
     if (shown !== id) {
       shown = id;
@@ -118,11 +120,15 @@
     if (!key || key === questioned || !box || !view) return;
     const question = box.querySelector('.question');
     if (!question) return;
-    questioned = key;
-    if (!atEnd()) return;
+    if (!atEnd()) {
+      questioned = key;
+      return;
+    }
     // Below the line that holds your message.
     const over = question.getBoundingClientRect().top - box.getBoundingClientRect().top - 38;
+    // One that fits is looked at again: what was done before it may still be on its way.
     if (over >= 0) return;
+    questioned = key;
     box.scrollTop += over;
     end = atEnd();
     lookUp();

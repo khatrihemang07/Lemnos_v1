@@ -67,6 +67,8 @@ impl Fake {
 }
 
 impl Runner for Fake {
+    fn end_left_over(&self, _: &[lemnos_chat::ProcessId]) {}
+
     fn start(&self, request: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
         let run = Arc::new(Run {
             request,

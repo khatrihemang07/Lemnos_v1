@@ -243,3 +243,61 @@ fn a_listener_that_panics_still_hears_the_end() {
     assert_eq!(ended(&drain(&events)).0, Ending::Failed);
     gone(&pids(&world, 1));
 }
+
+/// What a run that was never stopped tells of its processes, once `count` are named.
+fn told(
+    world: &World,
+    count: usize,
+) -> (
+    Box<dyn lemnos_harness::RunHandle>,
+    Vec<lemnos_harness::ProcessId>,
+) {
+    let (send, events) = std::sync::mpsc::channel();
+    let handle = world.harnesses().start(
+        world.request(Harness::Claude),
+        Box::new(move |event| {
+            let _ = send.send(event);
+        }),
+    );
+    loop {
+        match events.recv_timeout(Duration::from_secs(20)).unwrap() {
+            RunEvent::Processes { processes } if processes.len() >= count => {
+                return (handle, processes);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// After a crash, the processes a run named are ended with their children; one that only has the
+/// same id is not touched.
+#[test]
+fn what_is_left_over_is_ended_only_where_the_start_time_matches() {
+    let world = World::new();
+    let file = world.path("pids");
+    world.tool(
+        "claude",
+        &format!(
+            "cat >/dev/null\necho $$ >'{0}'\nsleep 30 & echo $! >>'{0}'\nwait",
+            file.display()
+        ),
+    );
+    let (handle, processes) = told(&world, 2);
+    let pids = pids(&world, 2);
+
+    let others: Vec<_> = processes
+        .iter()
+        .map(|p| lemnos_harness::ProcessId {
+            began: "Thu Jan  1 00:00:00 1970".into(),
+            ..p.clone()
+        })
+        .collect();
+    world.harnesses().end_left_over(&others);
+    assert!(pids.iter().all(|pid| alive(pid)));
+
+    // The tool alone is enough: its children are found under it.
+    world.harnesses().end_left_over(&processes[..1]);
+    gone(&pids);
+    handle.stop();
+    handle.wait();
+}

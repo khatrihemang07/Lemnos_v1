@@ -20,6 +20,7 @@ type ProfileAccess = { harness: Harness; home?: string; tokenFile?: string; url?
   // home: another account's settings folder; tokenFile: a file holding a Claude token; url and key: an own AI address
 type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
 type RunEvent =
+  | { type: 'processes'; processes: { pid: number; began: string }[] }  // of the run, the tool first
   | { type: 'session'; id: string }
   | { type: 'sessionMissing' }                          // the session to resume is not there; `ended` follows
   | { type: 'model'; model: string }
@@ -38,7 +39,7 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
-`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. `end_left_over(processes)` ends what an engine that crashed left running: only processes whose start time still matches, with their children. The library calls it for each run that was open, before anything runs. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ## Queries, `module_query('chat', name, input)`
 

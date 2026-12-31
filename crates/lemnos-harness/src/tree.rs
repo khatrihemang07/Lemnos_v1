@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 
+use crate::ProcessId;
+
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone)]
@@ -27,6 +29,8 @@ fn table() -> Vec<Process> {
     let Ok(out) = Command::new("/bin/ps")
         .args(["-axo", "pid=,ppid=,pgid=,stat=,lstart="])
         .env("LC_ALL", "C")
+        // Start times are kept and compared later, so a change of time zone must not move them.
+        .env("TZ", "UTC0")
         .output()
     else {
         return Vec::new();
@@ -50,9 +54,42 @@ pub(crate) struct Tree {
     root: i32,
     /// Every descendant seen, the tool included, by id and when it started.
     known: HashMap<i32, String>,
+    /// Long after the fact a group whose leader is gone may have been formed anew, so it says
+    /// nothing.
+    late: bool,
 }
 
 impl Tree {
+    /// Of processes noted by an earlier Lemnos, the tool first.
+    pub fn left_over(processes: &[ProcessId]) -> Self {
+        let ours = std::process::id();
+        let usable =
+            |p: &&ProcessId| p.pid > 1 && u32::try_from(p.pid).is_ok_and(|pid| pid != ours);
+        Self {
+            root: processes.first().map_or(0, |p| p.pid),
+            known: processes
+                .iter()
+                .filter(usable)
+                .map(|p| (p.pid, p.began.clone()))
+                .collect(),
+            late: true,
+        }
+    }
+
+    /// Every process noted so far, the tool first.
+    pub fn seen(&self) -> Vec<ProcessId> {
+        let mut seen: Vec<_> = self
+            .known
+            .iter()
+            .map(|(&pid, began)| ProcessId {
+                pid,
+                began: began.clone(),
+            })
+            .collect();
+        seen.sort_by_key(|p| (p.pid != self.root, p.pid));
+        seen
+    }
+
     /// Of a child just spawned as the leader of its own group, and not yet reaped.
     pub fn of(child: &Child) -> Self {
         let root = i32::try_from(child.id()).unwrap_or(i32::MAX);
@@ -61,7 +98,11 @@ impl Tree {
             .filter(|p| p.pid == root)
             .map(|p| (p.pid, p.began))
             .collect();
-        Self { root, known }
+        Self {
+            root,
+            known,
+            late: false,
+        }
     }
 
     /// The descendants alive now, noting new ones.
@@ -87,7 +128,7 @@ impl Tree {
                 let in_group = self.known.get(&p.group).is_some_and(|began| {
                     by_pid
                         .get(&p.group)
-                        .is_none_or(|leader| leader.began == *began)
+                        .map_or(!self.late, |leader| leader.began == *began)
                 });
                 if in_group || found.contains(&p.parent) {
                     found.insert(p.pid);

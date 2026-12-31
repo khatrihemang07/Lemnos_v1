@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use lemnos_harness::{
-    Ending, FileChange, Harness, Link, ProfileAccess, RunEvent, RunRequest, StepKind, StepReport,
-    StepState, Usage,
+    Ending, FileChange, Harness, Link, ProcessId, ProfileAccess, RunEvent, RunRequest, StepKind,
+    StepReport, StepState, Usage,
 };
 
 /// Where a chat stands.

@@ -4,7 +4,7 @@
 mod common;
 
 use common::World;
-use lemnos_chat::{ChatState, Ending, MessageState, RunEvent};
+use lemnos_chat::{ChatState, Ending, MessageState, ProcessId, RunEvent};
 
 fn unstarted(world: &World) {
     world.runner.last().emit(RunEvent::Ended {
@@ -152,4 +152,36 @@ fn a_session_the_harness_no_longer_has_is_started_again_once_as_text() {
     assert_eq!(view.messages.last().unwrap().state, MessageState::Sent);
     world.say(&chat, "third");
     assert_eq!(world.runner.last().request.session, None);
+}
+
+#[test]
+fn what_a_crash_left_running_is_ended_before_anything_runs() {
+    let mut world = World::new();
+    let processes = vec![ProcessId {
+        pid: 4242,
+        began: "Tue Mar 10 12:00:00 2026".into(),
+    }];
+    let chats: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|t| world.start(t))
+        .collect();
+    world.runner.run(0).emit(RunEvent::Processes {
+        processes: processes.clone(),
+    });
+    let done = world.runner.run(1);
+    done.emit(RunEvent::Processes {
+        processes: processes.clone(),
+    });
+    done.done();
+    assert_eq!(world.state(&chats[0]), ChatState::Working);
+    // Knowing the process is not yet the tool having the message.
+    let view = world.lib().chat(&chats[0], None).unwrap();
+    assert_eq!(view.messages[0].state, MessageState::Sent);
+
+    world.open();
+    let ended = world.runner.ended.lock().unwrap().clone();
+    // The run that had ended is left alone.
+    assert_eq!(ended, [(processes, 0)]);
+    world.open();
+    assert!(world.runner.ended.lock().unwrap().is_empty());
 }

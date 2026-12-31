@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lemnos_chat::{
-    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, Profile,
+    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId, Profile,
     ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind, StepReport,
     StepState, Usage,
 };
@@ -70,6 +70,8 @@ pub struct FakeRunner {
     pub runs: Mutex<Vec<Arc<FakeRun>>>,
     pub hold_stop: AtomicBool,
     pub leaves: AtomicBool,
+    /// What it was asked to end, and how many runs it had started by then.
+    pub ended: Mutex<Vec<(Vec<ProcessId>, usize)>>,
 }
 
 impl FakeRunner {
@@ -87,6 +89,14 @@ impl FakeRunner {
 }
 
 impl Runner for FakeRunner {
+    fn end_left_over(&self, processes: &[ProcessId]) {
+        let started = self.count();
+        self.ended
+            .lock()
+            .unwrap()
+            .push((processes.to_vec(), started));
+    }
+
     fn start(&self, request: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
         let run = Arc::new(FakeRun {
             request,

@@ -194,12 +194,23 @@ fn go(
         errors: Vec::new(),
     };
     let tree = Tree::of(&child);
+    let mut told = 0;
+    let mut tell = |tree: &Tree| {
+        let processes = tree.seen();
+        if processes.len() > told {
+            told = processes.len();
+            events(RunEvent::Processes { processes });
+        }
+    };
     let mut running = Running {
         child,
         tree: Some(tree),
         grace: config.grace,
         ended: false,
     };
+    if let Some(tree) = &running.tree {
+        tell(tree);
+    }
 
     let mut looked = Instant::now();
     let mut silent_since = None;
@@ -226,6 +237,7 @@ fn go(
         if looked.elapsed() >= LOOK {
             if let Some(tree) = &mut running.tree {
                 tree.look();
+                tell(tree);
             }
             looked = Instant::now();
         }

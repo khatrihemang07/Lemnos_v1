@@ -16,6 +16,8 @@ use lemnos_harness::{
 struct NoTools;
 
 impl Runner for NoTools {
+    fn end_left_over(&self, _: &[lemnos_harness::ProcessId]) {}
+
     fn start(&self, _: RunRequest, _: EventSink) -> Box<dyn RunHandle> {
         unreachable!("an own address never reaches the tools")
     }

@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS run (
     started INTEGER NOT NULL DEFAULT 0,
     steps INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0,
-    files TEXT NOT NULL DEFAULT '[]'
+    files TEXT NOT NULL DEFAULT '[]',
+    processes TEXT
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
@@ -93,6 +94,7 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("run", "steps", "INTEGER NOT NULL DEFAULT 0"),
     ("run", "blocked", "INTEGER NOT NULL DEFAULT 0"),
     ("run", "files", "TEXT NOT NULL DEFAULT '[]'"),
+    ("run", "processes", "TEXT"),
 ];
 
 /// The totals of runs stored before their rows kept them.
@@ -126,7 +128,7 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
     c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, c.session_for, m.seq, m.chat,
     m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
-    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, s.seq, s.run,
+    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, r.processes, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value
     FROM chat c, message m, run r, step s, meta x LIMIT 0";
 

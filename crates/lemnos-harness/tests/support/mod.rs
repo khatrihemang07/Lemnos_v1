@@ -102,8 +102,11 @@ pub fn start(
     let (send, events) = mpsc::channel();
     let handle = runner.start(
         request,
+        // Which processes there are is its own test's business.
         Box::new(move |event| {
-            let _ = send.send(event);
+            if !matches!(event, RunEvent::Processes { .. }) {
+                let _ = send.send(event);
+            }
         }),
     );
     (handle, events)

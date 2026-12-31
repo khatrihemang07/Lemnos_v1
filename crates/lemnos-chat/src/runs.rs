@@ -9,9 +9,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, Profile, Profiles, Result,
-    Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage, bounds,
-    handover, queries,
+    ChatState, Clock, Config, Ending, EventSink, Harness, Outcome, ProcessId, Profile, Profiles,
+    Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepReport, StepState, Usage,
+    bounds, handover, queries,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -436,8 +436,29 @@ impl Core {
         Ok(done)
     }
 
+    /// Ends what runs cut off by a crash left running: a tool still alive would otherwise share
+    /// its session with the next one.
+    fn end_left_over(&self) -> Result<()> {
+        let left: Vec<String> = self
+            .state()
+            .db
+            .prepare(
+                "SELECT processes FROM run WHERE outcome = 'working' AND processes IS NOT NULL",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for json in left {
+            if let Ok(processes) = serde_json::from_str::<Vec<ProcessId>>(&json) {
+                self.runner.end_left_over(&processes);
+            }
+        }
+        Ok(())
+    }
+
     /// What was working when the engine last stopped is interrupted.
     pub(crate) fn recover(&self) -> Result<()> {
+        // Before anything is changed, so that another quit here leaves them to be ended.
+        self.end_left_over()?;
         let state = self.state();
         let db = &state.db;
         Self::change(db, || {
@@ -767,8 +788,11 @@ impl Core {
         };
         let chat = active.chat.clone();
         let now = self.clock.now();
-        let takes =
-            !active.taken && !matches!(event, RunEvent::Limit { .. } | RunEvent::SessionMissing);
+        let takes = !active.taken
+            && !matches!(
+                event,
+                RunEvent::Processes { .. } | RunEvent::Limit { .. } | RunEvent::SessionMissing
+            );
         let session_for = active.session_for.clone();
         let told = Self::change(db, || {
             if takes {
@@ -806,6 +830,12 @@ impl Core {
                 }
                 RunEvent::Limit { resets_at } => {
                     active.limit = Some(Limit(resets_at));
+                    false
+                }
+                RunEvent::Processes { processes } => {
+                    let json = serde_json::to_string(&processes)
+                        .map_err(|e| crate::Error::Storage(e.to_string()))?;
+                    db.execute("UPDATE run SET processes = ?2 WHERE id = ?1", [run, &json])?;
                     false
                 }
                 RunEvent::SessionMissing => {

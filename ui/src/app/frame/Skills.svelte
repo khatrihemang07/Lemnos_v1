@@ -23,6 +23,8 @@
   let i = $state(0);
   let el = $state<HTMLDivElement>();
   let style = $state('');
+  /** The window or the phone's keyboard changed the room there is. */
+  let moved = $state(0);
   const open = $derived(focused && !shut && !shell.picker && !shell.away && list.length > 0);
 
   // The phone's Back closes the list before it leaves the chat.
@@ -76,7 +78,7 @@
   });
   $effect(() => {
     if (!open || !el || !box) return;
-    void list;
+    void [list, moved];
     const at = (box.closest('.box, .line') ?? box).getBoundingClientRect();
     const view = document.querySelector<HTMLElement>('.lm.phone')?.clientHeight || innerHeight;
     el.style.maxHeight = 'none';
@@ -120,14 +122,14 @@
   }
 </script>
 
-<svelte:window onkeydowncapture={keys} />
+<svelte:window onkeydowncapture={keys} onresize={() => moved++} />
 
 {#if shell.phone && !text}
   <button class="slash" aria-label="Skills" disabled={shell.away} onpointerdown={(e) => e.preventDefault()} onclick={() => put('/')}>/</button>
 {/if}
 {#if missing}
   <p class="missing" role="status">
-    <span>{HARNESS[harness ?? 'address']} has no skill called {missing.name}.</span>
+    <span>{who.name || HARNESS[harness ?? 'address']} has no skill called {missing.name}.</span>
     {#if missing.near}<button class="btn" onclick={() => pick(missing.near!)}>Use /{missing.near}</button>{/if}
   </p>
 {/if}
@@ -140,7 +142,7 @@
         </button>
       {/each}
     </div>
-    <p class="foot">{all!.length} {all!.length === 1 ? 'skill' : 'skills'} · {HARNESS[harness ?? 'address']}</p>
+    <p class="foot">{all!.length} {all!.length === 1 ? 'skill' : 'skills'} · {who.name || HARNESS[harness ?? 'address']}</p>
   </div>
 {/if}
 
@@ -155,6 +157,6 @@
   .touch .skill { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-height: 56px; }
   .touch .skill b { width: auto; max-width: 100%; font-size: 16px; }
   .foot { flex: none; margin: 0; padding: 8px 12px 4px; font-size: 13px; color: var(--l3); }
-  .slash { flex: none; width: 48px; height: 48px; border-radius: 24px; background: var(--plane); box-shadow: inset 0 0 0 1px var(--edge); font-size: 20px; color: var(--l2); }
+  .slash { flex: none; display: grid; place-items: center; padding: 0; text-align: center; width: 48px; height: 48px; border-radius: 24px; background: var(--plane); box-shadow: inset 0 0 0 1px var(--edge); font-size: 20px; color: var(--l2); }
   .missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; font-size: 13px; color: var(--need); }
 </style>

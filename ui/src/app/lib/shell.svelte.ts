@@ -547,9 +547,11 @@ export class Shell {
       else this.folder = folder;
     };
     // One chosen with the dialog stands in the list though no chat has used it yet.
-    const all = this.store.folders.includes(now)
-      ? this.store.folders
-      : [...this.store.folders, now];
+    // The first is Lemnos's own, which the engine spells out whole.
+    const known = this.store.folders.map((f) =>
+      /^\/Users\/[^/]+\/Lemnos$/.test(f) ? '~/Lemnos' : f,
+    );
+    const all = [...new Set([...known, now])];
     return [
       ...all.map((f) => ({ label: f, check: f === now, run: () => set(f) })),
       '-',

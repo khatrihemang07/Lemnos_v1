@@ -46,7 +46,37 @@ export function fakeTransport(options: Options = {}) {
     contract: CONTRACT as string,
     chatContract: CHAT as string,
     engine: 'ready' as 'ready' | 'no_engine',
+    /** This method's answer is lost: see `checking` and `answerLost`. */
+    lose: '',
+    /** A change never reaches the Mac. */
+    unsent: false,
+    /** The Mac no longer holds what the saved copies say. */
+    stale: false,
+    /** The Mac is slow to say anything, until `release`. */
+    holding: false,
+    /** The Mac has removed this device and says so at the next call. */
+    removing: false,
   };
+  const checkers = new Set<() => void>();
+  let answerLost = () => {};
+  let release = () => {};
+  let held: Promise<void> | null = null;
+  const wait = () => {
+    held ??= new Promise<void>((resolve) => {
+      release = () => {
+        state.holding = false;
+        held = null;
+        resolve();
+      };
+    });
+    return held;
+  };
+  const ownLook = (method: string, params: unknown) =>
+    method === 'settings_set' &&
+    device.role === 'companion' &&
+    Object.keys((params as { patch: object }).patch).every(
+      (k) => k === 'theme' || k === 'textSize',
+    );
   const tell = (modules: string[] | null = null) => {
     for (const l of listeners) l(modules);
   };
@@ -107,7 +137,25 @@ export function fakeTransport(options: Options = {}) {
     device: async () => ({ ...device }),
     async send(method, params) {
       calls.push([method, params]);
+      if (state.holding) await wait();
+      // A phone or browser keeps its own look, whether or not the Mac answers.
+      if (ownLook(method, params)) return answer(method, params);
       if (state.silent) throw unreachable;
+      if (state.removing) {
+        Object.assign(device, { role: 'none', removed: true, canPair: true });
+        throw { code: 'not_paired', message: 'This device is not paired with your Mac.' };
+      }
+      if (state.unsent && method === 'module_act') throw unreachable;
+      if (state.lose === method)
+        return new Promise((_, reject) => {
+          answerLost = () => {
+            state.lose = '';
+            reject({
+              code: 'unconfirmed',
+              message: 'Your Mac did not confirm this. Check before trying again.',
+            });
+          };
+        });
       const value = await answer(method, params);
       if (device.role === 'companion')
         copies.set(key(method, params), {
@@ -117,7 +165,14 @@ export function fakeTransport(options: Options = {}) {
         });
       return value;
     },
-    saved: async (method, params) => copies.get(key(method, params)) ?? null,
+    saved: async (method, params) => {
+      const copy = copies.get(key(method, params));
+      return copy ? { ...copy, current: state.stale ? false : undefined } : null;
+    },
+    onChecking(listener) {
+      checkers.add(listener);
+      return () => checkers.delete(listener);
+    },
     subscribe(onChange) {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
@@ -138,5 +193,17 @@ export function fakeTransport(options: Options = {}) {
       },
     },
   };
-  return { transport, chats, device, calls, state, tell };
+  return {
+    transport,
+    chats,
+    device,
+    calls,
+    state,
+    tell,
+    checking: () => {
+      for (const l of checkers) l();
+    },
+    answerLost: () => answerLost(),
+    release: () => release(),
+  };
 }

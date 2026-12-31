@@ -61,7 +61,7 @@
   <section class="conv" aria-label="Conversation">
     <header class="chead">
       <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
-      <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{HARNESS[chat.harness]} · {headerState(chat)}{/if}</span>
+      <span class="state">{#if chat}<i class="ai-dot" style="background: {COLOR[chat.harness]}"></i>{HARNESS[chat.harness]} · {headerState(chat, shell.away)}{/if}</span>
       {#if chat && shell.wide && shell.nodid}<button class="btn" onclick={() => shell.toggleDid()}>What it did</button>{/if}
     </header>
     <Talk bind:this={talk} id={shell.openId} {column} beside={column ? didRun?.id : undefined} bind:end>

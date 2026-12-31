@@ -4,9 +4,9 @@ import type { ChatRow, ChatView } from '../lib/contract';
 import { findLast } from '../lib/last';
 import { clock, duration, firstSentence, type Status, status, when } from '../lib/words';
 
-export function rowWords(c: ChatRow, now: number): Status & { when: string } {
-  const live = c.state === 'working' && c.began !== undefined;
-  return { ...status(c), when: live ? duration(now - c.began!) : when(c.at, now) };
+export function rowWords(c: ChatRow, now: number, away = false): Status & { when: string } {
+  const live = !away && c.state === 'working' && c.began !== undefined;
+  return { ...status(c, away), when: live ? duration(now - c.began!) : when(c.at, now) };
 }
 
 export function detail(c: ChatRow, view?: ChatView): string {

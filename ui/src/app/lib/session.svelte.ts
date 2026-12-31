@@ -8,7 +8,7 @@ import type { DeviceInfo, Saved } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import type { CoreSettings, Engine } from '../settings/engine';
 import type { Device } from './contract';
-import { EngineClient, type Native, type Standing } from './engine';
+import { CHANGED, EngineClient, type Native, type Standing } from './engine';
 import { applyLook } from './look';
 import { updateLine } from './outdated';
 
@@ -43,7 +43,7 @@ export class Session implements Standing {
   phase = $state<Phase>('loading');
   error = $state('');
   away = $state(false);
-  checking = $state(false);
+  asking = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);
   pairFailed = $state('');
@@ -66,10 +66,21 @@ export class Session implements Standing {
     this.client = new EngineClient(link, this, native);
     this.engine = {
       call: async (method, params) => {
-        const no = READS.has(method) ? null : this.refusal();
+        const patch = (params as { patch?: object } | null)?.patch;
         // The look of a device that is not the engine is its own.
-        if (no && method !== 'settings_set') throw new Error(no);
-        return (await link.call(method as never, params as never)) as never;
+        const own =
+          this.info.role !== 'engine' &&
+          !!patch &&
+          Object.keys(patch).every((k) => OWN_LOOK.has(k));
+        const no = READS.has(method) || own ? null : this.refusal();
+        if (no) throw new Error(no);
+        try {
+          return (await link.call(method as never, params as never)) as never;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== 'unreachable') throw error;
+          if (method === 'settings_get') return this.settings as never;
+          throw error;
+        }
       },
     };
   }
@@ -92,18 +103,25 @@ export class Session implements Standing {
   device(): Device {
     return {
       kind: this.info.platform === 'android' ? 'android' : this.host ? 'mac' : 'browser',
-      away: this.away || this.checking,
-      checking: this.checking,
+      away: this.away || this.asking,
+      checking: this.asking,
       companion: this.companion(),
-      savedAt: this.away || this.checking ? this.lastRead : undefined,
+      savedAt: this.away || this.asking ? this.lastRead : undefined,
     };
   }
   savedFirst(): boolean {
-    return this.checking || this.locked;
+    return this.asking || this.locked;
+  }
+  checking(): boolean {
+    return this.asking;
+  }
+  /** The age said is that of the oldest thing shown. */
+  saw(at: number): void {
+    if ((this.away || this.asking) && (!this.lastRead || at < this.lastRead)) this.lastRead = at;
   }
   refusal(): string | null {
     if (this.locked) return this.updateLine('Chat');
-    if (this.checking) return 'Still checking with your Mac. Try again in a moment.';
+    if (this.asking) return 'Still checking with your Mac. Try again in a moment.';
     if (this.away)
       return this.companion()
         ? 'Changes are off until your Mac answers.'
@@ -202,10 +220,11 @@ export class Session implements Standing {
     // Nothing read from where it was before belongs to where it is now.
     this.engineInfo = null;
     this.#chat = null;
-    this.away = this.checking = this.connecting = false;
+    this.away = this.asking = this.connecting = false;
     if (info.removed) {
       try {
         localStorage.removeItem('lemnos-drafts');
+        localStorage.removeItem(CHANGED);
       } catch {
         // Nothing could have been kept either.
       }
@@ -236,7 +255,7 @@ export class Session implements Standing {
       this.engineInfo = engine;
       if (this.companion() && engine.contract !== CONTRACT) {
         this.#take(await this.link.call('settings_get', null).catch(() => this.settings));
-        this.checking = false;
+        this.asking = false;
         this.phase = 'outdated';
         return;
       }
@@ -250,8 +269,8 @@ export class Session implements Standing {
       ]);
       this.#chat = modules.find((m) => m.id === 'chat') ?? null;
       this.#take(settings);
-      const was = this.away || this.checking;
-      this.away = this.checking = false;
+      const was = this.away || this.asking;
+      this.away = this.asking = false;
       this.lastRead = Date.now();
       this.error = '';
       this.phase = 'app';
@@ -262,7 +281,7 @@ export class Session implements Standing {
         return this.#read(true);
       if (this.phase === 'app') {
         const was = this.away;
-        this.checking = false;
+        this.asking = false;
         this.away = true;
         if (!was) this.client.changed();
       } else {
@@ -285,7 +304,7 @@ export class Session implements Standing {
     this.#chat = (modules.value as ModuleInfo[]).find((m) => m.id === 'chat') ?? null;
     this.#take(settings.value);
     this.lastRead = Math.min(engine.at, modules.at, settings.at);
-    this.checking = true;
+    this.asking = true;
     this.phase = 'app';
   }
 

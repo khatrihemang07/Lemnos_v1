@@ -1,0 +1,185 @@
+// What still matters of the old shell's tests: lost answers, a Mac that is away, saved copies
+// that are no longer so, removal, and a reload while a run is under way.
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createClient } from '../../lib/client/client';
+import { fakeTransport, type Options } from '../fake/transport';
+import Root from '../Root.svelte';
+
+beforeAll(() => {
+  window.matchMedia ??= (() => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as never;
+});
+
+const PHONE = { platform: 'android', role: 'companion', engineName: 'Sam’s MacBook' } as const;
+const WEB = { platform: 'web', role: 'companion', engineName: 'Sam’s MacBook' } as const;
+
+function open(options: Options = {}, fake = fakeTransport({ mode: 'quiet', ...options })) {
+  const view = render(Root, { client: createClient(fake.transport) });
+  return { fake, view };
+}
+const ready = () => screen.findAllByText('Invoice totals are off');
+const row = (title: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-chat]')].find((r) =>
+    r.textContent?.includes(title),
+  )!;
+const away = (fake: ReturnType<typeof fakeTransport>) => {
+  fake.state.silent = true;
+  fake.tell();
+  return screen.findByText('Your Mac is not answering.');
+};
+const draftBox = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+
+describe('a lost answer', () => {
+  it('is said while it is checked, keeps what was typed and reads again', async () => {
+    const user = userEvent.setup();
+    const { fake } = open();
+    await ready();
+    await fireEvent.click(row('Notes from the talk'));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Once more');
+    fake.state.lose = 'module_act';
+    await user.keyboard('{Enter}');
+    fake.checking();
+    expect(await screen.findByText('The connection dropped. Checking with your Mac.')).toBeTruthy();
+    fake.answerLost();
+    expect(await screen.findByText(/did not confirm this/)).toBeTruthy();
+    expect(draftBox().value).toBe('Once more');
+    const after = fake.calls.filter((c) => c[0] === 'module_query').length;
+    expect(after).toBeGreaterThan(0);
+  });
+  it('says that nothing was changed when it never reached the Mac', async () => {
+    const { fake } = open({ device: PHONE, mode: 'home' });
+    await ready();
+    fake.state.unsent = true;
+    await fireEvent.contextMenu(row('Why is the disk full?'));
+    await fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: /Stop/ }),
+    );
+    const sure = await screen.findByRole('dialog', { name: 'Stop this chat?' });
+    await fireEvent.click(within(sure).getByRole('button', { name: 'Stop' }));
+    expect(
+      await screen.findByText('Your Mac did not answer, so nothing was changed.'),
+    ).toBeTruthy();
+  });
+});
+
+describe('a Mac that is away', () => {
+  it('still changes this device’s theme, and nothing else', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await away(fake);
+    const places = screen.getByRole('navigation', { name: 'Places' });
+    await fireEvent.click(within(places).getByRole('button', { name: /Settings/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: /Appearance/ }));
+    await fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
+    await fireEvent.click(screen.getByRole('switch', { name: /Reduce motion/ }));
+    expect(await screen.findByText('Changes are off until your Mac answers.')).toBeTruthy();
+    expect(document.documentElement.dataset.motion).toBeUndefined();
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+  it('never shows a run as going on: it says what was so, and its time stands still', async () => {
+    const { fake } = open({ device: PHONE, mode: 'home' });
+    await ready();
+    expect(row('Why is the disk full?').textContent).toMatch(/Measuring/);
+    await away(fake);
+    await vi.waitFor(() => expect(row('Why is the disk full?').textContent).toMatch(/Was working/));
+    expect(row('Why is the disk full?').textContent).not.toMatch(/Measuring/);
+    await fireEvent.click(row('Why is the disk full?'));
+    expect(await screen.findByText(/Mac is away, read only/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(document.querySelector('.liveb')).toBeNull();
+  });
+});
+
+describe('a saved copy', () => {
+  const start = async () => {
+    const first = open({ device: PHONE });
+    await ready();
+    first.view.unmount();
+    return first.fake;
+  };
+  it('that the Mac no longer holds is not shown while the Mac is asked', async () => {
+    const fake = await start();
+    fake.state.stale = true;
+    fake.state.holding = true;
+    open({}, fake);
+    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Places' })).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Invoice totals are off')).toBeNull();
+    fake.release();
+    await ready();
+  });
+  it('that is current is shown while the Mac is asked, and says it is checking', async () => {
+    const fake = await start();
+    fake.state.holding = true;
+    open({}, fake);
+    await ready();
+    expect(screen.getByText('Checking with your Mac.')).toBeTruthy();
+    fake.release();
+    await vi.waitFor(() => expect(screen.queryByText('Checking with your Mac.')).toBeNull());
+  });
+  it('from before a change made here is not shown while the Mac is asked', async () => {
+    const fake = await start();
+    localStorage.setItem('lemnos.changed', String(Date.now() + 1000));
+    fake.state.holding = true;
+    open({}, fake);
+    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Places' })).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Invoice totals are off')).toBeNull();
+    fake.release();
+  });
+  it('known to be old is still shown once the Mac is away, with its age', async () => {
+    const fake = await start();
+    fake.state.stale = true;
+    fake.state.silent = true;
+    open({}, fake);
+    await ready();
+    expect(await screen.findByText('Your Mac is not answering.')).toBeTruthy();
+    expect(screen.getByText(/Saved \d\d:\d\d\./)).toBeTruthy();
+  });
+});
+
+describe('removal', () => {
+  it('is found out by the next answer, and leaves nothing of that Mac', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    fake.state.removing = true;
+    fake.tell();
+    expect(await screen.findByText(/This device was removed/)).toBeTruthy();
+    expect(screen.queryByText('Invoice totals are off')).toBeNull();
+  });
+  it('takes a browser back to the code', async () => {
+    const { fake } = open({ device: WEB });
+    await ready();
+    fake.state.removing = true;
+    fake.tell();
+    expect(await screen.findByLabelText('Code')).toBeTruthy();
+    expect(screen.queryByText('Invoice totals are off')).toBeNull();
+  });
+});
+
+describe('a reload while a run is under way', () => {
+  it('shows the run live again, read whole', async () => {
+    const first = open({ mode: 'home' });
+    await ready();
+    first.view.unmount();
+    first.fake.calls.length = 0;
+    open({}, first.fake);
+    await ready();
+    await fireEvent.click(row('A page for my reading list'));
+    first.fake.chats.tick(2);
+    await vi.waitFor(() =>
+      expect(document.querySelector('.live li.cur')?.textContent).toMatch(/index\.html/),
+    );
+    const asked = first.fake.calls
+      .filter((c) => c[0] === 'module_query')
+      .map((c) => c[1] as { name: string; input: { after?: number } })
+      .filter((p) => p.name === 'chat');
+    expect(asked[0]!.input.after).toBeUndefined();
+  });
+});

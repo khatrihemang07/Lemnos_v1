@@ -13,7 +13,7 @@
   const who = $derived(shell.who('chat'));
   const text = $derived(shell.store.drafts[id] ?? '');
   const running = $derived(!!chat && busy(chat));
-  const stopping = $derived(running && !text.trim());
+  const stopping = $derived(!shell.away && running && !text.trim());
   let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
@@ -49,7 +49,7 @@
 <section class="page" aria-label="Chat">
   <header class="head">
     <button class="icon" aria-label="Back" onclick={back}><Icon name="back" /></button>
-    <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat)) : ''}</span></span>
+    <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}</span></span>
     <button class="icon" aria-label="More actions" onclick={() => chat && shell.show(shell.items(chat, true), 0, 0, chat.title)}><Icon name="more" /></button>
   </header>
   <Talk bind:this={talk} {id} bind:end />

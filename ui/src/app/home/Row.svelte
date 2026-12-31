@@ -10,9 +10,9 @@
 
   let { chat, gap = false }: { chat: ChatRow; gap?: boolean } = $props();
   const shell = useShell();
-  const w = $derived(rowWords(chat, shell.store.now));
+  const w = $derived(rowWords(chat, shell.store.now, shell.away));
   const second = $derived(w.text === 'Done' ? plain(chat.latest) || 'Done' : w.text);
-  const meta = $derived(chat.state === 'working' ? w.when : chat.pinned ? 'Pinned' : w.when);
+  const meta = $derived(chat.state === 'working' && !shell.away ? w.when : chat.pinned ? 'Pinned' : w.when);
   const FAR = 96;
   let dx = $state(0);
   let start: { x: number; y: number } | null = null;

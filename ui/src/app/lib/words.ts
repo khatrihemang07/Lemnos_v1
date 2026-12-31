@@ -46,7 +46,10 @@ const STATE: Record<Exclude<ChatState, 'idle' | 'working' | 'waiting'>, Status> 
   interrupted: { text: 'Interrupted', tone: 'need' },
 };
 
-export function status(chat: ChatRow): Status {
+/** `away`: what is held may have moved on, so nothing is said to be going on now. */
+export function status(chat: ChatRow, away = false): Status {
+  if (away && chat.state === 'working') return { text: 'Was working', tone: '' };
+  if (away && chat.state === 'queued') return { text: 'Was waiting for a free place', tone: '' };
   if (chat.state === 'working') return { text: chat.step || 'Working', tone: 'work' };
   if (chat.state === 'waiting')
     return {
@@ -58,7 +61,8 @@ export function status(chat: ChatRow): Status {
 }
 
 /** The short word after the AI in a chat's header. */
-export function headerState(chat: ChatRow): string {
+export function headerState(chat: ChatRow, away = false): string {
+  if (away && (chat.state === 'working' || chat.state === 'queued')) return status(chat, true).text;
   if (chat.state === 'working') return 'Working';
   if (chat.state === 'idle') return chat.unread ? 'New result' : 'Done';
   if (chat.state === 'limited') return 'Needs you';

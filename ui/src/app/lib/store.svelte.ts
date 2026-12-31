@@ -40,7 +40,7 @@ export class Store {
   start(): Promise<void> & { stop: () => void } {
     const off = this.client.onChange(() => void this.refresh());
     const timer = setInterval(() => {
-      this.now = Date.now();
+      this.now = this.#time();
     }, 1000);
     return Object.assign(this.refresh(), {
       stop: () => {
@@ -71,6 +71,12 @@ export class Store {
     return this.#running;
   }
 
+  /** While the Mac is away time stands where it was last heard from. */
+  #time(): number {
+    const { away, savedAt } = this.client.device();
+    return (away && savedAt) || Date.now();
+  }
+
   idle(): Promise<void> {
     return this.#running ?? Promise.resolve();
   }
@@ -78,7 +84,7 @@ export class Store {
   async #load(): Promise<void> {
     const { client } = this;
     this.device = client.device();
-    this.now = Date.now();
+    this.now = this.#time();
     try {
       // The list must be read; the rest keeps what it had where it cannot be.
       const [list, archived, profiles, folders] = await Promise.allSettled([
@@ -110,6 +116,8 @@ export class Store {
       }
       this.error = '';
     } catch (e) {
+      // While the Mac is asked, a copy that cannot be vouched for is not yet anything to say.
+      if (client.device().checking) return;
       this.error = words(e);
     }
     this.loaded = true;

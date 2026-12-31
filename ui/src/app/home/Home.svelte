@@ -84,7 +84,7 @@
         {@const c = x.chat}
         {@const on = shell.sel === x.id}
         {@const gap = i > 0 && rows[i - 1]!.group !== x.group && x.group !== 'ask'}
-        {@const w = c ? rowWords(c, shell.store.now) : null}
+        {@const w = c ? rowWords(c, shell.store.now, shell.away) : null}
         <div
           class="row {w?.tone ?? ''}"
           class:sel={on}
@@ -106,7 +106,7 @@
               {#if c}
                 <p>
                   {detail(c, shell.store.views[c.id])}
-                  {#if c.state === 'working'}<span class="seg" role="img" aria-label="{steps(c)} steps done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}
+                  {#if c.state === 'working' && !shell.away}<span class="seg" role="img" aria-label="{steps(c)} steps done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}
                   <small class="with">{chosen(c)}</small>
                 </p>
                 <span class="a">

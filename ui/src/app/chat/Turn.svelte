@@ -12,7 +12,7 @@
   let { turn, chat, tail, queued, column, beside }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
-  const live = $derived(run?.outcome === 'working' && chat.state === 'working');
+  const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
   const now = $derived(findLast(turn.steps, (s) => s.state === 'working'));
   const before = $derived(turn.steps.filter((s) => s !== now).slice(-2));
   const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);

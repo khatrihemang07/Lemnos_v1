@@ -123,6 +123,7 @@ impl Profiles for FakeProfiles {
             access: ProfileAccess {
                 harness,
                 home: None,
+                token_file: None,
                 url: None,
                 key: None,
             },

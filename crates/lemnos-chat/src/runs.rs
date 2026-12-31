@@ -125,13 +125,29 @@ pub(crate) fn enqueue(db: &Connection, chat: &str, text: &str, now: i64) -> rusq
     Ok(())
 }
 
-/// Takes what is queued out of the queue, never to be run.
-pub(crate) fn drop_queued(db: &Connection, chat: &str) -> rusqlite::Result<()> {
-    let rev = next(db, "rev")?;
-    db.execute(
-        "UPDATE message SET pending = 0, state = 'done', rev = ?2 WHERE chat = ?1 AND pending = 1",
-        params![chat, rev],
+/// Puts work that was left undone back in the queue. Messages still held go with it; a chat that
+/// never ran has nothing else to carry on.
+pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
+    let only_held: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)
+             AND NOT EXISTS (SELECT 1 FROM run WHERE chat = ?1)",
+        [chat],
+        |row| row.get(0),
     )?;
+    if !only_held {
+        return enqueue(db, chat, CARRY_ON, now);
+    }
+    let place = next(db, "queue")?;
+    db.execute(
+        "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
+             resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
+        params![chat, place, now],
+    )?;
+    Ok(())
+}
+
+/// Takes a chat out of the queue. Its messages are held, and go with whatever runs next.
+pub(crate) fn hold_queued(db: &Connection, chat: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE chat SET queued = NULL WHERE id = ?1", [chat])?;
     Ok(())
 }
@@ -682,7 +698,7 @@ impl Core {
                 .query_map([now], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             for chat in due {
-                Self::change(db, || Ok(enqueue(db, &chat, CARRY_ON, now)?))?;
+                Self::change(db, || Ok(requeue(db, &chat, now)?))?;
                 self.bell.ring(&chat, true);
             }
             if state.trimmed_at.is_none_or(|at| now - at >= HOUR) {

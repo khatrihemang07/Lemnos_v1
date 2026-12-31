@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rusqlite::params;
 
-use crate::runs::{CARRY_ON, Core, State, drop_queued, enqueue, next, word};
+use crate::runs::{Core, State, enqueue, hold_queued, next, requeue, word};
 use crate::{ChatState, Error, Profile, Result, Send, queries};
 
 const TITLE: usize = 34;
@@ -131,7 +131,7 @@ impl Core {
             let held = row.queued || matches!(row.rest, ChatState::Limited | ChatState::Waiting);
             let db = &state.db;
             Self::change(db, || {
-                drop_queued(db, chat)?;
+                hold_queued(db, chat)?;
                 if !working && held {
                     db.execute(
                         "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
@@ -167,7 +167,7 @@ impl Core {
             let db = &state.db;
             Self::change(db, || {
                 for chat in &chats {
-                    drop_queued(db, chat)?;
+                    hold_queued(db, chat)?;
                     if !state.working(chat) {
                         db.execute(
                             "UPDATE chat SET rest = 'stopped', reason = NULL, resets_at = NULL
@@ -207,7 +207,7 @@ impl Core {
                 return Err(refused("There is nothing to carry on."));
             }
             let db = &state.db;
-            Self::change(db, || Ok(enqueue(db, chat, CARRY_ON, self.clock.now())?))?;
+            Self::change(db, || Ok(requeue(db, chat, self.clock.now())?))?;
         }
         self.bell.ring(chat, true);
         self.dispatch()
@@ -234,7 +234,7 @@ impl Core {
                     Some(ChatState::Limited | ChatState::Waiting | ChatState::Failed)
                 );
                 if other && stuck {
-                    enqueue(db, chat, CARRY_ON, self.clock.now())?;
+                    requeue(db, chat, self.clock.now())?;
                 }
                 Ok(())
             })?;

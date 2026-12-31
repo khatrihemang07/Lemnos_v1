@@ -100,14 +100,14 @@ fn stop_while_queued_never_runs_it() {
 }
 
 #[test]
-fn stop_while_working_ends_the_run_and_drops_what_was_queued_behind_it() {
+fn stop_while_working_ends_the_run_and_holds_what_was_queued_behind_it() {
     let world = World::new();
     let chat = world.start("Long work");
     let run = world.runner.run(0);
     run.emit(RunEvent::Step {
         step: step("1", StepKind::Run, StepState::Working, "Running tests"),
     });
-    world.say(&chat, "never mind this");
+    world.say(&chat, "and this too");
     world.lib().stop(&chat).unwrap();
     assert!(run.is_stopped());
     let view = world.lib().chat(&chat, None).unwrap();
@@ -116,6 +116,42 @@ fn stop_while_working_ends_the_run_and_drops_what_was_queued_behind_it() {
     assert_eq!(view.runs[0].outcome, Outcome::Stopped);
     assert_eq!(view.steps[0].report.state, StepState::Failed);
     assert_eq!(world.runner.count(), 1);
+
+    world.lib().tick().unwrap();
+    assert_eq!(world.runner.count(), 1);
+    world.say(&chat, "now go");
+    let prompt = world.runner.last().request.prompt.clone();
+    let (held, new) = (prompt.find("and this too"), prompt.find("now go"));
+    assert!(held.is_some() && held < new, "{prompt}");
+}
+
+#[test]
+fn a_chat_stopped_before_it_ran_keeps_its_message_over_a_restart() {
+    let mut world = World::new();
+    let chats: Vec<_> = ["a", "b", "c", "sort the photos"]
+        .iter()
+        .map(|t| world.start(t))
+        .collect();
+    world.lib().stop(&chats[3]).unwrap();
+    world.open();
+    assert_eq!(world.state(&chats[3]), ChatState::Stopped);
+    assert_eq!(world.runner.count(), 0);
+    world.lib().carry_on(&chats[3]).unwrap();
+    assert_eq!(world.runner.run(0).request.prompt, "sort the photos");
+    let view = world.lib().chat(&chats[3], None).unwrap();
+    assert_eq!(view.messages.len(), 1);
+}
+
+#[test]
+fn a_key_is_never_in_debug_output() {
+    let access = lemnos_chat::ProfileAccess {
+        harness: Harness::Address,
+        home: None,
+        token_file: None,
+        url: None,
+        key: Some("invented-key".into()),
+    };
+    assert!(!format!("{access:?}").contains("invented-key"));
 }
 
 #[test]

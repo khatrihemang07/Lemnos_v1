@@ -17,6 +17,7 @@ specta.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 lemnos-ai.workspace = true
+lemnos-harness.workspace = true
 
 [lints]
 workspace = true

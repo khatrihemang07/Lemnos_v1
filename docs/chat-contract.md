@@ -8,7 +8,8 @@ What the harness crate, the chat library, the chat module and the interface agre
 |---|---|
 | `crates/lemnos-harness` | Starts, resumes and stops Claude, Codex and Command Code; one adapter each to `RunEvent`. No Lemnos crate needed. |
 | `crates/lemnos-chat` | `chat.db`, the queue, waiting at a limit, hand-over, Activity and Analysis queries. Uses a harness through the trait `Runner`. No Tauri, no `lemnos-core`. |
-| `crates/modules/chat` | A thin `Module` over `lemnos-chat`. |
+| `crates/modules/chat` | A thin `Module` over `lemnos-chat` (package `lemnos-chat-module`). Profiles are the engine's AI connections. |
+| `crates/lemnos-ai` | `chat_runner`: own addresses as runs that answer only; other harnesses go on to `lemnos-harness`. |
 | `ui/src/app` | The screens. |
 
 ## Runs
@@ -36,7 +37,7 @@ type Link = { title: string; url: string }
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number; usd?: number; estimated: boolean }
 ```
 
-`Runner::start(request, on_event) -> handle`; `handle.stop()` ends the whole process group. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
+`Runner::start(request, on_event) -> handle`; `handle.stop()` ends every process the run started. A run that ends by itself leaves what it started running, such as a dev server; stopping or deleting the chat and quitting end that too. The prompt goes in on standard input. Unknown or broken lines are skipped. A file is listed only if the harness named it.
 
 ## Queries, `module_query('chat', name, input)`
 
@@ -48,6 +49,7 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `run` | `{ id, after?: number }` | `RunView` |
 | `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
+| `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
 
 ```ts
 type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed' | 'stopped' | 'interrupted'
@@ -74,6 +76,8 @@ type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpric
 
 ## Acts, `module_act('chat', name, input)`
 
-`send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat; answers with the chat's id), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
+Each answers with an `Outcome`, `{ message, undo }`. The `message` of `send` is the chat's id, and of `export` the file written in `~/Downloads`. `send` runs once per request number, also after a restart, and Activity keeps no message text.
+
+`send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
 
 A message sent while its chat works is queued behind that run. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed.

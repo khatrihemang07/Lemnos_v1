@@ -703,6 +703,8 @@ fn codex_models(printed: &str) -> Vec<String> {
 fn command_code_models(printed: &str) -> Vec<String> {
     printed
         .lines()
+        // What follows the list is help.
+        .take_while(|line| !line.starts_with("Pass "))
         .filter_map(|line| line.split_once("  "))
         .filter(|(name, about)| {
             !name.is_empty()
@@ -830,7 +832,7 @@ mod tests {
     fn the_models_the_tools_list_are_read() {
         let codex = r#"{"models":[{"slug":"sample-a","visibility":"list"},{"slug":"sample-b","visibility":"hide"}]}"#;
         assert_eq!(codex_models(codex), ["sample-a"]);
-        let listed = "Available models  ·  2 models\n\nOpen Source\n\nsample/one      fast\nsample-two  slow (default)\n";
+        let listed = "Available models  ·  2 models\n\nOpen Source\n\nsample/one      fast\nsample-two  slow (default)\n\nPass the full id:\nDocs:  https://example.com\n";
         assert_eq!(command_code_models(listed), ["sample/one", "sample-two"]);
     }
 }

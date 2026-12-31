@@ -15,6 +15,8 @@ What the harness crate, the chat library, the chat module and the interface agre
 
 ```ts
 type Harness = 'claude' | 'codex' | 'commandCode' | 'address'
+type ProfileAccess = { harness: Harness; home?: string; tokenFile?: string; url?: string; key?: string }
+  // home: another account's settings folder; tokenFile: a file holding a Claude token; url and key: an own AI address
 type RunRequest = { profile: ProfileAccess; model?: string; folder: string; session?: string; prompt: string }
 type RunEvent =
   | { type: 'session'; id: string }
@@ -44,7 +46,7 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `chat` | `{ id, after?: number }` | `ChatView`; with `after`, only messages and steps whose `rev` is greater |
 | `activity` | `{ filter?, search?, before?: number }` | `{ runs: RunRow[], counts: Record<ActivityFilter, number>, more: boolean }` |
 | `run` | `{ id, after?: number }` | `RunView` |
-| `analysis` | `{ days: 7 \| 30, harness?: Harness }` | `Analysis` |
+| `analysis` | `{ days: 7 \| 30, harness?: Harness, day?: string }`; with `day`, `harnesses`, `failures` and `longest` are that day's alone | `Analysis` |
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 
 ```ts
@@ -61,15 +63,17 @@ type RunRow = { id: string; chat: string; title: string; ask: string; profile: s
 type RunView = { run: RunRow; answer: string; rev: number; steps: Step[] }
 type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
 type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpriced: number
-  days: { day: string; byHarness: Partial<Record<Harness, number>> }[]
+  days: { day: string; runs: number; byHarness: Partial<Record<Harness, number>> }[]
   harnesses: { harness: Harness; runs: number; finished: number; medianMs?: number; usdPerRun?: number }[]
-  failures: { reason: string; runs: number; last: string }[]; longest: RunRow[] }
+  failures: { reason: string; runs: number; last: string; byHarness: Partial<Record<Harness, number>> }[]; longest: RunRow[] }
 ```
 
 `rev` only grows within `chat.db`. Asking again with the highest `rev` held misses nothing.
+
+`Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 
 ## Acts, `module_act('chat', name, input)`
 
 `send { chat?, text, profile?, model?, folder? }` (no `chat` begins one; a `folder` is refused for an existing chat; answers with the chat's id), `stop { chat }`, `stopAll {}`, `carryOn { chat }`, `giveTo { chat, profile, model? }`, `wait { chat }`, `cancelWait { chat }`, `rename { chat, title }`, `pin { chat, on }`, `archive { chat, on }`, `read { chat, on }`, `delete { chat }`, `deleteAll {}`, `export {}`.
 
-A message sent while its chat works is queued behind that run. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`.
+A message sent while its chat works is queued behind that run. `stop` holds queued messages: they go with the next `send`, `carryOn` or `giveTo`. A run open when the engine quits becomes `interrupted`. `wait` is refused without `resetsAt`. `read` with `on` marks a chat read. `giveTo` also carries on a chat that is limited, waiting or failed.

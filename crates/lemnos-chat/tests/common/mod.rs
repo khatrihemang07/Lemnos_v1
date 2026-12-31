@@ -1,0 +1,248 @@
+//! A scripted runner, a clock that is set by hand, and invented profiles.
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use lemnos_chat::{
+    Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, Profile,
+    ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind, StepReport,
+    StepState, Usage,
+};
+
+/// 2026-03-10 12:00 UTC.
+pub const NOW: i64 = 1_773_144_000_000;
+pub const DAY: i64 = 86_400_000;
+
+pub struct FakeRun {
+    pub request: RunRequest,
+    sink: EventSink,
+    pub stopped: AtomicBool,
+    /// Whether stopping reports the end at once.
+    end_on_stop: bool,
+}
+
+impl FakeRun {
+    pub fn emit(&self, event: RunEvent) {
+        (self.sink)(event);
+    }
+
+    pub fn text(&self, text: &str) {
+        self.emit(RunEvent::Text { text: text.into() });
+    }
+
+    pub fn end(&self, outcome: Ending) {
+        self.emit(RunEvent::Ended {
+            outcome,
+            reason: None,
+        });
+    }
+
+    pub fn done(&self) {
+        self.end(Ending::Done);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+}
+
+struct Handle(Arc<FakeRun>);
+
+impl RunHandle for Handle {
+    fn stop(&self) {
+        if !self.0.stopped.swap(true, Ordering::SeqCst) && self.0.end_on_stop {
+            self.0.end(Ending::Stopped);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct FakeRunner {
+    pub runs: Mutex<Vec<Arc<FakeRun>>>,
+    pub hold_stop: AtomicBool,
+}
+
+impl FakeRunner {
+    pub fn count(&self) -> usize {
+        self.runs.lock().unwrap().len()
+    }
+
+    pub fn run(&self, index: usize) -> Arc<FakeRun> {
+        Arc::clone(&self.runs.lock().unwrap()[index])
+    }
+
+    pub fn last(&self) -> Arc<FakeRun> {
+        Arc::clone(self.runs.lock().unwrap().last().unwrap())
+    }
+}
+
+impl Runner for FakeRunner {
+    fn start(&self, request: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
+        let run = Arc::new(FakeRun {
+            request,
+            sink,
+            stopped: AtomicBool::new(false),
+            end_on_stop: !self.hold_stop.load(Ordering::SeqCst),
+        });
+        self.runs.lock().unwrap().push(Arc::clone(&run));
+        Box::new(Handle(run))
+    }
+}
+
+pub struct FakeClock {
+    pub now: AtomicI64,
+    pub offset: AtomicI64,
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> i64 {
+        self.now.load(Ordering::SeqCst)
+    }
+
+    fn offset(&self, _at: i64) -> Option<i64> {
+        Some(self.offset.load(Ordering::SeqCst))
+    }
+}
+
+pub struct FakeProfiles;
+
+impl Profiles for FakeProfiles {
+    fn profile(&self, id: &str) -> Option<Profile> {
+        let (name, harness) = match id {
+            "amber" => ("Amber", Harness::Claude),
+            "birch" => ("Birch", Harness::Codex),
+            "cedar" => ("Cedar", Harness::CommandCode),
+            _ => return None,
+        };
+        Some(Profile {
+            id: id.into(),
+            name: name.into(),
+            access: ProfileAccess {
+                harness,
+                home: None,
+                token_file: None,
+                url: None,
+                key: None,
+            },
+        })
+    }
+
+    fn default_profile(&self) -> Option<String> {
+        Some("amber".into())
+    }
+}
+
+pub struct World {
+    pub dir: tempfile::TempDir,
+    pub runner: Arc<FakeRunner>,
+    pub clock: Arc<FakeClock>,
+    pub changes: Arc<Mutex<Vec<Change>>>,
+    pub library: Option<Arc<ChatLibrary>>,
+}
+
+impl World {
+    pub fn new() -> Self {
+        let mut world = Self {
+            dir: tempfile::tempdir().unwrap(),
+            runner: Arc::default(),
+            clock: Arc::new(FakeClock {
+                now: AtomicI64::new(NOW),
+                offset: AtomicI64::new(0),
+            }),
+            changes: Arc::default(),
+            library: None,
+        };
+        world.open();
+        world
+    }
+
+    pub fn config(dir: &Path) -> Config {
+        Config::new(dir.join("data"), dir.join("Lemnos"))
+    }
+
+    /// Opens, after closing what was open: the engine quitting and starting again.
+    pub fn open(&mut self) {
+        self.library = None;
+        self.runner = Arc::default();
+        let changes = Arc::clone(&self.changes);
+        let library = ChatLibrary::open(
+            Self::config(self.dir.path()),
+            self.runner.clone(),
+            Arc::new(FakeProfiles),
+            self.clock.clone(),
+            move |change| changes.lock().unwrap().push(change),
+        )
+        .unwrap();
+        self.library = Some(Arc::new(library));
+    }
+
+    pub fn lib(&self) -> &ChatLibrary {
+        self.library.as_ref().unwrap()
+    }
+
+    pub fn advance(&self, ms: i64) {
+        self.clock.now.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    /// A new chat.
+    pub fn start(&self, text: &str) -> String {
+        self.lib().send(message(None, text)).unwrap()
+    }
+
+    pub fn say(&self, chat: &str, text: &str) {
+        self.lib().send(message(Some(chat), text)).unwrap();
+    }
+
+    pub fn state(&self, chat: &str) -> ChatState {
+        self.lib().chat(chat, None).unwrap().chat.state
+    }
+}
+
+pub fn message(chat: Option<&str>, text: &str) -> Send {
+    Send {
+        chat: chat.map(Into::into),
+        text: text.into(),
+        ..Send::default()
+    }
+}
+
+pub fn step(key: &str, kind: StepKind, state: StepState, label: &str) -> StepReport {
+    StepReport {
+        key: key.into(),
+        parent: None,
+        kind,
+        label: label.into(),
+        state,
+        command: None,
+        output: None,
+        exit_code: None,
+        files: None,
+        links: None,
+        thinking: None,
+        reason: None,
+    }
+}
+
+pub fn usage(usd: Option<f64>, estimated: bool) -> RunEvent {
+    RunEvent::Usage {
+        usage: Usage {
+            input: 10,
+            cache_read: 0,
+            cache_write: 0,
+            output: 5,
+            usd,
+            estimated,
+        },
+    }
+}
+
+pub fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !ready() {
+        assert!(began.elapsed() < Duration::from_secs(5), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

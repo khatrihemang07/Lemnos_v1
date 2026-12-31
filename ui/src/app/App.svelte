@@ -27,6 +27,7 @@
   import { carried } from './lib/carry';
   import type { Client } from './lib/contract';
   import { SMALL } from './lib/host';
+  import { railFits, tight } from './lib/layout';
   import { localPrefs } from './lib/prefs.svelte';
   import { PLACES, type Place, type Prefs, provideShell, Shell } from './lib/shell.svelte';
   import type { CoreSettings, Engine } from './settings/engine';
@@ -89,13 +90,18 @@
   // The Mac app draws its traffic lights over the page.
   const native = untrack(() => !isPhone && client.device().kind === 'mac');
   let app = $state<HTMLDivElement>();
+  /** The rail as chosen, unless the window is too small for it: the dock then stands in. */
+  let rail = $state(false);
+  let narrow = $state(false);
   function measure() {
     if (isPhone) return;
     const m = Math.max(24, Math.min(72, innerWidth * 0.04));
-    shell.wide = Math.min(1520, innerWidth - (shell.nav === 'rail' ? 168 : 0) - 2 * m) >= 1240;
+    rail = shell.nav === 'rail' && railFits(innerWidth, prefs.settings.textSize ?? 'default');
+    narrow = tight(innerWidth, rail);
+    shell.wide = Math.min(1520, innerWidth - (rail ? 168 : 0) - 2 * m) >= 1240;
   }
   $effect(() => {
-    void shell.nav;
+    void [shell.nav, prefs.settings.textSize];
     measure();
   });
 
@@ -195,7 +201,8 @@
   class="lm"
   class:mac={!isPhone}
   class:phone={isPhone}
-  class:rail={!isPhone && shell.nav === 'rail'}
+  class:rail={rail}
+  class:tight={narrow}
   class:wide={shell.wide}
   class:native={native}
   class:web={!isPhone && client.device().kind === 'browser'}

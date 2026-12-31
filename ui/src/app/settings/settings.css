@@ -53,7 +53,8 @@
   margin-bottom: 24px;
 }
 .se-mac .se-find {
-  width: 320px;
+  width: 100%;
+  max-width: 320px;
   position: relative;
 }
 .se-mac .se-hits {
@@ -698,7 +699,7 @@ kbd {
 }
 .se-mac header {
   display: grid;
-  grid-template-columns: var(--list) minmax(0, 1fr) 320px;
+  grid-template-columns: var(--list) minmax(max-content, 1fr) minmax(0, 320px);
   column-gap: var(--gap);
   align-items: center;
   height: 36px;

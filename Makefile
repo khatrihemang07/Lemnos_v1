@@ -17,7 +17,7 @@ help: ## Show this help
 verify: ## Every check, in the fastest safe order: run this before merging
 	@$(RUN) ./scripts/verify.sh
 
-release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1)
+release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1, PHONE_INSTALL=1)
 	@./scripts/release.sh "$(NOTES)"
 
 test-scripts: ## Tests of the scripts themselves: the release's, the longest, beside the others

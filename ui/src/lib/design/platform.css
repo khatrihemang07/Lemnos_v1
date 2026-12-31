@@ -1,0 +1,580 @@
+/*
+ * Phones and edge to edge. A host that knows its insets better than the WebView sets
+ * --host-safe-top, -bottom, -left and -right on <html>.
+ *
+ * Everything here and in the other sheets works from Chrome 111 (the oldest WebView kept in
+ * mind). The one newer feature used is unprefixed mask-image (Chrome 120); every use has
+ * -webkit-mask-image beside it. scrollbar-width and scrollbar-color (121) sit behind @supports.
+ */
+:root {
+  --safe-top: var(--host-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--host-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: var(--host-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--host-safe-right, env(safe-area-inset-right, 0px));
+  --keyboard: 0px;
+}
+html,
+body,
+#scroll,
+.mbody,
+.sbody,
+.snav,
+.results {
+  overscroll-behavior: none;
+}
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+/*
+ * Only what is worth copying can be selected: what an item says, and messages. A drag that starts
+ * anywhere else, as when moving the window, selects nothing.
+ */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea,
+.mc :is(h2, p, dd, li span),
+.paper,
+.banner span,
+.empty p,
+.example,
+.err {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.stop {
+  padding-top: var(--safe-top);
+}
+#main {
+  padding: 0 var(--safe-right) 0 0;
+}
+.band {
+  box-sizing: content-box;
+  padding-top: var(--safe-top);
+}
+/* Clicks pass through the hills, so the band can drag the window. */
+.scene {
+  top: 0;
+  pointer-events: none;
+}
+#side {
+  width: calc(var(--sw) + var(--safe-left));
+  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-left: calc(10px + var(--safe-left));
+}
+body.is-mini #side {
+  padding-left: calc(6px + var(--safe-left));
+}
+body.is-phone #app {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+body.is-phone #main {
+  padding: 0;
+}
+body:not(.is-phone) #scroll {
+  padding-bottom: var(--safe-bottom);
+}
+/* A module's bar at the foot stands clear of what the system draws there. */
+body:not(.is-phone) .modulebars {
+  padding-bottom: var(--safe-bottom);
+}
+body:not(.is-phone) #main:has(.modulebars) #scroll {
+  padding-bottom: 0;
+}
+.toasts {
+  bottom: calc(20px + var(--bar, 0px) + var(--safe-bottom) + var(--keyboard));
+}
+.modal {
+  max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
+}
+.confirm {
+  top: calc(50% - var(--keyboard) / 2);
+}
+.find {
+  max-height: calc(100vh - 12vh - 12px - var(--keyboard));
+}
+body.is-mini .stop:not(.host) {
+  padding-top: calc(6px + var(--safe-top));
+}
+
+/* The hills reach up under the bar and the status bar; the bar's measured height replaces this. */
+body.is-phone .band {
+  padding: calc(56px + var(--safe-top)) 0 0;
+}
+body.is-phone #scroll {
+  scroll-padding: calc(56px + var(--safe-top)) 0 96px;
+}
+body.is-phone #tabs {
+  padding-bottom: max(6px, var(--safe-bottom));
+}
+body.is-phone .modal {
+  bottom: var(--keyboard);
+  max-height: calc(100dvh - var(--safe-top) - 36px - var(--keyboard));
+  /* The sheet, not its footer: one without a footer, and a toast under one, clear them too. */
+  padding-bottom: var(--safe-bottom);
+}
+body.is-phone .menu {
+  bottom: var(--keyboard);
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+body.is-phone .mf {
+  padding-bottom: 14px;
+}
+/* With the keyboard up, what stands at the foot of the screen gives its room to what is typed. */
+:root[data-keyboard] body.is-phone :is(#tabs, .fabslot, .modulebars) {
+  display: none;
+}
+/* A sheet's content fades out under its header once scrolled, as the page does. */
+body.is-phone .mbody.under {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--mask) 14px);
+  mask-image: linear-gradient(to bottom, transparent, var(--mask) 14px);
+}
+/* A message box and its Send, or a search and what it finds, need the room the footer takes. */
+:root[data-keyboard]
+  body.is-phone
+  .modal:has(.compose:focus-within, .mbody input[type="search"]:focus)
+  .mf {
+  display: none;
+}
+/* Above the tabs, the keyboard or, where neither is shown, the phone's own buttons. */
+body.is-phone .toasts:not(.inline) {
+  bottom: calc(8px + var(--bar, 0px) + max(var(--tabs, 0px), var(--keyboard), var(--safe-bottom)));
+}
+body.is-phone .settings {
+  padding-top: var(--safe-top);
+  /* Text never runs behind the navigation buttons. */
+  padding-bottom: var(--safe-bottom);
+  bottom: var(--keyboard);
+}
+body.is-phone .find {
+  bottom: var(--keyboard);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+/*
+ * A field smaller than 16px makes a phone's browser zoom in on focus. The Android app does not, so
+ * there a field follows the chosen size.
+ */
+html[data-platform="android"] {
+  --field-min: 12px;
+}
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(var(--field-min, 16px), calc(15px * var(--ts)));
+  }
+}
+
+/* Large system text: nothing fixed in height, and words that matter wrap rather than cut. */
+.head {
+  padding-bottom: 8px;
+}
+.head h1 {
+  min-width: 0;
+  white-space: normal;
+}
+.set:has(> .switch),
+.erow {
+  cursor: pointer;
+}
+body.is-phone .txt > span,
+body.is-phone .compactrow .txt > span,
+.up .t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.up .d {
+  width: auto;
+  min-width: 86px;
+}
+/* Where rows are too narrow for button and words, every button in the list goes underneath. */
+.surface.below .row {
+  flex-wrap: wrap;
+}
+.surface.below .hit {
+  flex: 1 0 calc(100% - 42px);
+}
+/* Under the words, not at the right edge: the New button floats there. */
+.surface.below .act {
+  margin-left: calc(24px + 12px);
+  margin-right: auto;
+  margin-bottom: 4px;
+}
+/* A figure is never cut: the cards wrap to a second line instead. */
+.minis {
+  flex-wrap: wrap;
+}
+.minis button {
+  flex: 1 1 104px;
+  min-width: min-content;
+}
+.minis button > span {
+  white-space: normal;
+}
+/* Tab and rail labels break between words only, and stop growing at 1.15 times. */
+#tabs button {
+  flex: 1 1 auto;
+  min-width: min-content;
+  font-size: max(var(--chrome-min, 12px), calc(12px * var(--chrome-scale, 1)));
+}
+#tabs .lbl {
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  text-align: center;
+  line-height: 1.2;
+}
+@media (max-width: 1100px) {
+  #side .nav,
+  #side .sample {
+    font-size: max(var(--chrome-min, 12px), calc(15px * var(--chrome-scale, 1)));
+  }
+}
+
+/* Long unbroken text wraps where it is; it never runs under a button. */
+.mc h2,
+.mc p,
+.mh b,
+.dl dd,
+.confirm p,
+.confirm h2,
+.toast span,
+.up .t,
+.erow .nm {
+  overflow-wrap: anywhere;
+}
+.txt > span,
+.compactrow .txt > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compactrow .txt > span + span {
+  min-width: 0;
+}
+.mc h2,
+.toast span {
+  min-width: 0;
+}
+.toast button {
+  flex: none;
+}
+/* "Saved" takes no room of its own in a tall row. */
+.set.col {
+  position: relative;
+}
+.set.col > .saved {
+  position: absolute;
+  right: 0;
+  top: 8px;
+  min-height: 0;
+}
+
+/* Empty states read on the same edge as what is above them. */
+.sbody .quiet {
+  padding-left: 0;
+}
+.snav .quiet {
+  padding-left: 10px;
+}
+.results .quiet {
+  padding-left: 12px;
+}
+/* Where the engine knows it (newer than Chrome 111), no word is left alone on a line. */
+.empty p {
+  text-wrap: pretty;
+}
+
+/* A toast is two lines at most; Undo stays beside it. */
+.toast span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+/* A row's focus ring is drawn where its hover colour is, clear of the words. */
+.row:has(.hit:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.row .hit:focus-visible {
+  outline: none;
+}
+
+/*
+ * Every dialog and sheet stays inside all four safe areas, and on a low screen (a phone on its
+ * side, about 400px) keeps its header and footer in view with the middle scrolling.
+ */
+body:not(.is-phone) .modal {
+  left: var(--safe-left);
+  right: var(--safe-right);
+  top: max(9vh, calc(var(--safe-top) + 8px));
+  max-height: min(
+    82vh,
+    calc(100vh - max(9vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+  width: min(760px, calc(100vw - var(--safe-left) - var(--safe-right) - 32px));
+}
+body:not(.is-phone) .settings {
+  top: var(--safe-top);
+  bottom: calc(var(--safe-bottom) + var(--keyboard));
+  left: var(--safe-left);
+  right: var(--safe-right);
+  width: min(900px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
+  height: min(
+    680px,
+    calc(100vh - 48px),
+    calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px)
+  );
+}
+body:not(.is-phone) .find {
+  top: max(12vh, calc(var(--safe-top) + 8px));
+  height: min(
+    540px,
+    76vh,
+    calc(100vh - max(12vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+}
+.confirm {
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom) - var(--keyboard)) / 2);
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+}
+body:not(.is-phone) .menu {
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 16px);
+  overflow: auto;
+}
+/* A phone on its side has its buttons at a side: what is centred stays between the two. */
+body:not(.is-phone) :is(.confirm, .find) {
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+}
+body:not(.is-phone) .toasts:not(.inline) {
+  right: var(--safe-right);
+}
+body.is-phone .modal,
+body.is-phone .menu,
+body.is-phone .settings {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+body.is-phone .menu {
+  max-height: calc(100vh - var(--safe-top) - 16px);
+  overflow: auto;
+}
+@media (max-height: 500px) {
+  body:not(.is-phone) .modal {
+    top: calc(var(--safe-top) + 8px);
+    max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+  }
+  .mh,
+  .mf {
+    min-height: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
+
+/* Figures are dragged with a mouse; a finger has the up and down buttons. */
+@media (pointer: coarse) {
+  .erow .grip {
+    display: none;
+  }
+  .erow .ibtn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+/* On a narrow phone a long name takes its own line, and the controls stay together at the right. */
+body.is-phone .erow {
+  flex-wrap: wrap;
+}
+body.is-phone .erow .nm {
+  flex-basis: 7em;
+  white-space: normal;
+}
+body.is-phone .erow .nm + .ibtn {
+  margin-left: auto;
+}
+
+/*
+ * A phone on its side, as shell/layout.ts tells it: title, places and buttons make one low
+ * line under the bar's Search and Back, the tabs are one low row, and sheets give their height to
+ * what they say. It is a phone otherwise, so `body.is-phone` holds too.
+ */
+body.is-side .topbar {
+  min-height: calc(52px + var(--safe-top));
+  margin-bottom: calc(-52px - var(--safe-top));
+  /* The header's line lies under it: only what can be pressed takes the press. */
+  pointer-events: none;
+}
+body.is-side .topbar > .ibtn,
+body.is-side .topbar.on {
+  pointer-events: auto;
+}
+body.is-side .band {
+  padding: var(--safe-top) 0 0;
+}
+body.is-side #main .head {
+  min-height: 52px;
+  padding: 0 60px 0 8px;
+  column-gap: 8px;
+  align-content: center;
+  align-items: center;
+}
+body.is-side #main:has(.topbar .backbtn) .band .head {
+  padding-left: 60px;
+}
+body.is-side .head h1,
+body.is-side .head.tooled h1 {
+  flex: 0 1 auto;
+  min-width: min-content;
+  font-size: max(12px, calc(20px * var(--ts)));
+}
+body.is-side .head .count {
+  flex: 0 1 auto;
+}
+body.is-side .head .tools {
+  margin-left: auto;
+}
+body.is-side .head .tx-places.seg {
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0 0 auto;
+}
+body.is-side .head .tx-tools .gear {
+  order: 1;
+  margin-left: 0;
+}
+body.is-side #scroll {
+  scroll-padding: calc(52px + var(--safe-top)) 0 64px;
+}
+body.is-side #tabs {
+  padding: 2px 4px max(2px, var(--safe-bottom));
+}
+body.is-side #tabs button {
+  flex-direction: row;
+  gap: 8px;
+  min-height: 44px;
+}
+body.is-side #tabs .pill {
+  width: 36px;
+  height: 28px;
+}
+body.is-side #tabs .badge {
+  top: -2px;
+  left: 20px;
+}
+body.is-side .fab {
+  min-height: 48px;
+  bottom: calc(8px + var(--bar, 0px));
+}
+body.is-side .modal {
+  max-height: calc(100dvh - var(--safe-top) - 8px - var(--keyboard));
+}
+body.is-side .grab {
+  height: 14px;
+}
+body.is-side .grab::after {
+  top: 5px;
+}
+body.is-side .mh {
+  padding-bottom: 0;
+}
+body.is-side .mh .ibtn,
+body.is-side .shead .ibtn,
+body.is-side .cin .ibtn {
+  min-width: 44px;
+  height: 44px;
+}
+body.is-side .mc {
+  padding-top: 2px;
+  padding-bottom: 12px;
+}
+body.is-side .mc h2 {
+  font-size: max(12px, calc(18px * var(--ts)));
+}
+body.is-side .mf {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+body.is-side .mf .btn {
+  min-height: 44px;
+}
+body.is-side .shead,
+body.is-side .cin {
+  min-height: 48px;
+}
+body.is-side .menu {
+  max-height: calc(100vh - var(--safe-top) - var(--keyboard) - 8px);
+}
+body.is-side .menu .nav {
+  min-height: 48px;
+}
+body.is-side .confirm {
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+}
+body.is-side .toasts:not(.inline) {
+  left: var(--safe-left);
+  right: var(--safe-right);
+}
+body.is-side .tx-chart {
+  flex-basis: 150px;
+}
+/* What waits keeps its button beside its words. */
+body.is-side .tx-stops .tx-note > .grow,
+body.is-side .tx-note .grow {
+  flex: 1 1 200px;
+}
+body.is-side .modulebars .nowbar {
+  padding-top: 0;
+  padding-bottom: 0;
+  min-height: 44px;
+}
+body.is-side .fmail.phone .f-topbar {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+body.is-side .fmail.phone .f-pill-search {
+  min-height: 44px;
+}
+body.is-side .fmail.phone .f-titlerow {
+  min-height: 40px;
+  padding-top: 0;
+}
+/* What a sheet says at its foot stands beside its buttons, not above them. */
+body.is-side .mf .info {
+  flex-basis: auto;
+  margin: 0 auto 0 0;
+}
+body.is-side .fmail.phone .f-foot {
+  padding-top: 4px;
+  padding-bottom: max(4px, var(--safe-bottom));
+}
+body.is-side .fmail.phone .f-foot .f-note {
+  flex: 1 1 8em;
+}
+body.is-side .fmail.phone .f-foot .btn {
+  flex: 0 1 auto;
+  min-width: 180px;
+  min-height: 44px;
+}
+body.is-side:has(.fmail .f-panel.reader .f-foot) .toasts:not(.inline) {
+  bottom: calc(57px + max(var(--bar, 0px), var(--keyboard), var(--safe-bottom)));
+}
+:root[data-keyboard] body.is-side .grab {
+  display: none;
+}

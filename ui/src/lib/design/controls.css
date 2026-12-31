@@ -1,0 +1,291 @@
+/* controls */
+.btn {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--chip);
+  font-weight: 600;
+  transition:
+    background-color 0.1s,
+    filter 0.1s;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--sel);
+  }
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn.primary:hover {
+    background: var(--accent-h);
+  }
+}
+.btn.plain {
+  background: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn.plain:hover {
+    background: var(--hover);
+  }
+}
+.btn.danger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn.danger:hover {
+    filter: brightness(0.96);
+  }
+}
+.btn:disabled,
+.btn.primary:disabled {
+  background: var(--chip);
+  color: var(--text2);
+  filter: none;
+}
+/* A mouse press darkens. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:active,
+  .nav:active,
+  .ibtn:active,
+  .chip:active,
+  .row:active,
+  .up:active,
+  .meet:active,
+  .minis button:active,
+  .res:active,
+  .seg button:active,
+  .link:active {
+    filter: brightness(0.95);
+  }
+}
+/*
+ * A finger. Rows light up after a beat, so starting a scroll never flashes them, and let go slowly;
+ * buttons and cards shrink a little. A row stays dark while the button inside it is pressed.
+ */
+@media (hover: none), (pointer: coarse) {
+  .row,
+  button.up,
+  .nav,
+  .res,
+  .meet,
+  .link,
+  .fg .fh,
+  button.set,
+  .set:has(> .switch) {
+    transition:
+      background-color 0.3s,
+      box-shadow 0.3s;
+  }
+  .row:has(> button.hit):active:not(:has(.act:active)),
+  button.up:active,
+  .nav:active,
+  .res:active,
+  .meet:active,
+  .link:active,
+  .fg .fh:active,
+  button.set:active,
+  .set:has(> .switch):active:not(:has(button:active)) {
+    background-color: var(--hover);
+    transition:
+      background-color 0.06s 0.05s,
+      box-shadow 0.06s 0.05s;
+  }
+  /* A settings row has no padding of its own beside the sidebar of its pane. */
+  body:not(.is-phone) .set:has(> .switch):active:not(:has(button:active)) {
+    box-shadow: 0 0 0 8px var(--hover);
+  }
+  #side .nav:active:not([aria-current="page"]) {
+    background-color: var(--side-hover);
+  }
+  .btn,
+  .ibtn,
+  .chip,
+  .minis button,
+  .seg button,
+  .tods [role="radio"],
+  .toast button {
+    transition:
+      background-color 0.1s,
+      transform 0.2s var(--ease),
+      filter 0.2s;
+  }
+  .btn:active:not(:disabled),
+  .ibtn:active:not(:disabled),
+  .chip:active,
+  .minis button:active,
+  .seg button:active:not(:disabled),
+  .tods [role="radio"]:active,
+  .toast button:active {
+    transform: scale(0.97);
+    filter: brightness(0.92);
+    transition-duration: 0.06s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled),
+  .ibtn:active:not(:disabled),
+  .chip:active,
+  .minis button:active,
+  .seg button:active:not(:disabled),
+  .tods [role="radio"]:active,
+  .toast button:active {
+    transform: none;
+  }
+}
+.spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--chip);
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    background: var(--sel);
+  }
+}
+.chip[aria-pressed="true"],
+.chip[aria-checked="true"] {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.label {
+  display: block;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+  margin-bottom: 6px;
+}
+.field {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--ctl);
+  border-radius: 8px;
+  padding: 6px 12px;
+  min-height: 40px;
+}
+textarea.field {
+  resize: none;
+  overflow: hidden;
+  line-height: 1.55;
+  display: block;
+  padding: 10px 12px;
+}
+textarea.field[readonly] {
+  background: var(--soft);
+}
+.field::placeholder {
+  color: var(--text2);
+  opacity: 1;
+}
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+select.field {
+  width: auto;
+  max-width: 220px;
+  flex: none;
+}
+.err {
+  color: var(--danger);
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 550;
+}
+.okt {
+  color: var(--ok);
+  font-weight: 600;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.seg {
+  display: inline-flex;
+  background: var(--chip);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  flex: none;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.seg button {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-weight: 550;
+  font-size: var(--fs2);
+  transition: background-color 0.1s;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .seg button:hover {
+    background: var(--hover);
+  }
+}
+.seg button[aria-checked="true"] {
+  background: var(--card);
+  font-weight: 650;
+  box-shadow: var(--shadow-s);
+}
+.switch {
+  width: 44px;
+  height: 28px;
+  flex: none;
+  border-radius: 14px;
+  background: var(--ctl);
+  position: relative;
+  transition: background-color 0.15s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--knob);
+  left: 3px;
+  top: 3px;
+  transition: transform 0.16s var(--ease);
+  box-shadow: 0 1px 3px var(--knob-shadow);
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.switch[aria-checked="true"]::after {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}

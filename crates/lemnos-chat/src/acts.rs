@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rusqlite::params;
 
-use crate::runs::{Core, State, enqueue, hold_queued, next, requeue, word};
+use crate::runs::{Core, State, enqueue, hold_queued, holds, next, queue, requeue, word};
 use crate::{ChatState, Error, Profile, Result, Send, queries};
 
 const TITLE: usize = 34;
@@ -198,7 +198,9 @@ impl Core {
     fn unfinished(state: &State, chat: &str) -> Result<Option<ChatState>> {
         let row = queries::chat_record(&state.db, chat)?;
         let at_rest = !row.queued && !state.working(chat);
-        Ok((at_rest && row.rest != ChatState::Idle).then_some(row.rest))
+        // A run that finished as it was being stopped leaves messages held.
+        let left_over = row.rest != ChatState::Idle || holds(&state.db, chat)?;
+        Ok((at_rest && left_over).then_some(row.rest))
     }
 
     pub(crate) fn carry_on(self: &Arc<Self>, chat: &str) -> Result<()> {
@@ -236,6 +238,8 @@ impl Core {
                 );
                 if other && stuck {
                     requeue(db, chat, self.clock.now())?;
+                } else if rest.is_some() && holds(db, chat)? {
+                    queue(db, chat, self.clock.now())?;
                 }
                 Ok(())
             })?;

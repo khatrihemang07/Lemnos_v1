@@ -36,6 +36,8 @@ pub(crate) struct Active {
     writing: Option<i64>,
     limit: Option<Limit>,
     harness: Harness,
+    /// Whether the tool has said anything: until then its messages are still waiting.
+    taken: bool,
 }
 
 pub(crate) struct State {
@@ -137,23 +139,59 @@ pub(crate) fn enqueue(db: &Connection, chat: &str, text: &str, now: i64) -> rusq
     Ok(())
 }
 
-/// Puts work that was left undone back in the queue. Messages still held go with it; a chat that
-/// never ran has nothing else to carry on.
-pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
-    let only_held: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)
-             AND NOT EXISTS (SELECT 1 FROM run WHERE chat = ?1)",
-        [chat],
-        |row| row.get(0),
-    )?;
-    if !only_held {
-        return enqueue(db, chat, CARRY_ON, now);
-    }
+/// Gives a chat a place in the queue for the messages it holds.
+pub(crate) fn queue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
     let place = next(db, "queue")?;
     db.execute(
         "UPDATE chat SET queued = coalesce(queued, ?2), rest = 'idle', reason = NULL,
              resets_at = NULL, unread = 0, at = ?3 WHERE id = ?1",
         params![chat, place, now],
+    )?;
+    Ok(())
+}
+
+/// Whether messages wait that no run has taken up.
+pub(crate) fn holds(db: &Connection, chat: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM message WHERE chat = ?1 AND pending = 1)",
+        [chat],
+        |row| row.get(0),
+    )
+}
+
+/// Puts work that was left undone back in the queue. Messages still held go with it; when the
+/// last run never reached the tool, they are all there is to carry on.
+pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
+    let reached: Option<bool> = db
+        .query_row(
+            "SELECT started FROM run WHERE chat = ?1 ORDER BY began DESC, rowid DESC LIMIT 1",
+            [chat],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if reached != Some(true) && holds(db, chat)? {
+        queue(db, chat, now)
+    } else {
+        enqueue(db, chat, CARRY_ON, now)
+    }
+}
+
+/// The tool has a run's messages now.
+fn take_up(db: &Connection, run: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE message SET pending = 0, state = 'done', rev = ?2
+         WHERE run = ?1 AND pending = 1",
+        params![run, next(db, "rev")?],
+    )?;
+    db.execute("UPDATE run SET started = 1 WHERE id = ?1", [run])?;
+    Ok(())
+}
+
+/// A run ended before the tool had its messages: they wait again.
+fn put_back(db: &Connection, run: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE message SET run = NULL, harness = NULL, rev = ?2 WHERE run = ?1 AND pending = 1",
+        params![run, next(db, "rev")?],
     )?;
     Ok(())
 }
@@ -340,6 +378,7 @@ impl Core {
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             for (run, chat, last) in open {
+                put_back(db, &run)?;
                 close_steps(db, &run, last, "failed", Some(QUIT))?;
                 db.execute(
                     "UPDATE run SET outcome = 'interrupted', reason = ?2, ended = max(began, ?3)
@@ -492,8 +531,7 @@ impl Core {
                 ],
             )?;
             db.execute(
-                "UPDATE message SET pending = 0, state = 'done', run = ?2, harness = ?3, rev = ?4
-                 WHERE chat = ?1 AND pending = 1",
+                "UPDATE message SET run = ?2, harness = ?3, rev = ?4 WHERE chat = ?1 AND pending = 1",
                 params![chat, run, word(row.harness), next(db, "rev")?],
             )?;
             db.execute(
@@ -525,6 +563,7 @@ impl Core {
                 writing: None,
                 limit: None,
                 harness,
+                taken: false,
             },
         );
         self.bell.ring(&chat, true);
@@ -574,7 +613,11 @@ impl Core {
         };
         let chat = active.chat.clone();
         let now = self.clock.now();
+        let takes = !active.taken && !matches!(event, RunEvent::Limit { .. });
         let told = Self::change(db, || {
+            if takes {
+                take_up(db, run)?;
+            }
             Ok(match event {
                 RunEvent::Session { id } => {
                     db.execute("UPDATE chat SET session = ?2 WHERE id = ?1", [&chat, &id])?;
@@ -609,8 +652,9 @@ impl Core {
                 RunEvent::Ended { .. } => false,
             })
         })?;
-        if told {
-            self.bell.ring(&chat, false);
+        active.taken |= takes;
+        if told || takes {
+            self.bell.ring(&chat, takes);
         }
         Ok(())
     }
@@ -662,6 +706,13 @@ impl Core {
                 })
             });
             store_words(db, run, &mut active, now)?;
+            if !active.taken {
+                if outcome == Outcome::Done {
+                    take_up(db, run)?;
+                } else {
+                    put_back(db, run)?;
+                }
+            }
             db.execute(
                 "UPDATE message SET state = 'done', rev = ?2 WHERE run = ?1 AND state = 'writing'",
                 params![run, next(db, "rev")?],

@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS run (
     reason TEXT,
     began INTEGER NOT NULL,
     ended INTEGER,
-    usage TEXT
+    usage TEXT,
+    started INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
@@ -77,11 +78,28 @@ CREATE INDEX IF NOT EXISTS step_chat ON step (chat, rev);
 PRAGMA user_version = 1;
 ";
 
+/// Columns added since the tables were first written.
+const ADDED: &[(&str, &str, &str)] = &[("run", "started", "INTEGER NOT NULL DEFAULT 0")];
+
+fn add_columns(db: &Connection) -> rusqlite::Result<()> {
+    for (table, column, kind) in ADDED {
+        let there: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+            [table, column],
+            |row| row.get(0),
+        )?;
+        if !there {
+            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// Every column that is used.
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
     c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, m.seq, m.chat,
     m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
-    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, s.seq, s.run,
+    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value
     FROM chat c, message m, run r, step s, meta x LIMIT 0";
 
@@ -106,6 +124,7 @@ fn connect(path: &Path) -> std::result::Result<Connection, Fail> {
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     db.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL")?;
     db.execute_batch(SCHEMA)?;
+    add_columns(&db)?;
     db.prepare(PROBE)?;
     let check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check == "ok" {

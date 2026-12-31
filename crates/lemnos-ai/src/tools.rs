@@ -212,7 +212,7 @@ fn without_mentions(text: &str) -> String {
     safe
 }
 
-fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
+pub(crate) fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
     path.iter()
         .map(|folder| folder.join(program(tool)))
         .find(|file| {
@@ -225,7 +225,9 @@ fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
 /// which tools written as Node scripts need.
 fn environment(config: &Config, path: &[PathBuf]) -> Vec<(OsString, OsString)> {
     let mut variables: Vec<_> = config
-        .environment
+        .merged
+        .get()
+        .unwrap_or(&config.environment)
         .iter()
         .filter(|(name, _)| name != "PATH" && !SESSION_MARKERS.iter().any(|m| name == m))
         .cloned()
@@ -234,6 +236,39 @@ fn environment(config: &Config, path: &[PathBuf]) -> Vec<(OsString, OsString)> {
         variables.push(("PATH".into(), joined));
     }
     variables
+}
+
+/// What a tool is given to list what one account has: as a run of that account would have it,
+/// without a surrounding session's variables or another account's. None when the account's
+/// folder or token cannot be used.
+pub(crate) fn account_environment(
+    config: &Config,
+    path: &[PathBuf],
+    tool: AiTool,
+    token_file: Option<&str>,
+    config_folder: Option<&str>,
+) -> Option<Vec<(OsString, OsString)>> {
+    let mut env = environment(config, path);
+    env.retain(|(name, _)| {
+        let name = name.to_string_lossy();
+        !(name.starts_with("CLAUDE")
+            || [
+                "CODEX_HOME",
+                "COMMAND_CODE_API_KEY",
+                "COMMANDCODE_SESSION_ID",
+            ]
+            .contains(&&*name))
+    });
+    if let Some(typed) = config_folder {
+        let account = expand(typed, &config.home).filter(|f| f.is_dir())?;
+        use_folder(&mut env, tool, &account);
+    }
+    if let Some(file) = token_file.filter(|_| tool == AiTool::Claude) {
+        let token = read_token(file, &config.home).ok()?;
+        env.retain(|(name, _)| !BEATS_A_TOKEN.iter().any(|b| name == b));
+        env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.into()));
+    }
+    Some(env)
 }
 
 /// The token in `file`, or what is wrong with it. Names the path as typed, never the content.
@@ -529,6 +564,7 @@ fn asked(
         env: &env,
         folder: Some(folder),
         input,
+        hold_input: false,
     };
     let mut transcript = Transcript::of(tool);
     let ear = request.listener.clone().map(Ear::open);
@@ -680,6 +716,7 @@ fn printed(
         env,
         folder: Some(config.home.clone()).filter(|home| home.is_dir()),
         input: String::new(),
+        hold_input: false,
     };
     let deadline = Instant::now() + config.probe_timeout;
     let grace = config.kill_grace.min(Duration::from_millis(500));
@@ -772,6 +809,7 @@ fn signed_in(config: &Config, path: &[PathBuf], tool: AiTool, program: PathBuf) 
         env: &env,
         folder: Some(config.home.clone()).filter(|home| home.is_dir()),
         input: String::new(),
+        hold_input: false,
     };
     let deadline = Instant::now() + config.probe_timeout;
     let grace = config.kill_grace.min(std::time::Duration::from_millis(500));

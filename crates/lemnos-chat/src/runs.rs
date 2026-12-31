@@ -1,8 +1,9 @@
 //! The queue and the running runs: starting them, taking their reports and ending them.
 
 use std::collections::HashMap;
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -42,10 +43,20 @@ pub(crate) struct State {
     pub(crate) config: Config,
     pub(crate) active: HashMap<String, Active>,
     closed: bool,
+    /// Finished runs, by chat, that left processes running: only Stop, deleting and quitting end
+    /// those.
+    left: Vec<(String, Arc<dyn RunHandle>)>,
     trimmed_at: Option<i64>,
 }
 
 impl State {
+    /// What every finished run left behind, to be stopped.
+    pub(crate) fn take_left(&mut self) -> impl Iterator<Item = Arc<dyn RunHandle>> {
+        std::mem::take(&mut self.left)
+            .into_iter()
+            .map(|(_, handle)| handle)
+    }
+
     pub(crate) fn working(&self, chat: &str) -> bool {
         self.active.values().any(|a| !a.deleted && a.chat == chat)
     }
@@ -62,6 +73,7 @@ pub(crate) struct Core {
 /// A run stored as working, to be handed to the runner once the lock is free.
 struct Job {
     run: String,
+    chat: String,
     request: RunRequest,
 }
 
@@ -293,6 +305,7 @@ impl Core {
                 config,
                 active: HashMap::new(),
                 closed: false,
+                left: Vec::new(),
                 trimmed_at: None,
             }),
             bell: Bell::default(),
@@ -349,19 +362,39 @@ impl Core {
     }
 
     pub(crate) fn close(&self) {
-        let handles: Vec<_> = {
-            let mut state = self.state();
-            state.closed = true;
-            state
-                .active
-                .values()
-                .filter_map(|a| a.handle.clone())
-                .collect()
-        };
-        for handle in handles {
+        for handle in self.stop_everything() {
             handle.stop();
         }
         self.bell.close();
+    }
+
+    /// Takes no more reports and answers with every run there is to stop.
+    fn stop_everything(&self) -> Vec<Arc<dyn RunHandle>> {
+        let mut state = self.state();
+        // Words held back are part of what was done. A failure is met again at the next open.
+        let _ = self.flush(&mut state, true);
+        state.closed = true;
+        let left = state.left.iter().map(|(_, handle)| Arc::clone(handle));
+        let active = state.active.values().filter_map(|a| a.handle.clone());
+        active.chain(left).collect()
+    }
+
+    pub(crate) fn shutdown(&self, patience: Duration) {
+        let handles = self.stop_everything();
+        for handle in &handles {
+            handle.stop();
+        }
+        let (gone, waited) = mpsc::channel::<()>();
+        let waiting = std::thread::Builder::new().spawn(move || {
+            for handle in handles {
+                handle.wait();
+            }
+            drop(gone);
+        });
+        if waiting.is_ok() {
+            // Disconnected once all are gone; a timeout leaves the rest to their own stop.
+            let _ = waited.recv_timeout(patience);
+        }
     }
 
     /// Fills the free places, first come first served.
@@ -383,12 +416,18 @@ impl Core {
             let stop = {
                 let mut state = self.state();
                 let closed = state.closed;
-                match state.active.get_mut(&job.run) {
-                    Some(active) => {
-                        active.handle = Some(Arc::clone(&handle));
-                        active.stop_asked || closed
+                if let Some(active) = state.active.get_mut(&job.run) {
+                    active.handle = Some(Arc::clone(&handle));
+                    active.stop_asked || closed
+                } else if handle.left() {
+                    // It ended before its handle got here.
+                    let gone = queries::chat_record(&state.db, &job.chat).is_err();
+                    if !gone {
+                        state.left.push((job.chat.clone(), Arc::clone(&handle)));
                     }
-                    None => false,
+                    gone || closed
+                } else {
+                    false
                 }
             };
             if stop {
@@ -415,7 +454,19 @@ impl Core {
         let now = self.clock.now();
         let limit = state.config.handover_chars;
         let (run, request, harness) = Self::change(db, || {
-            let row = queries::chat_record(db, &chat)?;
+            let mut row = queries::chat_record(db, &chat)?;
+            // A profile edited to another harness cannot resume the old session.
+            let now_is = self
+                .profiles
+                .profile(&row.profile)
+                .map(|p| p.access.harness);
+            if let Some(harness) = now_is.filter(|h| *h != row.harness) {
+                db.execute(
+                    "UPDATE chat SET harness = ?2, session = NULL, model = NULL WHERE id = ?1",
+                    params![chat, word(harness)],
+                )?;
+                (row.harness, row.session, row.model) = (harness, None, None);
+            }
             let asked: Vec<String> = db
                 .prepare("SELECT text FROM message WHERE chat = ?1 AND pending = 1 ORDER BY seq")?
                 .query_map([&chat], |r| r.get(0))?
@@ -455,7 +506,7 @@ impl Core {
                 .profile(&row.profile)
                 .map(|profile| RunRequest {
                     profile: profile.access,
-                    model: row.model,
+                    model: row.model.or(profile.model),
                     folder: row.folder,
                     session: row.session,
                     prompt,
@@ -478,7 +529,7 @@ impl Core {
         );
         self.bell.ring(&chat, true);
         if let Some(request) = request {
-            Ok(Next::Start(Box::new(Job { run, request })))
+            Ok(Next::Start(Box::new(Job { run, chat, request })))
         } else {
             let reason = "That AI profile is no longer set up.".to_owned();
             self.finish(state, &run, Ending::Failed, Some(reason))?;
@@ -577,6 +628,9 @@ impl Core {
         if active.deleted {
             return Ok(());
         }
+        if let Some(handle) = active.handle.as_ref().filter(|handle| handle.left()) {
+            state.left.push((active.chat.clone(), Arc::clone(handle)));
+        }
         let db = &state.db;
         let now = self.clock.now();
         let chat = active.chat.clone();
@@ -645,7 +699,7 @@ impl Core {
 
     /// Asks a run to end. The handle is stopped by the caller, without the lock.
     pub(crate) fn ask_stop(state: &mut State, chat: &str, delete: bool) -> Vec<Arc<dyn RunHandle>> {
-        state
+        let mut handles: Vec<_> = state
             .active
             .values_mut()
             .filter(|a| a.chat == chat)
@@ -654,7 +708,15 @@ impl Core {
                 a.deleted |= delete;
                 a.handle.clone()
             })
-            .collect()
+            .collect();
+        state.left.retain(|(of, handle)| {
+            let this = of == chat;
+            if this {
+                handles.push(Arc::clone(handle));
+            }
+            !this
+        });
+        handles
     }
 
     /// Stores words held for longer than the grouping time.

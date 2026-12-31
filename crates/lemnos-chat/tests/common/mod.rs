@@ -22,6 +22,8 @@ pub struct FakeRun {
     pub stopped: AtomicBool,
     /// Whether stopping reports the end at once.
     end_on_stop: bool,
+    /// Whether it leaves processes running.
+    leaves: bool,
 }
 
 impl FakeRun {
@@ -57,12 +59,17 @@ impl RunHandle for Handle {
             self.0.end(Ending::Stopped);
         }
     }
+
+    fn left(&self) -> bool {
+        self.0.leaves
+    }
 }
 
 #[derive(Default)]
 pub struct FakeRunner {
     pub runs: Mutex<Vec<Arc<FakeRun>>>,
     pub hold_stop: AtomicBool,
+    pub leaves: AtomicBool,
 }
 
 impl FakeRunner {
@@ -86,6 +93,7 @@ impl Runner for FakeRunner {
             sink,
             stopped: AtomicBool::new(false),
             end_on_stop: !self.hold_stop.load(Ordering::SeqCst),
+            leaves: self.leaves.load(Ordering::SeqCst),
         });
         self.runs.lock().unwrap().push(Arc::clone(&run));
         Box::new(Handle(run))
@@ -120,6 +128,7 @@ impl Profiles for FakeProfiles {
         Some(Profile {
             id: id.into(),
             name: name.into(),
+            model: None,
             access: ProfileAccess {
                 harness,
                 home: None,

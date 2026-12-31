@@ -14,28 +14,14 @@ mod types;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub use lemnos_harness::{EventSink, RunHandle, Runner};
 pub use notify::Change;
 pub use types::*;
-
-/// Starts runs. Implemented outside this crate.
-pub trait Runner: std::marker::Send + Sync {
-    /// Starts one run. It reports through `events`, from any thread, even before this returns,
-    /// and reports `ended` exactly once, last. A failure to start is reported the same way.
-    fn start(&self, request: RunRequest, events: EventSink) -> Box<dyn RunHandle>;
-}
-
-/// Where a runner reports.
-pub type EventSink = Box<dyn Fn(RunEvent) + std::marker::Send + Sync>;
-
-/// A started run.
-pub trait RunHandle: std::marker::Send + Sync {
-    /// Ends the whole process group. `ended` still follows.
-    fn stop(&self);
-}
 
 /// One account with one harness, or one own AI address.
 #[derive(Clone, Debug)]
@@ -44,6 +30,8 @@ pub struct Profile {
     pub id: String,
     /// What the user calls it.
     pub name: String,
+    /// The model a chat gets when it names none.
+    pub model: Option<String>,
     /// What the runner needs.
     pub access: ProfileAccess,
 }
@@ -253,6 +241,13 @@ impl ChatLibrary {
     /// The library does this itself about once a second.
     pub fn tick(&self) -> Result<()> {
         self.core.tick()
+    }
+
+    /// For quitting: stops every run and whatever finished runs left behind, and waits for them
+    /// at most `patience`. Nothing is stored after this; what was working reads as interrupted
+    /// when the library is next opened.
+    pub fn shutdown(&self, patience: Duration) {
+        self.core.shutdown(patience);
     }
 
     /// Changes how long steps are kept whole, and trims at once.

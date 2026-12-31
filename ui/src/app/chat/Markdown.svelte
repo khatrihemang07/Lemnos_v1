@@ -38,6 +38,9 @@
   ul li::before { content: ''; position: absolute; left: 2px; top: .72em; width: 5px; height: 5px; border-radius: 3px; background: var(--l4); }
   .md :global(strong) { font-weight: 600; color: var(--l1); }
   .md :global(a) { color: var(--lamp); }
+  .md :global(.to) { color: var(--l3); overflow-wrap: anywhere; }
+  /* A title shows on hover only; the keyboard is told in the line. */
+  :global(.lm.mac) .md :global(a:focus-visible)::after { content: ' (' attr(title) ')'; color: var(--l3); overflow-wrap: anywhere; }
   .md :global(code) { font-size: .88em; }
   .code { position: relative; margin-inline: -12px; background: var(--plane); border-radius: var(--r1); }
   pre { padding: 16px 80px 16px 12px; overflow-x: auto; line-height: 1.6; }

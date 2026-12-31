@@ -62,6 +62,33 @@ describe('long chats', () => {
   });
 });
 
+describe('a whole reading after a long run', () => {
+  const held = view({ steps: [step({ id: 's1', began: 1 }), step({ id: 's2', began: 2 })] });
+  it('replaces the held steps when it does not reach them, so the middle can be read', () => {
+    const next = view({
+      rev: 9,
+      older: true,
+      steps: [step({ id: 's301', began: 301 }), step({ id: 's302', began: 302 })],
+    });
+    const now = merge(held, next, true);
+    expect(now.steps.map((s) => s.id)).toEqual(['s301', 's302']);
+    expect(now.older).toBe(true);
+  });
+  it('does the same for messages', () => {
+    const had = view({ messages: [message({ id: 'm1' })] });
+    const next = view({ rev: 9, olderMessages: true, messages: [message({ id: 'm301' })] });
+    const now = merge(had, next, true);
+    expect(now.messages.map((m) => m.id)).toEqual(['m301']);
+    expect(now.olderMessages).toBe(true);
+  });
+  it('keeps them when the two overlap', () => {
+    const next = view({ rev: 9, older: true, steps: [step({ id: 's2', began: 2 })] });
+    const now = merge(held, next, true);
+    expect(now.steps.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(now.older).toBe(false);
+  });
+});
+
 describe('the live line', () => {
   it('names the working step that began first, and how many work with it', () => {
     const steps = [

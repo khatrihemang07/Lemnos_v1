@@ -124,7 +124,7 @@ fn look_and_layout_are_the_phones_own_and_the_rest_the_macs() {
     let (phone, _, _folder) = phone(paired(), false);
     let expected = json!({ "theme": "system", "textSize": "standard", "scene": "night", "sidebarWidth": 232,
         "sidebarCollapsed": false, "figuresCollapsed": false, "figuresOrder": ["mail"],
-        "figuresHidden": [], "menuBarIcon": true, "openAtLogin": true });
+        "figuresHidden": [], "menuBarIcon": true, "openAtLogin": true, "reduceMotion": false });
     assert_eq!(phone.call("settings_get", Value::Null).unwrap(), expected);
     let saved = phone.saved("settings_get", Value::Null).unwrap();
     assert_eq!(saved.value, expected);
@@ -162,9 +162,10 @@ fn the_theme_can_be_changed_while_the_mac_is_away() {
 #[test]
 fn the_text_size_is_the_phones_and_needs_no_mac() {
     let (phone, mac, _folder) = phone(paired(), false);
-    let patch = json!({ "patch": { "textSize": "large" } });
+    let patch = json!({ "patch": { "textSize": "large", "reduceMotion": true } });
     let settings = phone.call("settings_set", patch).unwrap();
     assert_eq!(settings["textSize"], "large");
+    assert_eq!(settings["reduceMotion"], true);
     let asked = mac.asked.lock().unwrap();
     assert!(asked.iter().all(|(method, _)| method == "settings_get"));
 }

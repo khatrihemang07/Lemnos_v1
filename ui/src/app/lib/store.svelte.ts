@@ -20,7 +20,6 @@ const read = (): Record<string, string> => {
 const inMemory = new WeakMap<object, Record<string, string>>();
 const saves = (client: Client) =>
   !(client.device().kind === 'browser' && client.device().companion);
-const waiting = new WeakMap<object, { list?: Kept[] }>();
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Store {
@@ -54,12 +53,7 @@ export class Store {
   constructor(readonly client: Client) {
     this.device = client.device();
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
-    let memory = waiting.get(client);
-    if (!memory) {
-      memory = {};
-      waiting.set(client, memory);
-    }
-    this.outbox = new Outbox(client, saves(client), memory);
+    this.outbox = new Outbox(client, saves(client) ? localStorage : sessionStorage);
   }
 
   /**

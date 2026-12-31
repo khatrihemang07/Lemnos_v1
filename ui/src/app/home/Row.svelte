@@ -66,7 +66,6 @@
       if (far <= -FAR && !busy(chat)) {
         const item = shell.items(chat, false).find((i) => i !== '-' && i.label === 'Archive');
         if (item && item !== '-') item.run?.();
-        haptic('done');
       } else if (far >= FAR) void shell.run('read', { chat: chat.id, on: chat.unread });
     }
     start = null;

@@ -198,7 +198,10 @@
     {:else if shell.place === 'chat'}
       <PhoneList />
     {:else if module}
-      <main class="mod module"><AwayNote /><div class="fill">{@render screen(true)}</div></main>
+      <main class="mod module">
+        {#if shell.away}<div class="banner-top"><AwayNote /></div>{/if}
+        <div class="fill" class:under={shell.away}>{@render screen(true)}</div>
+      </main>
     {/if}
     <PhoneNav {places} />
     {#if shell.place === 'chat' && shell.openId}
@@ -223,11 +226,16 @@
   .mac.rail { grid-template: 'nav stage' minmax(0, 1fr) / 168px minmax(0, 1fr); }
   .stage { grid-area: stage; position: relative; }
   .screen { position: absolute; inset: 0; animation: lm-in 160ms ease-out; }
-  .phone { position: fixed; left: 0; right: 0; top: 0; height: calc(100dvh - var(--keyboard)); overflow: hidden; }
-  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: hidden; display: flex; flex-direction: column; }
+  /* Clear of the system's bars and the camera on every side. The transform makes this the box
+     that sheets, toasts and questions are placed in, so they keep clear too. */
+  .phone { position: fixed; left: var(--safe-left); right: var(--safe-right); top: 0; height: calc(100dvh - var(--keyboard)); overflow: clip; transform: translateZ(0); }
+  /* `clip`, not `hidden`: a box that only hides can still be scrolled by giving something in it
+     the focus, which would carry the banner's first line under the clock. */
+  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: clip; display: flex; flex-direction: column; }
+  .mod .banner-top { flex: none; padding-top: calc(var(--safe-top) + 8px); }
   .mod .fill { position: relative; flex: 1; min-height: 0; }
-  .mod > :global(.note) { margin-top: calc(var(--safe-top) + 8px); }
-  .mod > :global(.note ~ .fill) :global(.lm-scroll) { top: 0; }
+  .mod .fill.under :global(.lm-scroll) { top: 0; }
+  .mod .fill.under :global(.lm-cbar) { display: none; }
   .stage .screen .fill { position: absolute; inset: 0; }
   .stage .screen.off { display: flex; flex-direction: column; }
   .stage .screen.off > :global(.note) { margin: 12px var(--m) 0; }

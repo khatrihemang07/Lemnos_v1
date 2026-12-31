@@ -13,17 +13,26 @@ const byId = <T extends { id: string }>(old: T[], next: T[]): T[] => {
 export function merge(old: ChatView, next: ChatView, whole = false): ChatView {
   // An older copy, such as one saved, never replaces what is newer.
   if (next.rev < old.rev) return old;
+  // A whole reading that does not reach what is held leaves a gap that paging, which goes back
+  // from the first one held, could never fill: what is held is read again instead.
+  const gap = <T extends { id: string }>(had: T[], read: T[], more: boolean) => {
+    const held = new Set(had.map((x) => x.id));
+    return whole && more && read.length > 0 && !read.some((x) => held.has(x.id));
+  };
+  const steps = gap(old.steps, next.steps, next.older);
+  const messages = gap(old.messages, next.messages, next.olderMessages);
   return {
     chat: next.chat,
     // Only the answer's own `rev`: a step's may run ahead of what was answered.
     rev: next.rev,
-    messages: byId(old.messages, next.messages).sort((a, b) => a.at - b.at),
+    messages: byId(messages ? [] : old.messages, next.messages).sort((a, b) => a.at - b.at),
     runs: byId(old.runs, next.runs).sort((a, b) => a.began - b.began),
-    steps: byId(old.steps, next.steps).sort((a, b) => a.began - b.began),
+    steps: byId(steps ? [] : old.steps, next.steps).sort((a, b) => a.began - b.began),
     // A part since a `rev` says nothing of what is earlier; a whole reading may, but cannot
     // make missing what has been read already.
-    older: whole ? old.older && next.older : old.older,
-    olderMessages: whole ? old.olderMessages && next.olderMessages : old.olderMessages,
+    older: steps || (whole ? old.older && next.older : old.older),
+    olderMessages:
+      messages || (whole ? old.olderMessages && next.olderMessages : old.olderMessages),
     more: next.more,
   };
 }

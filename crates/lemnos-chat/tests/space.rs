@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::fmt::Write;
+
 use common::{DAY, World, step, until};
 use lemnos_chat::{ActivityQuery, FileChange, Link, Retention, RunEvent, StepKind, StepState};
 
@@ -14,7 +16,7 @@ fn words(seed: u64, length: usize) -> String {
         state = state
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1);
-        text.push_str(&format!("{:x} ", state >> 32));
+        let _ = write!(text, "{:x} ", state >> 32);
     }
     text
 }

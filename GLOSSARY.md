@@ -1,0 +1,54 @@
+# Lemnos
+
+Lemnos gives the AI tools on a Mac real work, from the Mac, an Android phone or a browser.
+
+## Language
+
+### Work
+
+**Chat**:
+A lasting conversation with AI about one piece of work, with one work folder for its whole life.
+_Avoid_: Task, thread, session
+
+**Message**:
+What the user or the AI said in a chat.
+
+**Run**:
+One stretch of work by an AI, from a message being taken up until it finishes, fails, is stopped or pauses.
+_Avoid_: Job, task
+
+**Step**:
+One thing a harness reported doing in a run, such as a command, an edit or a thought.
+_Avoid_: Event, action
+
+**Work folder**:
+The folder a chat's runs start in, chosen when the chat begins and never changed.
+_Avoid_: Workspace, project
+
+**Hand-over**:
+Giving a chat to another profile, which receives the conversation and reported steps as text.
+_Avoid_: Transfer, switch
+
+### AI
+
+**Harness**:
+A command-line AI tool that does the work and reports its steps: Claude, Codex or Command Code.
+_Avoid_: Agent, runner
+
+**Profile**:
+One account with one harness, or one own AI address, with the models it offers.
+_Avoid_: Connection, account
+
+**Limit**:
+The point where a profile's plan allows no more work until a reset.
+_Avoid_: Quota, rate limit
+
+### Devices
+
+**Engine**:
+The Mac's Lemnos, which holds the only true copy and does all the work.
+_Avoid_: Server, host
+
+**Companion**:
+A paired phone or browser that shows and controls the engine's work.
+_Avoid_: Client, remote

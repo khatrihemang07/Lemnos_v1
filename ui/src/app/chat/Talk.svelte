@@ -7,6 +7,7 @@
   import { turns } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
   import Turn from './Turn.svelte';
+  import Question from './Question.svelte';
   import Waiting from './Waiting.svelte';
 
   let { id, newchat }: { id: string | null; newchat?: import('svelte').Snippet } = $props();
@@ -59,7 +60,7 @@
   $effect(() => {
     const message = view?.messages.at(-1);
     const step = view?.steps.at(-1);
-    const now = `${id} ${message?.id} ${message?.text.length} ${step?.id} ${step?.state}`;
+    const now = `${id} ${message?.id} ${message?.text.length} ${step?.id} ${step?.state} ${chat?.asks?.id}`;
     if (now !== last && last.startsWith(`${id} `) && !untrack(() => end)) news = true;
     last = now;
   });
@@ -96,10 +97,12 @@
   // Before the page changes, note whether we follow the end; after it, follow or restore.
   $effect.pre(() => {
     void list;
+    void chat?.asks?.id;
     if (box && shown === id) end = atEnd();
   });
   $effect(() => {
     void list;
+    void chat?.asks?.id;
     if (!box || (id && !view)) return;
     if (shown !== id) {
       shown = id;
@@ -107,6 +110,27 @@
       box.scrollTop = at ?? box.scrollHeight;
       end = atEnd();
     } else if (end) box.scrollTop = box.scrollHeight;
+    lookUp();
+  });
+  // A question is read from its beginning, also when it is taller than the view.
+  let questioned = '';
+  $effect(() => {
+    void list;
+    const key = chat?.asks ? `${id} ${chat.asks.id}` : '';
+    if (!key || key === questioned || !box || !view) return;
+    const question = box.querySelector('.question');
+    if (!question) return;
+    if (!atEnd()) {
+      questioned = key;
+      return;
+    }
+    // Below the line that holds your message.
+    const over = question.getBoundingClientRect().top - box.getBoundingClientRect().top - 38;
+    // One that fits is looked at again: what was done before it may still be on its way.
+    if (over >= 0) return;
+    questioned = key;
+    box.scrollTop += over;
+    end = atEnd();
     lookUp();
   });
   $effect(() => {
@@ -140,6 +164,9 @@
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}
+      {#if chat.asks}
+        {#key chat.asks.id}<Question {chat} asks={chat.asks} />{/key}
+      {/if}
       <Waiting chat={id} messages={view?.messages} />
     {/if}
   </div>
@@ -156,12 +183,12 @@
   /* The words go soft into the message box rather than being cut there. */
   .wrap::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(transparent, var(--ground)); pointer-events: none; }
   /* Opaque in every state: nothing shows through it. */
-  .latest { position: absolute; z-index: 2; bottom: 12px; left: calc(50% - 18px); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--l1); box-shadow: 0 0 0 1px var(--edge), var(--shadow); opacity: 0; visibility: hidden; transition: opacity 180ms ease, visibility 180ms; }
+  .latest { position: absolute; z-index: 2; bottom: 12px; right: 0; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--l1); box-shadow: 0 0 0 1px var(--edge), var(--shadow); opacity: 0; visibility: hidden; transition: opacity 180ms ease, visibility 180ms; }
   .latest.show { opacity: 1; visibility: visible; }
   @media (hover: hover) and (pointer: fine) { .latest:hover { background: color-mix(in srgb, var(--lamp) 16%, var(--raised)); } }
   .latest:active { background: color-mix(in srgb, var(--lamp) 28%, var(--raised)); }
   .latest.news::after { content: ''; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp); }
-  :global(.lm.phone) .latest { width: 48px; height: 48px; left: calc(50% - 24px); }
+  :global(.lm.phone) .latest { width: 48px; height: 48px; right: 20px; bottom: 4px; }
   .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }

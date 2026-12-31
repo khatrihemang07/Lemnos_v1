@@ -7,7 +7,7 @@
   import Steps from './Steps.svelte';
   import { summary } from './summary';
 
-  let { run, steps, chat, live }: { run: RunRow; steps: Step[]; chat: ChatRow; live: boolean } = $props();
+  let { run, steps, chat, live, part = false }: { run: RunRow; steps: Step[]; chat: ChatRow; live: boolean; /** More of the run follows, or it waits for you: nothing is said to be going on here. */ part?: boolean } = $props();
   const shell = useShell();
   let open = $state(false);
   const line = $derived(summary(run, steps));
@@ -17,9 +17,9 @@
 
 {#if live}
   <div class="work">
-    <Steps {run} {steps} live inline {now} />
+    <Steps {run} {steps} live inline {now} {part} />
     <!-- On the Mac the message box says how long it has been. -->
-    {#if shell.phone}<p class="quiet">{counting(shell.store.now - run.began)} in all</p>{/if}
+    {#if shell.phone && !part}<p class="quiet">{counting(shell.store.now - run.began)} in all</p>{/if}
   </div>
 {:else if line.did || line.bad}
   <div class="work">

@@ -16,7 +16,7 @@ import { haptic } from './host';
 import { choices, lastModel } from './models';
 import { asSent } from './skills';
 import { Store } from './store.svelte';
-import { profileName } from './words';
+import { HARNESS, profileName } from './words';
 
 export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';
 export const PLACES: [Place, string][] = [
@@ -102,6 +102,10 @@ export class Shell {
   did = $state<string | null>(null);
   didSheet = $state(false);
   archive = $state(false);
+  /** Questions this device has answered. */
+  answered = new Set<string>();
+  /** What is chosen and written for a question not yet answered, by chat and question. */
+  asking = new Map<string, { picks: string[][]; words: string[] }>();
   wide = $state(false);
   #toast: ReturnType<typeof setTimeout> | undefined;
 
@@ -428,6 +432,21 @@ export class Shell {
     else this.ask = { title, text, confirm, run: () => void run() };
   }
 
+  /** What the quiet "Open" means, with the way to close it. */
+  openInfo(row: ChatRow): void {
+    const name = HARNESS[row.harness];
+    this.ask = {
+      title: `${name} is open`,
+      text: `${name} stays open for 10 minutes. Close it to free memory.`,
+      confirm: `Close ${name}`,
+      run: () => void this.closeTool(row.id),
+    };
+  }
+
+  async closeTool(id: string): Promise<void> {
+    if (await this.run('close', { chat: id })) this.say('Closed.');
+  }
+
   wait(id: string): void {
     const row = this.store.row(id);
     if (row?.state === 'waiting') void this.run('cancelWait', { chat: id });
@@ -464,6 +483,7 @@ export class Shell {
             },
         act: async (name, input) => {
           if (name === 'stop') return this.stop((input as Acts['stop']['input']).chat);
+          if (name === 'close') return this.closeTool((input as Acts['close']['input']).chat);
           if (!(await this.run(name, input))) return;
           if (name === 'archive') {
             if (this.phone) haptic('done');

@@ -143,7 +143,7 @@
               {#if c}
                 {@const o = opened(c, shell.store.views[c.id], profileName(shell.store.profiles, c.profile, c.harness))}
                 {#if c.state !== 'idle'}
-                  <p class="state">{w!.text}{#if c.state === 'working' && !shell.away}<span class="seg" role="img" aria-label="{stepWords(steps(c))} done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}</p>
+                  <p class="state">{w!.text}{#if c.state === 'working' && !c.asks && !shell.away}<span class="seg" role="img" aria-label="{stepWords(steps(c))} done">{#each { length: steps(c) } as _, j (j)}<i></i>{/each}<i class="g"></i></span>{/if}</p>
                 {/if}
                 {#if o.ask}<p class="ask">{o.ask}</p>{/if}
                 {#if o.reason}<p>{o.reason}</p>{/if}

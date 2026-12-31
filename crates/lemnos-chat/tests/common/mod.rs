@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -96,7 +97,11 @@ pub struct FakeRunner {
     pub opened: Mutex<Vec<String>>,
     pub closed: Mutex<Vec<String>>,
     pub tools: Mutex<Vec<Vec<ProcessId>>>,
-    watcher: Mutex<Option<Box<dyn Fn() + std::marker::Send + Sync>>>,
+    watcher: Mutex<Option<Arc<dyn Fn() + std::marker::Send + Sync>>>,
+    /// Holds the next reading of the tools' processes until something is sent.
+    pub hold_read: Mutex<Option<Receiver<()>>>,
+    /// Whether closing them all takes long.
+    pub slow_close: AtomicBool,
     /// What it was asked to end, and how many runs it had started by then.
     pub ended: Mutex<Vec<(Vec<ProcessId>, usize)>>,
 }
@@ -117,7 +122,9 @@ impl FakeRunner {
     /// Says which chats now have an open tool.
     pub fn keeps(&self, chats: &[&str]) {
         *self.opened.lock().unwrap() = chats.iter().map(|c| (*c).to_owned()).collect();
-        if let Some(watcher) = self.watcher.lock().unwrap().as_ref() {
+        // Not held while it is called: two may call at once.
+        let watcher = self.watcher.lock().unwrap().clone();
+        if let Some(watcher) = watcher {
             watcher();
         }
     }
@@ -134,16 +141,24 @@ impl Runner for FakeRunner {
     }
 
     fn close_all(&self) {
+        if self.slow_close.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
         let open = std::mem::take(&mut *self.opened.lock().unwrap());
         self.closed.lock().unwrap().extend(open);
     }
 
     fn watch_open(&self, changed: Box<dyn Fn() + std::marker::Send + Sync>) {
-        *self.watcher.lock().unwrap() = Some(changed);
+        *self.watcher.lock().unwrap() = Some(Arc::from(changed));
     }
 
     fn open_processes(&self) -> Vec<Vec<ProcessId>> {
-        self.tools.lock().unwrap().clone()
+        let tools = self.tools.lock().unwrap().clone();
+        let held = self.hold_read.lock().unwrap().take();
+        if let Some(held) = held {
+            let _ = held.recv_timeout(Duration::from_secs(5));
+        }
+        tools
     }
 
     fn end_left_over(&self, processes: &[ProcessId]) {

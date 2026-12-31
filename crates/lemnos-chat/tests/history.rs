@@ -401,6 +401,7 @@ fn the_list_and_the_folders() {
     assert_eq!(list[0]["began"], NOW + 1000);
     assert_eq!(list[1]["harness"], "claude");
 
+    world.lib().stop(&first).unwrap();
     world.lib().archive(&first, true).unwrap();
     assert_eq!(world.lib().list(false).unwrap().len(), 1);
     assert_eq!(world.lib().list(true).unwrap()[0].id, first);

@@ -6,7 +6,7 @@
   import { useShell } from '../lib/shell.svelte';
   import { counting, duration } from '../lib/words';
 
-  let { run, steps, live = false, inline = false, now }: { run?: RunRow; steps: Step[]; live?: boolean; /** In the conversation: closer and quieter. */ inline?: boolean; /** What is said to be going on between two steps. */ now?: string } = $props();
+  let { run, steps, live = false, inline = false, now, part = false }: { run?: RunRow; steps: Step[]; live?: boolean; /** In the conversation: closer and quieter. */ inline?: boolean; /** What is said to be going on between two steps. */ now?: string; part?: boolean } = $props();
   const shell = useShell();
   // All of them are shown: earlier pages are read.
   $effect(() => {
@@ -55,7 +55,7 @@ exit {s.exitCode}{/if}</pre>{/if}
       {/if}
     </li>
   {/each}
-  {#if live && !steps.some((s) => s.state === 'working')}
+  {#if live && !part && !steps.some((s) => s.state === 'working')}
     <li class="cur"><div class="plain"><span class="label"><span>{now ?? 'Working'}</span></span></div></li>
   {/if}
 </ul>

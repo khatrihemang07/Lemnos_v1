@@ -54,6 +54,7 @@ const STATE: Record<Exclude<ChatState, 'idle' | 'working' | 'waiting'>, Status> 
 
 /** `away`: what is held may have moved on, so nothing is said to be going on now. */
 export function status(chat: ChatRow, away = false): Status {
+  if (chat.asks) return { text: away ? 'It had a question' : 'It has a question', tone: 'need' };
   if (away && chat.state === 'working') return { text: 'Was working', tone: '' };
   if (away && chat.state === 'queued') return { text: 'Was waiting for a free place', tone: '' };
   if (chat.state === 'working') return { text: chat.step || 'Working', tone: 'work' };
@@ -68,6 +69,7 @@ export function status(chat: ChatRow, away = false): Status {
 
 /** The short word after the AI in a chat's header. */
 export function headerState(chat: ChatRow, away = false): string {
+  if (chat.asks) return status(chat, away).text;
   if (away && (chat.state === 'working' || chat.state === 'queued')) return status(chat, true).text;
   if (chat.state === 'working') return 'Working';
   if (chat.state === 'idle') return chat.unread ? 'New result' : 'Done';
@@ -81,11 +83,12 @@ export function groups(rows: ChatRow[]): Groups {
   const sorted = rows
     .filter((r) => !r.archived)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  const working = sorted.filter((r) => r.state === 'working' || r.state === 'queued');
+  // One that asks you something waits for you, though its run goes on.
+  const working = sorted.filter((r) => !r.asks && (r.state === 'working' || r.state === 'queued'));
   const needs = sorted.filter(
     (r) =>
       !working.includes(r) &&
-      (r.unread || ['limited', 'waiting', 'failed', 'interrupted'].includes(r.state)),
+      (!!r.asks || r.unread || ['limited', 'waiting', 'failed', 'interrupted'].includes(r.state)),
   );
   return { needs, working, rest: sorted.filter((r) => !working.includes(r) && !needs.includes(r)) };
 }

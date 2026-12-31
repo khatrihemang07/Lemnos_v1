@@ -41,7 +41,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 ## Screens
 
 - **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words (once done, what came of it), time. Click or Return opens the chat, Escape comes back to the same row.
-- **Chat**: your message is a quiet row the width of the conversation (a faintly lighter ground, same size and colour as the answer), with account, model and time small at its right, under it on the phone; about six lines, then "Show all". Above the answer is the work: while it goes on, every step with its command, the last lines of its output and its thinking; afterwards one line made of the steps' labels, the failed and blocked ones named, time and cost, which opens to the steps. An answer without steps shows time and cost. While an answer fills the view, one thin line at the top holds your message and leads to it. A round, opaque button 12 px above the message box goes to the latest, with a dot when something new came below. The message box is one row (text, AI, Send) and grows upward. Stop is above it.
+- **Chat**: your message is a quiet row the width of the conversation (a faintly lighter ground, same size and colour as the answer), with account, model and time small at its right, under it on the phone; about six lines, then "Show all". Above the answer is the work: while it goes on, every step with its command, the last lines of its output and its thinking; afterwards one line made of the steps' labels, the failed and blocked ones named, time and cost, which opens to the steps. An answer without steps shows time and cost. While an answer fills the view, one thin line at the top holds your message and leads to it. A round, opaque button at the right edge of the conversation (on a phone in the lower right corner), 12 px above the message box, goes to the latest, with a dot when something new came below. The message box is one row (text, AI, Send) and grows upward. Stop is above it.
 - **Activity**: only what the AI reported. Blocked and failed steps first when there are any, then the files it named, every step (thinking folded), facts. One Filter button. It never says that no files changed.
 - **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.
 - **Settings**: sections that show their state. AI lists profiles.
@@ -60,3 +60,11 @@ The opened Home row has the whole title over the width with the time at its righ
 Beside the AI on Home stands the work folder, ~/Lemnos unless another is chosen. "Default" is the first model of every account, with "as in the terminal".
 
 "/" at the start of a message opens the chosen AI's skills, below or above the box, never over it. On a phone a "/" button opens the same list.
+
+## Tools stay open (v1.3.0)
+
+A question from the AI stands at the end of the conversation, not as a card: its header, the question, the choices as rows whose highlight grows outwards, a line for your own words, then Answer. Numbers choose and Return answers on the Mac; rows are at least 48 px on a phone. Answered, it is one quiet line, "Tea or coffee? Coffee". While it waits the chat says "It has a question" and counts as needing you.
+
+A message sent while it works stands where it was said, after the steps so far, with "Sent, it will see this at its next step" under it, or "Waits until this is done". The button says Send, and Send next only where it has to wait.
+
+An open tool at rest shows one quiet word, "Open", after the state. It says what it means and offers Close, which is also in the chat's menu and in Cmd+K. Lists do not show it.

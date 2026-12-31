@@ -3,7 +3,7 @@
   import { keeps } from '../lib/contract';
   import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
-  import { busy } from '../lib/actions';
+  import { busy, canClose, takes } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import Skills from '../frame/Skills.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -18,6 +18,7 @@
   const who = $derived(shell.who('chat'));
   const text = $derived(shell.store.drafts[id] ?? '');
   const running = $derived(!!chat && busy(chat));
+  const closable = $derived(!!chat && canClose(chat) && !shell.away);
   const stopping = $derived(!shell.away && running && !text.trim());
   const gone = $derived(!shell.away && shell.gone);
   const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
@@ -55,7 +56,7 @@
 <section class="page" aria-label="Chat" use:overlay>
   <header class="head">
     <button class="icon" aria-label="Back" onclick={back}><Icon name="back" /></button>
-    <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}</span></span>
+    <svelte:element this={closable ? 'button' : 'span'} class="txt" data-head={id} onclick={() => closable && chat && shell.openInfo(chat)} role={closable ? 'button' : undefined}><b>{chat?.title ?? ''}</b><span class:asks={!!chat?.asks}>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}{closable ? ' · Open' : ''}</span></svelte:element>
     <button class="icon" aria-label="More actions" onclick={() => chat && shell.show(shell.items(chat, true), 0, 0, chat.title)}><Icon name="more" /></button>
   </header>
   <Talk bind:this={talk} {id} />
@@ -66,7 +67,7 @@
       <div class="gone"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(id)}>Give it to {heir.name}</button>{/if}</div>
     {/if}
     <div class="box">
-      <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
+      <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running && !(chat && takes(chat)) ? 'Next message' : 'Message'} oninput={typed}></textarea>
       <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft(id, t)} />
       <button class="ainame" data-who="chat" aria-label="{who.name}, {modelName(who.model)}" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}><span>{who.name}</span><small>{modelName(who.model)}</small></button>
       <button class="send" disabled={shell.away || (gone && !stopping)} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
@@ -81,7 +82,9 @@
   @keyframes push { from { transform: translateX(102%); } }
   .head { display: flex; align-items: center; gap: 8px; height: calc(64px + var(--safe-top)); flex: none; padding: var(--safe-top) 8px 0; }
   .txt { flex: 1; display: block; }
+  button.txt { min-height: 48px; text-align: left; }
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .txt span.asks { color: var(--need); }
   .txt b { font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--l1); }
   .txt span { font-size: 13px; line-height: 1.385; color: var(--l3); }
   .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom) + var(--toast, 0px)); }

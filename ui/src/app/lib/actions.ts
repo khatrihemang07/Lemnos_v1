@@ -3,7 +3,7 @@
 
 import type { Acts, ChatRow, MenuItem, Profile } from './contract';
 import { choices } from './models';
-import { clock } from './words';
+import { clock, HARNESS } from './words';
 
 export type Does = {
   open(id: string): void;
@@ -21,6 +21,13 @@ export type At = { away: boolean; profiles: Profile[]; shown: boolean };
 export const busy = (chat: ChatRow): boolean => chat.state === 'working' || chat.state === 'queued';
 export const canCarryOn = (chat: ChatRow): boolean =>
   ['stopped', 'failed', 'interrupted'].includes(chat.state);
+
+/** Its tool is open with nothing to do, so it can be closed. */
+export const canClose = (chat: ChatRow): boolean => chat.open && !busy(chat);
+
+/** Claude and Codex, at work and open, take a message in at their next step. */
+export const takes = (chat: ChatRow): boolean =>
+  chat.state === 'working' && chat.open && (chat.harness === 'claude' || chat.harness === 'codex');
 
 /** Who could take a chat over: a profile of another harness, the default one first. */
 export const taker = (chat: ChatRow, profiles: Profile[]): Profile | undefined =>
@@ -78,6 +85,11 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
       run: () => does.act('read', { chat: id, on: chat.unread }),
     });
   }
+  if (canClose(chat))
+    items.push({
+      label: `Close ${HARNESS[chat.harness]}`,
+      run: () => does.act('close', { chat: id }),
+    });
   if (does.terminal && chat.harness !== 'address')
     items.push({ label: 'Continue in terminal', run: () => does.terminal!(chat) });
   items.push({ label: 'Rename', run: () => does.rename(chat) }, copy);

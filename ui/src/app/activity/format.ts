@@ -1,4 +1,5 @@
 import type { Harness, Profile } from '../lib/contract';
+import { duration } from '../lib/words';
 
 export const HARNESS_NAMES: Record<Harness, string> = {
   claude: 'Claude',
@@ -10,12 +11,7 @@ export const HARNESS_NAMES: Record<Harness, string> = {
 export const num = (n: number) => n.toLocaleString('en-GB');
 export const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 
-export function dur(ms: number): string {
-  if (ms < 1000) return `${Math.max(1, Math.round(ms))} ms`;
-  if (ms < 59_500) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
-  const all = Math.round(ms / 1000);
-  return `${Math.floor(all / 60)} min${all % 60 ? ` ${all % 60} s` : ''}`;
-}
+export const dur = (ms: number): string => duration(ms, true);
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 export const cost = (n: number | undefined, estimated: boolean) =>

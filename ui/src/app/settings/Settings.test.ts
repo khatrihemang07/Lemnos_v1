@@ -9,9 +9,19 @@ const open = async (over: { phone?: boolean; fail?: boolean } = {}) => {
   const { engine, calls } = fakeEngine(over);
   const toast = vi.fn();
   const onsettings = vi.fn();
-  const view = render(Settings, { client, engine, phone: !!over.phone, toast, onsettings });
+  const ask = vi.fn();
+  const onprofiles = vi.fn();
+  const view = render(Settings, {
+    client,
+    engine,
+    phone: !!over.phone,
+    toast,
+    onsettings,
+    ask,
+    onprofiles,
+  });
   if (!over.fail) await screen.findByText('Claude work is the default');
-  return { ...view, calls, acts, toast, onsettings };
+  return { ...view, calls, acts, toast, onsettings, ask, onprofiles };
 };
 const go = async (name: string) =>
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
@@ -70,7 +80,7 @@ describe('Settings', () => {
   });
 
   it('tests, makes default, and renames and removes from the menu with undo', async () => {
-    const { calls, toast, container } = await open();
+    const { calls, toast, container, ask } = await open();
     await go('AI');
     await fireEvent.click(screen.getByRole('button', { name: 'Test Codex' }));
     await screen.findByText('· Works');
@@ -88,10 +98,93 @@ describe('Settings', () => {
     await fireEvent.click(
       within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }),
     );
+    expect(sent(calls, 'ai_connection_remove')).toEqual([]);
+    ask.mock.calls[0]![0].run('');
     await waitFor(() => expect(screen.queryByText('Claude side')).toBeNull());
     const undo = toast.mock.calls.find((c) => c[0] === 'Claude side removed')![1];
     undo();
     await screen.findByText('Claude side');
+  });
+
+  it('says when the profiles changed, so every page reads them again', async () => {
+    const { onprofiles } = await open();
+    await go('AI');
+    expect(onprofiles).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getAllByRole('button', { name: /^Make .* the default$/ })[0]!);
+    await waitFor(() => expect(onprofiles).toHaveBeenCalled());
+  });
+
+  it('asks before removing a profile, and says what goes and what stays', async () => {
+    const { calls, ask, container } = await open();
+    await go('AI');
+    const removing = async (id: string) => {
+      await fireEvent.contextMenu(container.querySelector(`[data-prof="${id}"]`)!);
+      await fireEvent.click(
+        within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }),
+      );
+      return ask.mock.calls.at(-1)![0];
+    };
+    expect(await removing('codex')).toMatchObject({
+      title: 'Remove Codex?',
+      confirm: 'Remove',
+      danger: true,
+      text: 'Its chats stay. Give them to another AI to carry on.',
+    });
+    expect((await removing('work')).text).toBe(
+      'Its chats stay. Give them to another AI to carry on. Claude personal becomes the default.',
+    );
+    expect(sent(calls, 'ai_connection_remove')).toEqual([]);
+  });
+
+  it('asks on the phone too', async () => {
+    const { calls, ask } = await open({ phone: true });
+    await go('AI');
+    await fireEvent.click(screen.getByRole('button', { name: /^Codex/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(ask.mock.calls[0]![0].title).toBe('Remove Codex?');
+    expect(sent(calls, 'ai_connection_remove')).toEqual([]);
+  });
+
+  it('does what the phone sheet of a profile offers', async () => {
+    const { calls } = await open({ phone: true });
+    await go('AI');
+    await fireEvent.click(screen.getByRole('button', { name: /^Codex/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
+    await waitFor(() => expect(sent(calls, 'ai_default_set')).toEqual([{ id: 'codex' }]));
+    await fireEvent.click(screen.getByRole('button', { name: /^Claude personal/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(screen.getByRole('dialog', { name: 'Rename profile' })).toBeTruthy();
+  });
+
+  it('adds an address that wants no key', async () => {
+    const { calls } = await open();
+    await go('AI');
+    await go('Add your own address');
+    await type(/^Name/, 'Local');
+    await type(/^Address/, 'http://127.0.0.1:8080/v1');
+    expect(screen.getByLabelText('Key (optional)')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    await waitFor(() => expect(sent(calls, 'ai_connection_save')).toHaveLength(1));
+    expect(sent(calls, 'ai_connection_save')[0]).toMatchObject({ draft: { key: null } });
+  });
+
+  it('says a removed key is deleted', async () => {
+    const { ask, container } = await open();
+    await go('AI');
+    await go('Add your own address');
+    await type(/^Name/, 'My server');
+    await type(/^Address/, 'https://example.com/v1');
+    await type(/^Key/, 'sk-invented');
+    await fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    await screen.findByText('https://example.com/v1, answers only');
+    await fireEvent.click(screen.getByRole('button', { name: 'More for My server' }));
+    await fireEvent.click(
+      within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remove' }),
+    );
+    expect(ask.mock.calls[0]![0].text).toBe(
+      'Its key is deleted from this Mac. Its chats stay. Give them to another AI to carry on.',
+    );
+    expect(container).toBeTruthy();
   });
 
   it('has a visible menu for each profile and device on the Mac', async () => {

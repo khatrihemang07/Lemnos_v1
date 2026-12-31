@@ -110,6 +110,8 @@ enum Ended {
 #[derive(Debug, Clone, Copy)]
 struct Wake {
     front: bool,
+    /// Whether to follow the engine from behind too.
+    listen: bool,
     epoch: u64,
 }
 
@@ -120,6 +122,8 @@ struct State {
     reachable: bool,
     /// What the engine holds, as the open change stream last said; nothing while there is none.
     heard: Option<Heard>,
+    /// When the change stream last said anything, in Unix milliseconds; kept once it has ended.
+    heard_at: Option<u64>,
     /// Moves on each pairing, unpairing and removal, so that late answers are dropped.
     pairing: u64,
 }
@@ -347,6 +351,7 @@ impl Inner {
         state.tls = None;
         state.reachable = false;
         state.heard = None;
+        state.heard_at = None;
         self.copies.erase();
         let _ = std::fs::remove_file(self.dir.join(KEY_FILE));
         if state.kept.save(&self.dir).is_err() {
@@ -558,7 +563,7 @@ impl Inner {
         Err(error)
     }
 
-    /// Follows the engine for as long as the app is in front.
+    /// Follows the engine for as long as the app is in front, or is asked to listen.
     async fn follow(self: Arc<Self>) {
         let mut wake = self.wake.subscribe();
         let mut backoff = Backoff::new(self.pace.backoff.clone(), self.pace.backoff_steady);
@@ -569,7 +574,7 @@ impl Inner {
                 seen = now.epoch;
                 backoff.reset();
             }
-            let reach = self.reach().ok().filter(|_| now.front);
+            let reach = self.reach().ok().filter(|_| now.front || now.listen);
             let Some(reach) = reach else {
                 if wake.changed().await.is_err() {
                     return;
@@ -577,7 +582,7 @@ impl Inner {
                 continue;
             };
             let ended = tokio::select! {
-                ended = self.stream(&reach) => Some(ended),
+                ended = self.stream(&reach, !now.front) => Some(ended),
                 _ = wake.wait_for(|w| w.epoch != seen) => None,
             };
             // Without a stream, changes go unheard.
@@ -597,25 +602,31 @@ impl Inner {
                 backoff.reset();
             }
             let chance = random::<1>().map_or(128, |[byte]| byte);
+            let mut delay = jittered(backoff.next_delay(), chance);
+            if !now.front {
+                delay = delay.max(self.pace.quiet_retry);
+            }
             tokio::select! {
-                () = tokio::time::sleep(jittered(backoff.next_delay(), chance)) => {}
+                () = tokio::time::sleep(delay) => {}
                 () = self.answered.notified() => backoff.reset(),
                 _ = wake.wait_for(|w| w.epoch != seen) => {}
             }
         }
     }
 
-    /// One change stream, until it ends or goes silent.
-    async fn stream(&self, reach: &Reach) -> Ended {
+    /// One change stream, until it ends or goes silent. A quiet one is for listening from behind.
+    async fn stream(&self, reach: &Reach, quiet: bool) -> Ended {
+        let (path, silence) = if quiet {
+            ("/changes?quiet", self.pace.quiet_silence)
+        } else {
+            ("/changes", self.pace.silence)
+        };
         let Some(mut conn) = self.dial(reach).await else {
             return Ended::NeverOpened;
         };
         let ask = async {
             self.greet(&mut conn, reach).await?;
-            let response = conn
-                .open(Method::GET, "/changes", Bytes::new())
-                .await
-                .ok()?;
+            let response = conn.open(Method::GET, path, Bytes::new()).await.ok()?;
             Some(response)
         };
         let Ok(Some(response)) = tokio::time::timeout(self.pace.answer, ask).await else {
@@ -629,17 +640,18 @@ impl Inner {
             return Ended::NeverOpened;
         }
         self.hear(reach.pairing, conn::state_of(&response).map(Heard::opened));
+        self.alive(reach.pairing);
         self.reached(reach.pairing, true);
         // Anything may have changed while nothing was followed.
         self.tell();
         let mut body = response.into_body();
         let mut text = Vec::new();
         let mut changed = false;
-        while let Ok(Some(Ok(frame))) = tokio::time::timeout(self.pace.silence, body.frame()).await
-        {
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout(silence, body.frame()).await {
             let Ok(data) = frame.into_data() else {
                 continue;
             };
+            self.alive(reach.pairing);
             text.extend_from_slice(&data);
             while let Some(end) = text.iter().position(|&b| b == b'\n') {
                 match text.drain(..=end).as_slice() {
@@ -672,6 +684,14 @@ impl Inner {
         let mut state = self.state();
         if state.pairing == pairing {
             state.heard = heard;
+        }
+    }
+
+    /// Notes that the stream has just said something.
+    fn alive(&self, pairing: u64) {
+        let mut state = self.state();
+        if state.pairing == pairing {
+            state.heard_at = Some(now_millis());
         }
     }
 
@@ -777,10 +797,12 @@ impl Companion {
                 tls,
                 reachable: false,
                 heard: None,
+                heard_at: None,
                 pairing: 0,
             }),
             wake: watch::channel(Wake {
                 front: true,
+                listen: false,
                 epoch: 1,
             })
             .0,
@@ -819,6 +841,11 @@ impl Companion {
     /// Where it stands now.
     pub fn status(&self) -> CompanionStatus {
         self.inner.status()
+    }
+
+    /// The public key of the engine it is paired with, which tells one engine from another.
+    pub fn engine_id(&self) -> Option<String> {
+        self.inner.state().kept.engine_key.clone()
     }
 
     /// Pairs with what a scanned `lemnos://pair` link describes.
@@ -897,6 +924,12 @@ impl Companion {
         self.wait(async move { inner.call(method, params).await })?
     }
 
+    /// When the engine was last heard from on the open stream: until then, what had been read
+    /// was still so. In Unix milliseconds.
+    pub fn heard_at(&self) -> Option<u64> {
+        self.inner.state().heard_at
+    }
+
     /// The last answer to the same call, if one was kept.
     pub fn saved(&self, method: &str, params: Value) -> Option<Saved> {
         if !self.status().paired {
@@ -914,6 +947,15 @@ impl Companion {
     /// The app came to the front or left it.
     pub fn foreground(&self, front: bool) {
         self.inner.afresh(Some(front));
+    }
+
+    /// Whether to go on following the engine while the app is not in front.
+    pub fn listen(&self, on: bool) {
+        if self.inner.wake.borrow().listen == on {
+            return;
+        }
+        self.inner.wake.send_modify(|w| w.listen = on);
+        self.inner.afresh(None);
     }
 
     /// The device moved to another network.

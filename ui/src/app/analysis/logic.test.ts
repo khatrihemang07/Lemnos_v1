@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { adviceHead, byDays, compare, costHead, dayLabel, niceScale, troubleHead } from './logic';
+import {
+  adviceHead,
+  average,
+  byDays,
+  compare,
+  costHead,
+  dayLabel,
+  niceScale,
+  spent,
+  troubleHead,
+} from './logic';
 import type { Analysis } from './types';
 
 const a = (over: Partial<Analysis> = {}): Analysis => ({
@@ -45,15 +55,63 @@ describe('cost heading', () => {
   });
   it('speaks of one day', () => {
     const now = new Date(2026, 11, 31, 12).getTime();
-    const day = { day: '2026-12-30', runs: 3, byHarness: { claude: 1, codex: 0.5 } };
+    const day = {
+      day: '2026-12-30',
+      runs: 3,
+      byHarness: { claude: 1, codex: 0.5 },
+      runsBy: { claude: 2, codex: 1 },
+      unpricedBy: {},
+    };
     expect(costHead(a(), 7, undefined, day, now)).toBe('$1.50 yesterday, for 3 tasks.');
     expect(dayLabel(day, false, now)).toBe('Yesterday: $1.50, 3 tasks. Claude $1.00, Codex $0.50');
-    expect(dayLabel({ day: '2026-12-31', runs: 0, byHarness: {} }, false, now)).toBe(
-      'Today: no tasks',
+    const none = { byHarness: {}, runsBy: {}, unpricedBy: {} };
+    expect(dayLabel({ day: '2026-12-31', runs: 0, ...none }, false, now)).toBe('Today: no tasks');
+    const unpriced = { day: '2026-12-31', runs: 1, ...none };
+    unpriced.runsBy = { codex: 1 };
+    unpriced.unpricedBy = { codex: 1 };
+    expect(dayLabel(unpriced, false, now)).toBe('Today: 1 task, no cost given');
+  });
+});
+
+describe('a cost that was not given', () => {
+  const now = new Date(2026, 11, 31, 12).getTime();
+  const mixed = {
+    day: '2026-12-31',
+    runs: 4,
+    byHarness: { claude: 1 },
+    runsBy: { claude: 2, codex: 2 },
+    unpricedBy: { claude: 1, codex: 2 },
+  };
+  const bare = {
+    day: '2026-12-30',
+    runs: 2,
+    byHarness: {},
+    runsBy: { codex: 2 },
+    unpricedBy: { codex: 2 },
+  };
+  const idle = { day: '2026-12-29', runs: 0, byHarness: {}, runsBy: {}, unpricedBy: {} };
+
+  it('is never shown as nothing spent', () => {
+    expect(spent(mixed, 'claude')).toBe('$1.00 and 1 without a cost');
+    expect(spent(mixed, 'codex')).toBe('not given');
+    expect(spent(mixed, 'commandCode')).toBe('–');
+    expect(spent(mixed)).toBe('$1.00 and 3 without a cost');
+    expect(spent(idle)).toBe('–');
+  });
+  it('is said in the day detail, which is also what is read aloud', () => {
+    expect(dayLabel(mixed, false, now)).toBe(
+      'Today: $1.00 and 3 without a cost, 4 tasks. Claude $1.00 and 1 without a cost, Codex not given',
     );
-    expect(dayLabel({ day: '2026-12-31', runs: 1, byHarness: {} }, false, now)).toBe(
-      'Today: 1 task, no cost given',
+    expect(costHead(a(), 7, undefined, mixed, now)).toBe(
+      '$1.00 today, for 4 tasks, 3 without a cost.',
     );
+    expect(costHead(a(), 7, 'codex', bare, now)).toBe(
+      'Cost not given with Codex yesterday, for 2 tasks.',
+    );
+  });
+  it('is left out of the average', () => {
+    expect(average([mixed, bare, idle])).toBe(1);
+    expect(average([bare, idle])).toBeUndefined();
   });
 });
 
@@ -125,9 +183,27 @@ describe('chart', () => {
   });
   it('fills each day of the period, oldest first', () => {
     const now = new Date(2026, 11, 31, 12).getTime();
-    const days = byDays([{ day: '2026-12-30', runs: 2, byHarness: { claude: 1 } }], 7, now);
+    const days = byDays(
+      [
+        {
+          day: '2026-12-30',
+          runs: 2,
+          byHarness: { claude: 1 },
+          runsBy: { claude: 2 },
+          unpricedBy: {},
+        },
+      ],
+      7,
+      now,
+    );
     expect(days).toHaveLength(7);
-    expect(days.at(-1)).toEqual({ day: '2026-12-31', runs: 0, byHarness: {} });
+    expect(days.at(-1)).toEqual({
+      day: '2026-12-31',
+      runs: 0,
+      byHarness: {},
+      runsBy: {},
+      unpricedBy: {},
+    });
     expect(days.at(-2)?.byHarness.claude).toBe(1);
   });
 });

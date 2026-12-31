@@ -1,14 +1,26 @@
 // What the screens know of the engine. It asks again after each change, and for a chat it
 // already holds it asks only for what is newer than its `rev`.
 
+import { ApiError } from '../../lib/client/client';
 import { busy } from './actions';
-import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
+import {
+  type Acts,
+  type ChatRow,
+  type ChatView,
+  type Client,
+  type Device,
+  keeps,
+  type Profile,
+} from './contract';
 import { earlier, merge } from './conversation';
 import { type Kept, type Kind, Outbox } from './outbox.svelte';
+import { onSeen, unseen } from './unseen';
 
 /** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
 const WHOLE_EVERY = 20_000;
 const DRAFTS = 'lemnos-drafts';
+/** The least between two askings of all that is open, so that they never follow on at once. */
+const ASK_AGAIN_AFTER = 500;
 const read = (): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(DRAFTS) || '{}');
@@ -18,8 +30,13 @@ const read = (): Record<string, string> => {
 };
 /** A browser saves nothing of a chat: what is typed there lives as long as the page. */
 const inMemory = new WeakMap<object, Record<string, string>>();
-const saves = (client: Client) =>
-  !(client.device().kind === 'browser' && client.device().companion);
+const saves = (client: Client) => keeps(client.device());
+/** What was typed is not for whoever pairs this browser next. */
+export const forgetDrafts = (client: object) => {
+  const had = Object.keys(inMemory.get(client) ?? {}).length > 0;
+  inMemory.delete(client);
+  return had;
+};
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Store {
@@ -31,19 +48,29 @@ export class Store {
   /** The profiles have been read, so that none means there is none. */
   profilesRead = $state(false);
   drafts = $state<Record<string, string>>({});
-  device = $state<Device>({ kind: 'mac', away: false });
+  /** Why the words back in a box were not sent, by that box, until something is typed there. */
+  unsent = $state<Record<string, string>>({});
   now = $state(Date.now());
   loaded = $state(false);
   /** Why the chats could not be read; '' when they could. */
   error = $state('');
 
   #watched: string[] = [];
+  /** Moves with each change told, for a client whose device is not itself reactive. */
+  #told = $state(0);
   /** The engine has answered, so what is held is newer than any saved copy. */
   #heard = false;
   /** Chats that could not be read, and why. */
   unread = $state<Record<string, string>>({});
   /** When each chat was last read whole. */
   #whole: Record<string, number> = {};
+  /** The chats that are or were there, by which one that has gone is known. */
+  #known = new Set<string>();
+  /** What was typed in a chat that has gone is now in a new chat's box. */
+  ongone: () => void = () => {};
+  /** What is typed cannot be saved on this device. */
+  onunsaved: () => void = () => {};
+  #unsaved = false;
   #running: Promise<void> | undefined;
   #again = false;
 
@@ -51,9 +78,17 @@ export class Store {
   outbox: Outbox;
 
   constructor(readonly client: Client) {
-    this.device = client.device();
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
     this.outbox = new Outbox(client, saves(client) ? localStorage : sessionStorage);
+    // A box that was kept belongs to a chat that was there.
+    for (const key of Object.keys(this.drafts))
+      if (key !== 'new' && key !== 'home') this.#known.add(key);
+  }
+
+  /** How it stands with the Mac: asked of the session each time, never kept here. */
+  get device(): Device {
+    void this.#told;
+    return this.client.device();
   }
 
   /**
@@ -66,28 +101,43 @@ export class Store {
   ): Promise<{ done: true; answer: Acts[N]['answer'] } | { done: false }> {
     if (!this.client.device().companion) return { done: true, answer: await this.act(name, input) };
     const result = await this.outbox.send(name, input as Kept['input']);
-    await this.refresh();
+    const read = this.refresh();
+    // A chat that has just begun is opened at once: reading it may take as long as the Mac does.
+    if (!(result.done && name === 'send' && !(input as Kept['input']).chat)) await read;
     return result as { done: true; answer: Acts[N]['answer'] } | { done: false };
   }
 
   /** Returns the way to stop. */
   start(): Promise<void> & { stop: () => void } {
-    const off = this.client.onChange(() => void this.refresh());
-    const timer = setInterval(() => {
+    const off = this.client.onChange(() => {
+      this.#told++;
+      void this.refresh();
+    });
+    let timer: ReturnType<typeof setInterval> | undefined;
+    // The clock that times what is at work runs only while it can be seen.
+    const clock = () => {
+      clearInterval(timer);
+      if (unseen()) return;
       this.now = this.#time();
-    }, 1000);
-    // Leaving the app is the moment to keep what a working chat holds.
-    const away = () => {
-      if (document.visibilityState !== 'hidden' || !this.client.device().companion) return;
+      timer = setInterval(() => {
+        this.now = this.#time();
+      }, 1000);
+    };
+    clock();
+    const seen = onSeen((hidden) => {
+      clock();
+      // Leaving the app is the moment to keep what a working chat holds.
+      if (!hidden || !this.client.device().companion) return;
       this.#whole = {};
       void this.refresh();
-    };
-    document.addEventListener('visibilitychange', away);
+    });
     return Object.assign(this.refresh(), {
       stop: () => {
-        document.removeEventListener('visibilitychange', away);
+        seen();
         off();
         clearInterval(timer);
+        clearTimeout(this.#later);
+        this.#later = undefined;
       },
     });
   }
@@ -126,7 +176,6 @@ export class Store {
 
   async #load(): Promise<void> {
     const { client } = this;
-    this.device = client.device();
     this.now = this.#time();
     try {
       const kept = this.device.away && !this.device.checking && this.#heard;
@@ -164,17 +213,22 @@ export class Store {
 
   #paging: Record<string, Promise<void> | undefined> = {};
 
-  /** Reads one page of a chat's earlier steps. */
+  /** Reads one page of a chat's earlier messages and one of its earlier steps, where there are any. */
   older(id: string): Promise<void> {
     this.#paging[id] ??= (async () => {
-      const before = this.views[id]?.older ? this.views[id]?.steps[0]?.id : undefined;
-      if (!before) return;
-      try {
-        const page = await this.client.query('chat', { id, before });
-        const held = this.views[id];
-        if (held) this.views[id] = earlier(held, page);
-      } catch {
-        // Asked again at the next scroll or opening.
+      for (const of of ['messages', 'steps'] as const) {
+        const view = this.views[id];
+        if (!view) return;
+        const more = of === 'steps' ? view.older : view.olderMessages;
+        const before = more ? view[of][0]?.id : undefined;
+        if (!before) continue;
+        try {
+          const page = await this.client.query('chat', { id, before });
+          const held = this.views[id];
+          if (held) this.views[id] = earlier(held, page, of);
+        } catch {
+          // Asked again at the next scroll or opening.
+        }
       }
     })().finally(() => {
       this.#paging[id] = undefined;
@@ -206,6 +260,21 @@ export class Store {
     }
   }
 
+  /** A message that was cut, read whole. */
+  async wholeMessage(id: string, message: string): Promise<void> {
+    try {
+      const full = await this.client.query('message', { id: message });
+      const held = this.views[id];
+      if (held)
+        this.views[id] = {
+          ...held,
+          messages: held.messages.map((m) => (m.id === message ? full : m)),
+        };
+    } catch {
+      // The cut words stay, and can be asked for again.
+    }
+  }
+
   /** The list must be read; the rest keeps what it had where it cannot be. */
   async #lists(): Promise<ChatRow[]> {
     const { client } = this;
@@ -225,7 +294,34 @@ export class Store {
       this.profilesRead = true;
     }
     if (folders.status === 'fulfilled') this.folders = folders.value;
+    // Only two whole lists from the Mac itself can say that a chat has gone.
+    if (archived.status === 'fulfilled' && !this.device.away) await this.#sweep([...rows, ...old]);
     return rows;
+  }
+
+  async #sweep(rows: ChatRow[]): Promise<void> {
+    const there = new Set(rows.map((r) => r.id));
+    for (const id of this.#known) {
+      // Kept as known: something may yet be put in its box.
+      if (there.has(id) || !this.drafts[id]) continue;
+      // The two lists are not one moment: only the chat itself can say that it has gone.
+      try {
+        await this.client.query('chat', { id });
+      } catch (e) {
+        const text = this.drafts[id];
+        if (text && e instanceof ApiError && e.code === 'not_found') this.adrift(id, text);
+      }
+    }
+    for (const id of there) this.#known.add(id);
+  }
+
+  /** A chat that has gone has no box: its words go to a new chat's, after what stands there. */
+  adrift(chat: string, text: string): void {
+    const now = this.drafts.new;
+    this.draft(chat, '');
+    this.draft('new', now ? `${now}\n${text}` : text);
+    this.unsent.new = 'That chat was deleted. What you typed for it is here.';
+    this.ongone();
   }
 
   async #view(id: string, row: ChatRow | undefined): Promise<void> {
@@ -237,6 +333,8 @@ export class Store {
     const stale = Date.now() - (this.#whole[id] ?? 0) >= WHOLE_EVERY;
     const again = companion && !!held && !!row && (busy(row) ? stale : busy(held.chat));
     const after = held && !again ? held.rev : undefined;
+    // What was sent before this read is in its answer, where the Mac gave it.
+    const sent = this.outbox.sent.filter((e) => e.input.chat === id);
     let next = await client.query('chat', after === undefined ? { id } : { id, after });
     if (after === undefined) this.#whole[id] = Date.now();
     let now = held ? merge(held, next, after === undefined) : next;
@@ -246,16 +344,32 @@ export class Store {
       now = merge(now, next);
     }
     this.views[id] = now;
+    if (!client.device().away) this.outbox.seen(sent);
   }
 
   #replaying = false;
+  #askedAt = 0;
+  #later: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * An asking that fails can itself say that something changed, which leads here again: the
+   * next one waits, or the app would do nothing else.
+   */
   async #replay(): Promise<void> {
-    if (this.#replaying) return;
+    if (this.#replaying || this.#later) return;
+    const wait = this.#askedAt + ASK_AGAIN_AFTER - Date.now();
+    if (wait > 0) {
+      this.#later = setTimeout(() => {
+        this.#later = undefined;
+        void this.#replay();
+      }, wait);
+      return;
+    }
     this.#replaying = true;
     try {
       await this.outbox.replay();
     } finally {
       this.#replaying = false;
+      this.#askedAt = Date.now();
     }
   }
 
@@ -272,6 +386,7 @@ export class Store {
   }
 
   draft(key: string, text: string): void {
+    delete this.unsent[key];
     if (text) this.drafts[key] = text;
     else delete this.drafts[key];
     if (!saves(this.client)) {
@@ -280,8 +395,11 @@ export class Store {
     }
     try {
       localStorage.setItem(DRAFTS, JSON.stringify(this.drafts));
+      this.#unsaved = false;
     } catch {
-      // A full or closed store only loses the draft after a restart.
+      // A full or closed store loses the draft at a restart: said once, not at every letter.
+      if (!this.#unsaved) this.onunsaved();
+      this.#unsaved = true;
     }
   }
 }

@@ -1,3 +1,4 @@
+import type { NoticeStatus } from '../../lib/client/transport';
 import type { Client, Profile } from '../lib/contract';
 import type { AiView, CoreSettings, DevicesView, Engine, EngineInfo, StorageInfo } from './engine';
 
@@ -12,6 +13,10 @@ export class Model {
   storage = $state.raw<StorageInfo | null>(null);
   profiles = $state.raw<Profile[]>([]);
   failed = $state(false);
+  /** This device's notices; stays null where there are none. */
+  notices = $state.raw<NoticeStatus | null>(null);
+  /** The read under way, so that an older one ending late says nothing. */
+  #asked = 0;
 
   constructor(
     readonly engine: Engine,
@@ -20,10 +25,22 @@ export class Model {
     readonly onsettings: (s: CoreSettings) => void,
   ) {}
 
+  /** With `on`, sets this device's own choice. */
+  async setNotices(on?: boolean) {
+    const controls = this.client.notices;
+    if (!controls) return;
+    await this.attempt(async () => {
+      this.notices = await controls.status(on);
+    });
+  }
+
   async load() {
+    void this.setNotices();
+    const mine = ++this.#asked;
     const read = async <T>(run: () => Promise<T>, take: (v: T) => void) => {
       try {
-        take(await run());
+        const value = await run();
+        if (mine === this.#asked) take(value);
         return true;
       } catch {
         return false;
@@ -51,6 +68,7 @@ export class Model {
         (v) => (this.profiles = v),
       ),
     ]);
+    if (mine !== this.#asked) return;
     this.failed = results.includes(false);
     // What is stored is one section's detail: without it the rest still stands.
     await read(

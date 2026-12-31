@@ -23,9 +23,8 @@ pub(crate) struct Store {
 
 impl Store {
     /// `sections` are the top-level names that must be tables; anything else is kept as it is.
-    pub(crate) fn open(dir: &Path, sections: &[&str]) -> Result<Self, AppError> {
-        fs::create_dir_all(dir)
-            .map_err(|e| AppError::io("The data folder could not be created.", e))?;
+    pub(crate) fn open(dir: &Path, sections: &[&str]) -> Self {
+        let made = fs::create_dir_all(dir);
         let mut store = Self {
             path: dir.join(FILE),
             doc: Table::new(),
@@ -33,17 +32,38 @@ impl Store {
             notice: None,
             first_launch: false,
         };
-        match fs::read(&store.path) {
-            Ok(bytes) => store.load(&bytes, sections)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => store.first_launch = true,
-            Err(e) => {
-                store.frozen = true;
-                store.notice = Some(format!(
-                    "Your settings could not be opened ({e}). Defaults are in use and nothing will be saved."
-                ));
-            }
+        if let Err(e) = made {
+            store.protect(format!(
+                "The data folder could not be created ({e}). Nothing will be saved."
+            ));
+            return store;
         }
-        Ok(store)
+        match fs::read(&store.path) {
+            Ok(bytes) => {
+                if let Err(e) = store.load(&bytes, sections) {
+                    let why = e.details.unwrap_or(e.message);
+                    store.protect(format!(
+                        "Your settings could not be read or replaced ({why}). Defaults are in use and nothing will be saved."
+                    ));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => store.first_launch = true,
+            Err(e) => store.protect(format!(
+                "Your settings could not be opened ({e}). Defaults are in use and nothing will be saved."
+            )),
+        }
+        store
+    }
+
+    /// Never writes the file from now on, and says why.
+    fn protect(&mut self, why: String) {
+        self.frozen = true;
+        self.notice = Some(why);
+    }
+
+    /// Applies `change` in memory alone, for a file that cannot be saved.
+    pub(crate) fn assume(&mut self, change: impl FnOnce(&mut Table)) {
+        change(&mut self.doc);
     }
 
     fn load(&mut self, bytes: &[u8], sections: &[&str]) -> Result<(), AppError> {

@@ -11,6 +11,7 @@ mod handover;
 mod notify;
 mod queries;
 mod runs;
+mod search;
 mod types;
 
 use std::path::PathBuf;
@@ -197,14 +198,15 @@ struct Since {
 }
 
 impl Since {
-    fn steps(&self) -> Result<queries::Steps> {
-        let seq = |id: &String| id.strip_prefix('s').and_then(|seq| seq.parse().ok());
+    fn page(&self) -> Result<queries::Which> {
+        let number = |id: &str, kind: char| id.strip_prefix(kind).and_then(|n| n.parse().ok());
         match (&self.before, self.after) {
-            (Some(before), _) => seq(before)
-                .map(|seq| queries::Steps::Newest(Some(seq)))
-                .ok_or_else(|| Error::Invalid("That is not a step.".to_owned())),
-            (None, Some(after)) => Ok(queries::Steps::After(after)),
-            (None, None) => Ok(queries::Steps::Newest(None)),
+            (Some(before), _) => number(before, 's')
+                .map(queries::Which::StepsBefore)
+                .or_else(|| number(before, 'm').map(queries::Which::MessagesBefore))
+                .ok_or_else(|| Error::Invalid("That is not a step or a message.".to_owned())),
+            (None, Some(after)) => Ok(queries::Which::After(after)),
+            (None, None) => Ok(queries::Which::Newest),
         }
     }
 }
@@ -214,8 +216,8 @@ struct OfStep {
     id: String,
 }
 
-fn since(after: Option<i64>) -> queries::Steps {
-    after.map_or(queries::Steps::Newest(None), queries::Steps::After)
+fn since(after: Option<i64>) -> queries::Which {
+    after.map_or(queries::Which::Newest, queries::Which::After)
 }
 
 #[derive(Deserialize)]
@@ -246,7 +248,8 @@ impl ChatLibrary {
         changed: impl Fn(Change) + std::marker::Send + 'static,
     ) -> Result<Self> {
         let (db, notice) = db::open(&config.data_dir)?;
-        let core = runs::Core::new(db, config, runner, profiles, clock);
+        let reader = db::reader(&config.data_dir)?;
+        let core = runs::Core::new(db, reader, config, runner, profiles, clock);
         core.recover()?;
         let worker = notify::spawn(&core, Box::new(changed))?;
         core.tick()?;
@@ -290,9 +293,14 @@ impl ChatLibrary {
         self.core.list(archived)
     }
 
-    /// `chat`: the newest steps, or with `after` the messages and steps with a greater `rev`.
+    /// `chat`: the newest messages and steps, or with `after` the messages and steps with a greater `rev`.
     pub fn chat(&self, id: &str, after: Option<i64>) -> Result<ChatView> {
         self.core.chat(id, since(after))
+    }
+
+    /// `message`: one message whole.
+    pub fn message(&self, id: &str) -> Result<Message> {
+        self.core.message(id)
     }
 
     /// `step`: one step whole.
@@ -303,6 +311,11 @@ impl ChatLibrary {
     /// `activity`.
     pub fn activity(&self, query: &ActivityQuery) -> Result<ActivityPage> {
         self.core.activity(query)
+    }
+
+    /// `ended`: the runs at work, then the last to end, for notices.
+    pub fn ended(&self) -> Result<Vec<RunRow>> {
+        self.core.ended()
     }
 
     /// `run`.
@@ -402,17 +415,19 @@ impl ChatLibrary {
             "list" => answer(self.list(input::<List>(value)?.archived)?),
             "chat" => {
                 let of: Since = input(value)?;
-                answer(self.core.chat(&of.id, of.steps()?)?)
+                answer(self.core.chat(&of.id, of.page()?)?)
             }
             "activity" => answer(self.activity(&input(value)?)?),
+            "ended" => Ok(json!({ "runs": self.ended()? })),
             "run" => {
                 let of: Since = input(value)?;
-                answer(self.core.run(&of.id, of.steps()?)?)
+                answer(self.core.run(&of.id, of.page()?)?)
             }
             "analysis" => {
                 let of: Span = input(value)?;
                 answer(self.analysis(of.days, of.harness, of.day.as_deref())?)
             }
+            "message" => answer(self.message(&input::<OfStep>(value)?.id)?),
             "step" => answer(self.step(&input::<OfStep>(value)?.id)?),
             "folders" => answer(self.folders()?),
             _ => Err(Error::Invalid(format!("No query is called {name}."))),

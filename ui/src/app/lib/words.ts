@@ -14,11 +14,17 @@ export const COLOR: Record<Harness, string> = {
   address: 'var(--address)',
 };
 
-export function duration(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
+/** How long something took: in chats to the second, with `exact` as Activity shows it. */
+export function duration(ms: number, exact = false): string {
+  if (ms < 1000) return exact ? `${Math.max(1, Math.round(ms))} ms` : 'Under 1 s';
+  if (exact && ms < 59_500) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+  const s = exact ? Math.round(ms / 1000) : Math.floor(ms / 1000);
   if (s < 60) return `${s} s`;
   return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 }
+
+/** How long something still going has taken: it counts from a second on. */
+export const counting = (ms: number): string => duration(Math.max(1000, ms));
 
 export const clock = (at: number): string =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -114,5 +120,6 @@ export const plain = (text: string): string =>
 
 export const firstSentence = (text: string): string => plain(text).split(/(?<=[.?!])\s/)[0] ?? '';
 
-export const profileName = (profiles: Profile[], id: string): string =>
-  profiles.find((p) => p.id === id)?.name ?? id;
+/** A removed profile is named after its harness. */
+export const profileName = (profiles: Profile[], id: string, harness?: Harness): string =>
+  profiles.find((p) => p.id === id)?.name ?? (harness ? HARNESS[harness] : id);

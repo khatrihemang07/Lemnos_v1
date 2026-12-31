@@ -73,3 +73,21 @@ describe('FakeClient', () => {
     await expect(c.act('send', { text: 'x' })).rejects.toThrow('away');
   });
 });
+
+describe('a long chat', () => {
+  it('gives the newest messages and the earlier ones on request, a long one whole', async () => {
+    const c = new FakeClient('empty');
+    const id = await c.act('send', { text: 'x'.repeat(20_000) });
+    c.messagePage = 1;
+    for (let i = 0; i < 60; i++) c.tick(1);
+    const view = await c.query('chat', { id });
+    expect(view.messages).toHaveLength(1);
+    expect(view.olderMessages).toBe(true);
+    expect(view.chat.stepsWorking).toBe(0);
+    const earlier = await c.query('chat', { id, before: view.messages[0]!.id });
+    expect(earlier.messages[0]).toMatchObject({ cut: true });
+    expect(earlier.olderMessages).toBe(false);
+    const whole = await c.query('message', { id: earlier.messages[0]!.id });
+    expect(whole.text).toHaveLength(20_000);
+  });
+});

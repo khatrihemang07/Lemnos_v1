@@ -44,7 +44,7 @@ pub struct Profile {
 }
 
 /// `query` names, with the TypeScript of their input and result.
-pub const QUERIES: [(&str, &str, &str); 8] = [
+pub const QUERIES: [(&str, &str, &str); 9] = [
     ("list", "{ archived?: boolean }", "ChatRow[]"),
     (
         "chat",
@@ -58,6 +58,7 @@ pub const QUERIES: [(&str, &str, &str); 8] = [
         "RunView",
     ),
     ("step", "{ id: string }", "Step"),
+    ("message", "{ id: string }", "Message"),
     (
         "analysis",
         "{ days: 7 | 30; harness?: Harness; day?: string }",
@@ -299,7 +300,8 @@ impl Module for ChatModule {
 
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let open = self.open()?;
-        if !QUERIES.iter().any(|(query, ..)| *query == name) {
+        // `ended` is for the hosts' notices: the interface has no types for it.
+        if name != "ended" && !QUERIES.iter().any(|(query, ..)| *query == name) {
             return Err(AppError::not_found(format!(
                 "There is nothing called {name} to read."
             )));

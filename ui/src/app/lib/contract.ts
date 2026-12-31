@@ -1,5 +1,6 @@
 // The chat module's types, generated from Rust (`make bindings`), and the `Client` that every
 // screen is given. Screens never reach the engine any other way.
+import type { Notices } from '../../lib/client/transport';
 import type * as Rust from '../../modules/chat/types';
 
 /** Rust leaves out what it has not got, so nothing read is ever `null`. */
@@ -65,6 +66,9 @@ export type MenuItem =
   | '-';
 
 /** What a phone that cannot reach its Mac says of something it never read. */
+/** A browser saves nothing of the Mac's, nor how it was looked at. */
+export const keeps = (device: Device) => !(device.kind === 'browser' && device.companion);
+
 export const NOT_SAVED = 'Not saved on this phone yet.';
 
 export interface Client {
@@ -86,4 +90,10 @@ export interface Client {
   contextMenu?(items: MenuItem[], at: { x: number; y: number }): void;
   /** The Mac app's folder dialog; without it a path is typed. */
   pickFolder?(): Promise<string | undefined>;
+  /** The Mac and phone apps' notices. */
+  notices?: Notices;
 }
+
+/** Said where there is nothing to show: a browser keeps no copy to speak of. */
+export const notSaved = (device: Device) =>
+  keeps(device) ? NOT_SAVED : 'This shows once your Mac answers.';

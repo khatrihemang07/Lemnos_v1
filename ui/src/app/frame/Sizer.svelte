@@ -1,5 +1,6 @@
 <!-- The handle between list and detail, shared by Chat, Activity and Settings. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
 
   const shell = useShell();
@@ -21,6 +22,7 @@
   });
   function set(w: number) {
     width = Math.round(Math.max(MIN, Math.min(MAX, w)));
+    if (!keeps(shell.store.device)) return;
     try {
       localStorage.setItem('lemnos-list', String(width));
     } catch {}

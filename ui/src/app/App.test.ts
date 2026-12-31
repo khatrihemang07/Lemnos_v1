@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { FakeClient, type Mode } from './fake/fake';
 
@@ -49,6 +49,23 @@ describe('Home', () => {
     await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy());
     await press('Escape');
     await vi.waitFor(() => expect(row()).toBe('Sort the recipe folder'));
+  });
+  it('brings the selected row into view on coming back, and in the chat list', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.matches('.row.sel, .item[aria-current=true]') ? this.textContent! : '');
+    };
+    await open();
+    screen.getByRole('textbox', { name: 'Find or ask anything' }).focus();
+    await press('ArrowDown');
+    await press('Enter');
+    await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy());
+    const title = document.querySelector('.item[aria-current=true] b')!.textContent!;
+    await vi.waitFor(() => expect(seen.some((t) => t.includes(title))).toBe(true));
+    seen.length = 0;
+    await press('Escape');
+    await vi.waitFor(() => expect(seen.some((t) => t.includes(title))).toBe(true));
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
   it('asks with what is typed and stays on Home', async () => {
     const user = userEvent.setup();
@@ -234,5 +251,138 @@ describe('Phone', () => {
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Count the files');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+});
+
+describe('a profile whose models are not known', () => {
+  const bare = async (phone = false) => {
+    const all = FakeClient.prototype.profiles;
+    vi.spyOn(FakeClient.prototype, 'profiles').mockImplementation(async function (
+      this: FakeClient,
+    ) {
+      const list = await all.call(this);
+      return [
+        ...list,
+        { id: 'local', name: 'My server', harness: 'codex' as const, models: [], isDefault: false },
+      ];
+    });
+    return open('quiet', phone);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is in the @ picker, with its own default', async () => {
+    const user = userEvent.setup();
+    const client = await bare();
+    const act = vi.spyOn(client, 'act');
+    const find = screen.getByRole('textbox', { name: 'Find or ask anything' });
+    await user.type(find, '@');
+    await user.click(await screen.findByRole('option', { name: /My server.*Its own default/ }));
+    await user.type(find, 'Tidy my desk{Enter}');
+    expect(act).toHaveBeenCalledWith(
+      'send',
+      expect.objectContaining({ profile: 'local', model: undefined }),
+    );
+  });
+  it('can be chosen on the phone', async () => {
+    const user = userEvent.setup();
+    await bare(true);
+    await user.click(document.querySelector<HTMLElement>('[data-who="home"]')!);
+    await user.click(await screen.findByRole('button', { name: /My server/ }));
+    await user.click(await screen.findByRole('button', { name: /Its own default/ }));
+    expect(document.querySelector('[data-who="home"]')!.textContent).toBe(
+      'My serverIts own default',
+    );
+  });
+});
+
+describe('the Mac’s keys', () => {
+  /** Down from Home's line to the first row whose chat is as asked. */
+  async function select(client: FakeClient, fits: (state: string) => boolean) {
+    const rows = await client.query('list', {});
+    screen.getByRole('textbox', { name: 'Find or ask anything' }).focus();
+    for (let i = 0; i < 12; i++) {
+      await press('ArrowDown');
+      const id = document.querySelector<HTMLElement>('.row.sel')?.dataset.chat;
+      const found = rows.find((r) => r.id === id);
+      if (found && fits(found.state)) return found;
+    }
+    throw new Error('no such row');
+  }
+  it('shows the key hints while Option is held', async () => {
+    await open();
+    const root = document.documentElement;
+    await press('Alt', { altKey: true });
+    await vi.waitFor(() => expect(root.classList.contains('opt')).toBe(true));
+    await fireEvent.keyUp(document.body, { key: 'Alt' });
+    expect(root.classList.contains('opt')).toBe(false);
+  });
+  it('stops the selected task with Option and the full stop, after asking', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'working');
+    await press('≥', { code: 'Period', altKey: true });
+    await vi.waitFor(() => expect(act).toHaveBeenCalledWith('stop', { chat: row.id }));
+  });
+  it('waits for the limit, or cancels the wait, with Option W', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'limited' || s === 'waiting');
+    await press('∑', { code: 'KeyW', altKey: true });
+    await vi.waitFor(() =>
+      expect(act).toHaveBeenCalledWith(row.state === 'waiting' ? 'cancelWait' : 'wait', {
+        chat: row.id,
+      }),
+    );
+  });
+  it('gives a stuck task to another AI with Command Return', async () => {
+    const client = await open();
+    const act = vi.spyOn(client, 'act');
+    const row = await select(client, (s) => s === 'limited' || s === 'waiting');
+    await press('Enter', { metaKey: true });
+    await vi.waitFor(() =>
+      expect(act).toHaveBeenCalledWith('giveTo', expect.objectContaining({ chat: row.id })),
+    );
+  });
+});
+
+describe('a chat whose AI was removed', () => {
+  // The profile of the chat is gone; the others remain.
+  async function removed(phone: boolean) {
+    const client = new FakeClient('home', phone ? 'android' : 'browser');
+    const all = await client.profiles();
+    client.profiles = async () => all.filter((p) => p.id !== 'codex');
+    const act = vi.spyOn(client, 'act');
+    render(App, { props: { client, phone } });
+    await userEvent.click((await screen.findAllByText('Sort the recipe folder'))[0]!);
+    if (!phone) await press('Enter');
+    return { client, act };
+  }
+  for (const phone of [false, true])
+    it(`says so and offers to give it on, ${phone ? 'on a phone' : 'on the Mac'}`, async () => {
+      const { act } = await removed(phone);
+      const box = await screen.findByRole('textbox', { name: 'Message' });
+      expect(await screen.findByText('Its AI was removed.')).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/\bcodex\b/);
+      await userEvent.type(box, 'and the soups');
+      const send = screen.getByRole('button', { name: /^Send/ });
+      expect((send as HTMLButtonElement).disabled).toBe(true);
+      await press('Enter');
+      expect(act).not.toHaveBeenCalledWith('send', expect.anything());
+      await userEvent.click(screen.getAllByRole('button', { name: /^Give it to / }).at(-1)!);
+      expect(act).toHaveBeenCalledWith('giveTo', expect.anything());
+      await vi.waitFor(() => expect(screen.queryByText('Its AI was removed.')).toBeNull());
+    });
+  it('is named after its harness on Home', async () => {
+    const client = new FakeClient('home', 'browser');
+    client.profiles = async () => [];
+    render(App, { props: { client, phone: false } });
+    await userEvent.click((await screen.findAllByText('Sort the recipe folder'))[0]!);
+    await press('Escape');
+    screen.getByRole('textbox', { name: 'Find or ask anything' }).focus();
+    await press('ArrowDown');
+    await press('ArrowDown');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.row.sel .with')?.textContent).toMatch(/^Codex\b/),
+    );
   });
 });

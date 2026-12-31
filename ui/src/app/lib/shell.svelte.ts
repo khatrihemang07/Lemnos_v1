@@ -4,10 +4,18 @@
 import { getContext, setContext } from 'svelte';
 import type { CoreSettings } from '../settings/engine';
 import { chatItems, taker } from './actions';
-import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
+import {
+  type Acts,
+  type ChatRow,
+  type Client,
+  keeps,
+  type MenuItem,
+  type Profile,
+} from './contract';
 import { haptic } from './host';
 import { named } from './models';
 import { Store } from './store.svelte';
+import { profileName } from './words';
 
 export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';
 export const PLACES: [Place, string][] = [
@@ -32,7 +40,10 @@ export type Toast = { text: string; undo?: () => void };
 
 /** The choices the frame follows, and what only the session can do. */
 export type Prefs = {
-  readonly settings: Pick<CoreSettings, 'theme' | 'navigation' | 'askBeforeStop' | 'openFirst'>;
+  readonly settings: Pick<
+    CoreSettings,
+    'theme' | 'navigation' | 'askBeforeStop' | 'openFirst' | 'textSize'
+  >;
   set(patch: Partial<CoreSettings>): Promise<void>;
   /** Asks the Mac again. */
   retry?(): Promise<void>;
@@ -65,7 +76,6 @@ export class Shell {
   openId = $state<string | null>(null);
   /** The selected row on Home. */
   sel = $state<string | null>(null);
-  find = $state('');
   chosen = $state<Record<string, Choice>>({});
   folder = $state('~/Lemnos');
   nolist = $state(false);
@@ -90,7 +100,7 @@ export class Shell {
 
   constructor(
     client: Client,
-    readonly phone: boolean,
+    public phone: boolean,
     readonly prefs: Prefs,
   ) {
     this.store = new Store(client);
@@ -99,14 +109,69 @@ export class Shell {
       this.say('Sent.');
       if (entry.name === 'send' && !entry.input.chat) void this.#began(answer as string);
     };
+    this.store.ongone = () =>
+      this.say('That chat was deleted. Your words are in a new chat.', undefined, true);
+    this.store.onunsaved = this.store.outbox.onunsaved = () =>
+      this.say(
+        'This device cannot save what you type: it is lost if Lemnos closes before it is sent.',
+        undefined,
+        true,
+      );
     this.store.outbox.onrefused = (entry, why) => {
-      if (entry.input.text) this.#back('chat', entry.input.chat ?? 'new', entry.input.text);
+      const { chat, text } = entry.input;
+      if (text && chat && !this.store.row(chat)) return this.store.adrift(chat, text);
+      if (entry.input.text) {
+        const key = entry.input.chat ?? 'new';
+        this.#back('chat', key, entry.input.text);
+        this.store.unsent[key] = `Not sent. ${why}`;
+      }
       this.say(`Not sent. ${why}`, undefined, true);
     };
   }
 
+  /** Home's line, kept over a quit like a chat's draft. */
+  get find(): string {
+    return this.store.drafts.home ?? '';
+  }
+  set find(text: string) {
+    this.store.draft('home', text);
+  }
+
   get nav(): 'dock' | 'rail' {
     return this.prefs.settings.navigation;
+  }
+
+  /** The window has become small, or large again: the same places, laid out the other way. */
+  relayout(phone: boolean): void {
+    if (phone === this.phone) return;
+    this.phone = phone;
+    this.menu = this.picker = null;
+    this.wide = false;
+    const draft = this.store.drafts.new ?? '';
+    if (phone) {
+      this.palette = false;
+      // Home's line is the phone's new chat page.
+      if (this.place === 'home' && this.find.trim()) {
+        this.store.draft('new', draft ? `${this.find}\n${draft}` : this.find);
+        this.find = '';
+        this.openId = null;
+        this.from = 'home';
+        this.place = 'chat';
+        this.composing = true;
+      } else if (this.place === 'chat' && !this.openId) {
+        this.from = 'chat';
+        this.composing = !!draft;
+      } else if (this.place !== 'chat') this.openId = null;
+    } else if (this.composing) {
+      this.composing = false;
+      this.openId = null;
+      // And back into the line, where the words fit one.
+      if (this.from === 'home' && !draft.includes('\n')) {
+        this.find = draft;
+        this.store.draft('new', '');
+        this.place = 'home';
+      }
+    }
   }
 
   /** A browser keeps Command and a number for its tabs, so Option is offered there. */
@@ -143,6 +208,12 @@ export class Shell {
     this.place = 'chat';
     void this.store.watch(id);
     this.#seen(id);
+  }
+
+  /** The chat of a tapped notice, from anywhere; Home alone for `''`. Back then leads home. */
+  openByNotice(id: string): void {
+    this.go('home');
+    if (id) this.open(id);
   }
 
   /** A new chat. */
@@ -204,9 +275,21 @@ export class Shell {
     const profile = this.store.profiles.find((p) => p.id === id);
     return {
       id,
-      name: profile?.name ?? id,
+      name: profileName(this.store.profiles, id, chat?.harness),
       model: choice?.model ?? chat?.model ?? profile?.models[0] ?? '',
     };
+  }
+
+  /** Whether the AI that would answer in the open chat has been removed. */
+  get gone(): boolean {
+    const { profiles, profilesRead } = this.store;
+    return !!this.chat && profilesRead && !profiles.some((p) => p.id === this.who('chat').id);
+  }
+
+  /** Who a chat is offered to; where its own AI was removed, one of the same harness will do. */
+  heir(row: ChatRow): Profile | undefined {
+    const kept = this.store.profiles.some((p) => p.id === row.profile);
+    return taker(row, this.store.profiles) ?? (kept ? undefined : this.defaultProfile);
   }
 
   choose(key: string, profile: string, model: string): void {
@@ -220,8 +303,15 @@ export class Shell {
   async send(where: 'home' | 'chat', raw: string): Promise<string | undefined> {
     const text = raw.trim();
     if (!text) return;
+    // The box the words are in, under which anything said of them goes.
+    const box = where === 'home' ? 'home' : (this.openId ?? 'new');
+    delete this.store.unsent[box];
     if (this.away || navigator.onLine === false) {
-      this.say('Your Mac cannot be reached.');
+      this.store.unsent[box] = 'Not sent. Your Mac cannot be reached.';
+      return;
+    }
+    if (where === 'chat' && this.gone) {
+      this.store.unsent[box] = 'Not sent. Its AI was removed.';
       return;
     }
     const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
@@ -244,7 +334,9 @@ export class Shell {
       });
     } catch (e) {
       this.#back(where, key, raw);
-      this.say(e instanceof Error ? e.message : String(e));
+      this.store.unsent[box] = `Not sent. ${e instanceof Error ? e.message : String(e)}`;
+      // It may have been refused because the chat has gone: then the words move on.
+      void this.store.refresh();
       return;
     }
     if (!sent.done) return;
@@ -262,6 +354,19 @@ export class Shell {
     else this.store.draft(key, join(this.store.drafts[key] ?? ''));
   }
 
+  /** An example goes into the new chat's box, after anything already typed there. */
+  example(text: string): void {
+    const now = this.store.drafts.new;
+    this.store.draft('new', now ? `${now}\n${text}` : text);
+  }
+
+  /** A browser keeps nothing over a reload or a closed tab, so it is to ask before either. */
+  get unsaved(): boolean {
+    if (keeps(this.store.device)) return false;
+    const { drafts, outbox } = this.store;
+    return !!(Object.keys(drafts).length || outbox.list.length);
+  }
+
   /** A first message has made its chat: it is opened where the new one is on screen. */
   async #began(id: string): Promise<void> {
     delete this.chosen.new;
@@ -274,7 +379,7 @@ export class Shell {
 
   async give(id: string): Promise<void> {
     const row = this.store.row(id);
-    const to = row && taker(row, this.store.profiles);
+    const to = row && this.heir(row);
     if (!to) return;
     const model = to.models[0];
     delete this.chosen[id];
@@ -342,7 +447,8 @@ export class Shell {
           } else if (name === 'giveTo') {
             const { chat, profile } = input as Acts['giveTo']['input'];
             delete this.chosen[chat];
-            const to = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
+            const harness = this.store.row(chat)?.harness ?? row.harness;
+            const to = profileName(this.store.profiles, profile, harness);
             this.say(`${to} has it now.`);
           }
         },
@@ -361,9 +467,12 @@ export class Shell {
             text: `"${c.title}" and everything in it goes for good.`,
             confirm: 'Delete',
             danger: true,
-            run: () => {
+            run: async () => {
               if (this.openId === c.id) this.openId = null;
-              void this.run('delete', { chat: c.id });
+              // What stands in its box goes with it, as asked; it is back if this is refused.
+              const typed = this.store.drafts[c.id] ?? '';
+              this.store.draft(c.id, '');
+              if (!(await this.run('delete', { chat: c.id }))) this.store.draft(c.id, typed);
             },
           };
         },
@@ -432,7 +541,7 @@ export class Shell {
   }
   toggleDid(): void {
     this.nodid = !this.nodid;
-    put('lemnos-nodid', this.nodid ? '1' : '');
+    if (keeps(this.store.device)) put('lemnos-nodid', this.nodid ? '1' : '');
   }
   theme(): 'dark' | 'light' {
     return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';

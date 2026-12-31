@@ -1,5 +1,6 @@
 <!-- The Mac's chat list. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { ChatRow } from '../lib/contract';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -19,6 +20,12 @@
   };
   let items = $state<HTMLDivElement>();
   let caret = $state<number | null>(null);
+  const openAt = $derived([...sections.flatMap((s) => s[1])].findIndex((c) => c.id === shell.openId));
+  // Opened from elsewhere, stepped to by key, or moved to another group.
+  $effect(() => {
+    void [shell.openId, openAt];
+    void tick().then(() => items?.querySelector('[aria-current=true]')?.scrollIntoView?.({ block: 'nearest' }));
+  });
   $effect(() => {
     void [shell.openId, shell.store.rows, shell.archive, shell.nolist];
     const sel = items?.querySelector<HTMLElement>('[aria-current=true]');
@@ -70,7 +77,7 @@
   .items { position: relative; }
   h3 { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--l3); padding: 24px 0 8px; }
   h3:first-of-type { padding-top: 0; }
-  .item { position: relative; display: block; width: calc(100% + 24px); height: 64px; margin: 0 -12px; padding: 12px; border-radius: var(--r1); z-index: 1; }
+  .item { scroll-margin-block: 8px var(--bottom); position: relative; display: block; width: calc(100% + 24px); height: 64px; margin: 0 -12px; padding: 12px; border-radius: var(--r1); z-index: 1; }
   @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--plane); } }
   .item[aria-current='true'] { background: var(--lit); }
   .item b, .item span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

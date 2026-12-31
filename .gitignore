@@ -11,3 +11,6 @@ keystore.properties
 *.keystore
 *.jks
 __pycache__/
+
+# Notes the Kotlin compiler leaves; they stopped a release.
+.kotlin/

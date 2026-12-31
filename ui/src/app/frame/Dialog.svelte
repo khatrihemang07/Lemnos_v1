@@ -1,16 +1,19 @@
 <!-- One small question: a new name, a folder, or whether to delete. -->
 <script lang="ts">
+  import { carried } from '../lib/carry';
   import { overlay } from '../lib/overlay';
   import { useShell } from '../lib/shell.svelte';
   const shell = useShell();
   let value = $state('');
+  let typed = carried('dialog', () => (shell.ask ? value : undefined));
   let el = $state<HTMLDialogElement>();
   let back: HTMLElement | null = null;
   $effect(() => {
     const ask = shell.ask;
     if (ask && el) {
       back = document.activeElement as HTMLElement | null;
-      value = ask.value ?? '';
+      value = typed ?? ask.value ?? '';
+      typed = undefined;
       el.querySelector<HTMLElement>('input, [data-cancel]')?.focus();
       return () => back?.isConnected && back.focus?.({ preventScroll: true });
     }

@@ -118,6 +118,23 @@ fn a_stream_that_dies_without_closing_is_given_up_and_remade() {
 }
 
 #[test]
+fn when_the_mac_was_last_heard_from_moves_with_the_stream_and_stays_once_it_dies() {
+    let mac = Mac::new();
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    phone.wait("a first word", |c| c.heard_at().is_some());
+    // Nothing changes: the stream's own comments are what is heard.
+    let first = phone.companion.heard_at().unwrap();
+    phone.wait("a later word", |c| {
+        c.heard_at().is_some_and(|at| at > first)
+    });
+    proxy.black_hole();
+    phone.wait("silence", |c| !c.status().reachable);
+    let last = phone.companion.heard_at().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(phone.companion.heard_at(), Some(last));
+}
+
+#[test]
 fn an_answer_lost_after_the_change_ran_gives_exactly_one_change() {
     let mac = Mac::new();
     let (phone, proxy) = through_a_proxy(&mac, pace());
@@ -794,4 +811,51 @@ fn many_changes_at_once_are_all_heard() {
             .modules()
             .is_none_or(|modules| modules.contains(&"last".to_owned()))
     });
+}
+
+/// Whether a change on the Mac reaches the phone within a moment.
+fn hears(mac: &Mac, phone: &Phone) -> bool {
+    // What was said on connecting is past.
+    std::thread::sleep(Duration::from_millis(200));
+    let heard = listening(phone);
+    mac.link.changed(Touched::Module("later"));
+    let end = std::time::Instant::now() + Duration::from_secs(1);
+    while std::time::Instant::now() < end {
+        if heard()
+            .modules()
+            .is_some_and(|modules| modules.contains(&"later".to_owned()))
+        {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn a_phone_behind_hears_the_mac_only_while_asked_to_listen() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    phone.companion.foreground(false);
+    phone.drain();
+    assert!(!hears(&mac, &phone), "behind, nothing is followed");
+    phone.companion.listen(true);
+    phone.wait_reachable();
+    assert!(hears(&mac, &phone), "listening, it is");
+    phone.companion.listen(false);
+    assert!(!hears(&mac, &phone), "and no longer");
+}
+
+#[test]
+fn a_phone_listening_behind_asks_for_fewer_signs_of_life() {
+    let mac = Mac::new();
+    let mut eager = pace();
+    // Shorter than the quiet heartbeat: only a stream that got the usual one would outlast it.
+    eager.quiet_silence = Duration::from_millis(400);
+    eager.quiet_retry = Duration::from_secs(30);
+    let phone = Phone::paired_at(&mac, eager);
+    phone.companion.listen(true);
+    phone.companion.foreground(false);
+    phone.wait_reachable();
+    phone.wait("the quiet stream given up", |c| !c.status().reachable);
 }

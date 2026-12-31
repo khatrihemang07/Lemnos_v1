@@ -7,9 +7,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, ErrorCode};
 
-use crate::{Error, Result};
+use crate::{Error, Result, search};
 
 const VERSION: i64 = 1;
+/// What `PRAGMA auto_vacuum` calls giving pages back on request.
+const INCREMENTAL: i64 = 2;
 const BUSY: Duration = Duration::from_secs(1);
 const FILE: &str = "chat.db";
 
@@ -47,6 +49,8 @@ CREATE TABLE IF NOT EXISTS message (
     pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS message_chat ON message (chat, seq);
+CREATE INDEX IF NOT EXISTS message_rev ON message (chat, rev);
+CREATE INDEX IF NOT EXISTS message_run ON message (run);
 CREATE TABLE IF NOT EXISTS run (
     id TEXT PRIMARY KEY,
     chat TEXT NOT NULL,
@@ -63,10 +67,15 @@ CREATE TABLE IF NOT EXISTS run (
     steps INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0,
     files TEXT NOT NULL DEFAULT '[]',
-    processes TEXT
+    processes TEXT,
+    changed INTEGER NOT NULL DEFAULT 0,
+    commands INTEGER NOT NULL DEFAULT 0,
+    web INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS run_chat ON run (chat, began);
 CREATE INDEX IF NOT EXISTS run_began ON run (began);
+CREATE INDEX IF NOT EXISTS run_ended ON run (ended);
 CREATE TABLE IF NOT EXISTS step (
     seq INTEGER PRIMARY KEY,
     run TEXT NOT NULL,
@@ -84,6 +93,9 @@ CREATE INDEX IF NOT EXISTS step_made ON step (chat);
 CREATE INDEX IF NOT EXISTS step_run ON step (run);
 CREATE INDEX IF NOT EXISTS step_working ON step (chat)
     WHERE json_extract(report, '$.state') = 'working';
+CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
+    text, content = '', contentless_delete = 1, tokenize = 'trigram'
+);
 PRAGMA user_version = 1;
 ";
 
@@ -95,7 +107,24 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("run", "blocked", "INTEGER NOT NULL DEFAULT 0"),
     ("run", "files", "TEXT NOT NULL DEFAULT '[]'"),
     ("run", "processes", "TEXT"),
+    ("run", "changed", "INTEGER NOT NULL DEFAULT 0"),
+    ("run", "commands", "INTEGER NOT NULL DEFAULT 0"),
+    ("run", "web", "INTEGER NOT NULL DEFAULT 0"),
+    ("run", "failed", "INTEGER NOT NULL DEFAULT 0"),
 ];
+
+/// What Activity filters by, for runs stored before their rows said it.
+const FLAGS: &str = "UPDATE run SET
+    changed = EXISTS (SELECT 1 FROM step s WHERE s.run = run.id
+        AND (json_extract(s.report, '$.kind') = 'change'
+             OR json_array_length(s.report, '$.files') > 0)),
+    commands = EXISTS (SELECT 1 FROM step s WHERE s.run = run.id
+        AND (json_extract(s.report, '$.kind') = 'run'
+             OR json_extract(s.report, '$.command') IS NOT NULL)),
+    web = EXISTS (SELECT 1 FROM step s WHERE s.run = run.id
+        AND json_extract(s.report, '$.kind') = 'web'),
+    failed = (SELECT count(*) FROM step s WHERE s.run = run.id
+        AND json_extract(s.report, '$.state') = 'failed')";
 
 /// The totals of runs stored before their rows kept them.
 const TOTALS: &str = "UPDATE run SET
@@ -122,18 +151,69 @@ fn add_columns(db: &Connection) -> rusqlite::Result<()> {
                 "started" => db.execute_batch("UPDATE run SET started = 1")?,
                 // The last of the three totals, so that all are there to be filled.
                 "files" => db.execute_batch(TOTALS)?,
+                "failed" => db.execute_batch(FLAGS)?,
                 _ => {}
             }
         }
     }
+    reached("columns-inside");
     transaction.commit()
+}
+
+/// Puts what was stored before there was a search index into it, once.
+fn index(db: &Connection) -> rusqlite::Result<()> {
+    let done: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM meta WHERE key = 'indexed')",
+        [],
+        |row| row.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let transaction = db.unchecked_transaction()?;
+    let mut steps = db.prepare("SELECT seq, run, report FROM step")?;
+    let mut rows = steps.query([])?;
+    while let Some(row) = rows.next()? {
+        let report: String = row.get(2)?;
+        if let Ok(report) = serde_json::from_str(&report) {
+            search::step(db, &row.get::<_, String>(1)?, row.get(0)?, &report)?;
+        }
+    }
+    let runs: Vec<String> = db
+        .prepare("SELECT id FROM run")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for run in runs {
+        search::answers(db, &run)?;
+    }
+    db.execute("INSERT INTO meta VALUES ('indexed', 1)", [])?;
+    reached("index-inside");
+    transaction.commit()
+}
+
+/// A stage of opening. For the upgrade's tests, a debug build dies at the one named, as if killed.
+fn reached(stage: &str) {
+    #[cfg(debug_assertions)]
+    if std::env::var("LEMNOS_KILL_AT").is_ok_and(|at| at == stage) {
+        std::process::abort();
+    }
+    let _ = stage;
+}
+
+/// A second connection, to ask on while the first one writes.
+pub(crate) fn reader(dir: &Path) -> Result<Connection> {
+    let db = Connection::open(dir.join(FILE)).map_err(storage)?;
+    db.busy_timeout(BUSY).map_err(storage)?;
+    db.execute_batch("PRAGMA query_only = ON; PRAGMA cache_size = -16384")
+        .map_err(storage)?;
+    Ok(db)
 }
 
 /// Every column that is used.
 const PROBE: &str = "SELECT c.id, c.title, c.profile, c.harness, c.model, c.folder, c.session,
     c.rest, c.reason, c.resets_at, c.queued, c.unread, c.pinned, c.archived, c.at, c.session_for, m.seq, m.chat,
     m.rev, m.sender, m.text, m.at, m.run, m.harness, m.state, m.pending, r.id, r.chat, r.profile,
-    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, r.processes, s.seq, s.run,
+    r.harness, r.model, r.ask, r.outcome, r.reason, r.began, r.ended, r.usage, r.started, r.steps, r.blocked, r.files, r.processes, r.changed, r.commands, r.web, r.failed, s.seq, s.run,
     s.chat, s.key, s.rev, s.began, s.ended, s.trimmed, s.report, x.key, x.value
     FROM chat c, message m, run r, step s, meta x LIMIT 0";
 
@@ -155,10 +235,24 @@ fn connect(path: &Path) -> std::result::Result<Connection, Fail> {
     if version > VERSION {
         return Err(Fail::Newer);
     }
+    // Takes hold on a database that is still empty; an older one is rewritten below.
+    db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // The log is cut back once what it holds is in the database.
+    db.query_row("PRAGMA journal_size_limit = 1048576", [], |_| Ok(()))?;
     db.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL")?;
     db.execute_batch(SCHEMA)?;
+    reached("tables");
     add_columns(&db)?;
+    reached("columns");
+    index(&db)?;
+    reached("indexed");
+    let vacuum: i64 = db.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+    if vacuum != INCREMENTAL {
+        // Once. Without room for it, what is deleted stays in the file until a later launch.
+        let _ = db.execute_batch("VACUUM");
+    }
+    reached("vacuumed");
     db.prepare(PROBE)?;
     let check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if check == "ok" {

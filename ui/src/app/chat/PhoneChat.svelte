@@ -1,5 +1,6 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { overlay } from '../lib/overlay';
   import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
@@ -8,6 +9,7 @@
   import { clock, headerState } from '../lib/words';
   import { grow } from './grow';
   import Talk from './Talk.svelte';
+  import Unsent from './Unsent.svelte';
 
   let { id }: { id: string } = $props();
   const shell = useShell();
@@ -16,6 +18,8 @@
   const text = $derived(shell.store.drafts[id] ?? '');
   const running = $derived(!!chat && busy(chat));
   const stopping = $derived(!shell.away && running && !text.trim());
+  const gone = $derived(!shell.away && shell.gone);
+  const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
   let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
@@ -56,10 +60,14 @@
   <Talk bind:this={talk} {id} bind:end />
   <div class="foot">
     {#if !end}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
-    {#if shell.away && shell.store.device.savedAt}<p class="saved">Saved {clock(shell.store.device.savedAt)}</p>{/if}
+    {#if shell.away && shell.store.device.savedAt}<p class="saved">{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}</p>{/if}
+    <Unsent box={id} />
+    {#if gone}
+      <div class="gone"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(id)}>Give it to {heir.name}</button>{/if}</div>
+    {/if}
     <div class="box">
       <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
-      <button class="send" disabled={shell.away} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
+      <button class="send" disabled={shell.away || (gone && !stopping)} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
         {#if stopping}<i></i>{:else}<Icon name="send" />{/if}
       </button>
     </div>
@@ -75,11 +83,12 @@
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .txt b { font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--l1); }
   .txt span { font-size: 13px; line-height: 1.385; color: var(--l3); }
-  .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom)); }
+  .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom) + var(--toast, 0px)); }
   :global(.lm.phone) .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -56px; background: var(--raised); z-index: 2; }
+  .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; font-size: 14px; color: var(--l2); }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }
   .box { display: flex; align-items: flex-end; gap: 8px; }
-  textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: 12px 16px; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); font-size: 16px; line-height: 24px; color: var(--l1); }
+  textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: calc((48px - 1.5rem) / 2) 16px; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); font-size: 16px; line-height: 24px; color: var(--l1); }
   .send { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; background: var(--lamp); color: var(--lamp-ink); flex: none; }
   .send i { width: 16px; height: 16px; border-radius: 3px; background: currentColor; }
   .ainame { font-size: 14px; color: var(--l3); min-height: 48px; padding: 0 12px; border-radius: 24px; display: flex; align-items: center; max-width: 100%; }

@@ -5,6 +5,7 @@
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
   import Waiting from './Waiting.svelte';
+  import Unsent from './Unsent.svelte';
   import { useShell } from '../lib/shell.svelte';
   import { EXAMPLES } from './examples';
 
@@ -56,11 +57,11 @@
     {:else}
       <h3>Try one of these</h3>
       {#each EXAMPLES as e (e)}
-        <button class="ex" onclick={() => shell.store.draft('new', e)}>{e}</button>
+        <button class="ex" onclick={() => shell.example(e)}>{e}</button>
       {/each}
     {/if}
   </div>
-  <div class="foot"><button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>Send</button></div>
+  <div class="foot"><Unsent box="new" /><button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>Send</button></div>
 </section>
 
 <style>
@@ -74,6 +75,6 @@
   h3 { font-size: 17px; font-weight: 600; color: var(--l1); padding: 32px 0 12px; }
   .found { margin: 0 -20px; }
   .ex { display: flex; align-items: center; width: 100%; min-height: 56px; padding: 8px 16px; border-radius: var(--r2); background: var(--plane); margin-top: 8px; font-size: 16px; color: var(--l1); }
-  .foot { padding: 8px 20px calc(8px + var(--safe-bottom)); background: var(--plane); }
+  .foot { padding: 8px 20px calc(8px + var(--safe-bottom) + var(--toast, 0px)); background: var(--plane); }
   .foot :global(.btn) { width: 100%; font-size: 16px; }
 </style>

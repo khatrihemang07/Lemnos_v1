@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../lib/client/client';
 import type { Client } from './contract';
 import { Store } from './store.svelte';
 import { message, row, step, view } from './testing';
@@ -105,6 +106,21 @@ describe('Store', () => {
     work.stop();
     vi.useRealTimers();
   });
+  it('keeps the draft of a chat that only moved between the two lists', async () => {
+    localStorage.clear();
+    const { c } = client();
+    const query = c.query;
+    let archiving = false;
+    // Archived after the archive was read and before the list was: in neither.
+    c.query = (async (name: 'list', input: never) =>
+      name === 'list' && archiving ? [] : query(name, input)) as never;
+    const store = new Store(c);
+    await store.start();
+    store.draft('a', 'half a thought');
+    archiving = true;
+    await store.refresh();
+    expect(store.drafts).toEqual({ a: 'half a thought' });
+  });
   it('says what went wrong and can try again', async () => {
     const { c, state } = client();
     state.fail = true;
@@ -115,6 +131,41 @@ describe('Store', () => {
     await store.refresh();
     expect(store.error).toBe('');
     expect(store.rows).toHaveLength(1);
+  });
+  it('takes how it stands with the Mac from the session at once, a read under way or not', async () => {
+    const { c, state, fire } = client();
+    const store = new Store(c);
+    await store.start();
+    state.away = true;
+    fire();
+    await store.idle();
+    // A read that does not end: a connection that died without a word.
+    c.query = (() => new Promise(() => {})) as Client['query'];
+    state.away = false;
+    fire();
+    expect(store.device.away).toBe(false);
+    state.away = true;
+    fire();
+    expect(store.device.away).toBe(true);
+  });
+  it('does not ask again and again without a pause for what stays unconfirmed', async () => {
+    localStorage.clear();
+    const { c, fire } = client();
+    let asked = 0;
+    c.device = () => ({ kind: 'android', away: false, companion: true });
+    c.act = (async () => {
+      asked++;
+      // As the engine's client does: it says to read again, which asks again. Bounded here.
+      if (asked < 50) fire();
+      throw new ApiError('unconfirmed', 'Not confirmed.');
+    }) as Client['act'];
+    const store = new Store(c);
+    const work = store.start();
+    await work;
+    await store.send('send', { chat: 'a', text: 'once' });
+    await new Promise((r) => setTimeout(r, 50));
+    work.stop();
+    expect(asked).toBeLessThan(4);
   });
   it('keeps drafts across a restart', () => {
     const { c } = client();

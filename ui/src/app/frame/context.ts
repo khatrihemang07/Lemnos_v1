@@ -5,12 +5,56 @@ import type { Place, Shell } from '../lib/shell.svelte';
 import { PLACES } from '../lib/shell.svelte';
 import { plain } from '../lib/words';
 
+const OWN = 'input, textarea, [contenteditable=true]';
+
+/**
+ * macOS WebKit selects the word under a right click before it asks for the menu. Only what was
+ * selected when the button went down is the user's, so that is put back first. Text fields and
+ * dialogs keep the word, for the system's own menu.
+ */
+export function keepSelection(win: Window): () => void {
+  let held: Range | null | undefined;
+  const press = (e: PointerEvent) => {
+    const right = e.button === 2 || (e.button === 0 && e.ctrlKey);
+    const now = win.getSelection();
+    held = !right ? undefined : now?.rangeCount ? now.getRangeAt(0).cloneRange() : null;
+  };
+  const key = () => {
+    held = undefined;
+  };
+  const menu = (e: Event) => {
+    const before = held;
+    held = undefined;
+    if (before === undefined || (e.target as Element).closest(`${OWN}, [role=dialog]`)) return;
+    win.getSelection()?.removeAllRanges();
+    if (before) win.getSelection()?.addRange(before);
+  };
+  const listeners: [string, (e: never) => void][] = [
+    ['pointerdown', press],
+    ['keydown', key],
+    ['contextmenu', menu],
+  ];
+  for (const [type, run] of listeners) win.addEventListener(type, run as EventListener, true);
+  return () => {
+    for (const [type, run] of listeners) win.removeEventListener(type, run as EventListener, true);
+  };
+}
+
+const words = () => String(getSelection() ?? '').trim();
+
+/** Where the selected words are, for the keyboard's menu key, whose own target is the page. */
+export function selectionHolder(): Element | null {
+  if (!words()) return null;
+  const node = getSelection()!.getRangeAt(0).startContainer;
+  return node instanceof Element ? node : node.parentElement;
+}
+
+/** The selection's actions, then those of what it was asked on. */
 export function itemsFor(
   shell: Shell,
   target: Element,
 ): { items: MenuItem[]; title: string } | null {
-  if (target.closest('input, textarea, [contenteditable=true], .mn')) return null;
-  const only = (items: MenuItem[], title = '') => ({ items, title });
+  if (target.closest(`${OWN}, .mn`)) return null;
   const ask = (text: string) => {
     if (shell.place !== 'chat') shell.fresh();
     const key = shell.openId ?? 'new';
@@ -18,12 +62,26 @@ export function itemsFor(
     shell.store.draft(key, held ? `${held}\n${text}` : text);
   };
   const about = (t: string) => `About "${plain(t).slice(0, 80)}": `;
-  const sel = String(getSelection() ?? '').trim();
-  if (sel && getSelection()!.containsNode(target, true))
-    return only([
-      { label: 'Copy', key: '⌘C', run: () => shell.copy(sel) },
-      { label: 'Ask about this', off: shell.away, run: () => ask(about(sel)) },
-    ]);
+  const sel = words();
+  const own = itemOf(shell, target, ask, about);
+  if (!sel || !getSelection()!.getRangeAt(0).intersectsNode(target))
+    return own ?? general(shell, target);
+  const picked: MenuItem[] = [
+    { label: 'Copy', key: '⌘C', run: () => shell.copy(sel) },
+    { label: 'Ask about this', off: shell.away, run: () => ask(about(sel)) },
+  ];
+  return { items: own ? [...picked, '-' as const, ...own.items] : picked, title: own?.title ?? '' };
+}
+
+const only = (items: MenuItem[], title = '') => ({ items, title });
+
+/** What the thing under the pointer offers. */
+function itemOf(
+  shell: Shell,
+  target: Element,
+  ask: (text: string) => void,
+  about: (text: string) => string,
+): { items: MenuItem[]; title: string } | null {
   if (target.closest('[role=dialog]')) return null;
   // A phone has no hover: a long press on a link is where its address is read.
   const link = shell.phone ? target.closest<HTMLAnchorElement>('.md a') : null;
@@ -100,8 +158,12 @@ export function itemsFor(
     if (items.length) return only(items);
   }
   const head = shell.store.row(target.closest<HTMLElement>('[data-head]')?.dataset.head);
-  if (head) return only(shell.items(head), head.title);
-  if (shell.phone) return null;
+  return head ? only(shell.items(head), head.title) : null;
+}
+
+/** The page's own, where nothing else was asked. */
+function general(shell: Shell, target: Element): { items: MenuItem[]; title: string } | null {
+  if (shell.phone || target.closest('[role=dialog]')) return null;
   return only([
     { label: 'New chat', off: shell.away, key: '⌥T', run: () => shell.fresh() },
     {

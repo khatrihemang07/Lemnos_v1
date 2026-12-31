@@ -40,6 +40,7 @@ export type ChatRow = {
 	at: number,
 	began?: number | null,
 	step?: string | null,
+	stepsWorking: number,
 	queuePlace?: number | null,
 	resetsAt?: number | null,
 	reason?: string | null,
@@ -55,12 +56,15 @@ export type ChatView = {
 	steps: Step[],
 	older: boolean,
 	more: boolean,
+	olderMessages: boolean,
 };
 
 export type Day = {
 	day: string,
 	byHarness: Partial<{ [key in Harness]: number | null }>,
 	runs: number,
+	runsBy: Partial<{ [key in Harness]: number }>,
+	unpricedBy: Partial<{ [key in Harness]: number }>,
 };
 
 export type Failure = {
@@ -101,6 +105,7 @@ export type Message = {
 	run?: string | null,
 	harness?: Harness | null,
 	state: MessageState,
+	cut: boolean,
 };
 
 export type MessageState = "sent" | "writing" | "done";
@@ -189,6 +194,7 @@ export type ChatQueries = {
 	activity: { input: ActivityQuery; result: ActivityPage };
 	run: { input: { id: string; after?: number; before?: string }; result: RunView };
 	step: { input: { id: string }; result: Step };
+	message: { input: { id: string }; result: Message };
 	analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; result: Analysis };
 	folders: { input: Record<string, never>; result: string[] };
 	profiles: { input: Record<string, never>; result: Profile[] };
@@ -212,4 +218,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "9003c1382585";
+export const CONTRACT = "35ea8407f110";

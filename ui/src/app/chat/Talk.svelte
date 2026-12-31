@@ -23,9 +23,9 @@
     if (box) box.scrollTop = box.scrollHeight;
     end = true;
   };
-  // Near the top, earlier steps are read; what is being read stays where it is.
+  // Near the top, earlier messages and steps are read; what is being read stays where it is.
   async function further() {
-    if (!id || !view?.older || !box || box.scrollTop > 200) return;
+    if (!id || !(view?.older || view?.olderMessages) || !box || box.scrollTop > 200) return;
     const from = box.scrollHeight - box.scrollTop;
     await shell.store.older(id);
     await tick();
@@ -69,6 +69,9 @@
     {#if !id}
       <Waiting />
       {@render newchat?.()}
+    {:else if !view && shell.store.outbox.sent.some((e) => e.input.chat === id)}
+      <!-- Taken by the Mac, its chat not yet read: what was sent stays on screen. -->
+      <Waiting chat={id} />
     {:else if chat && !view && shell.store.unread[id]}
       <p class="unread" role="status">{shell.store.unread[id]}</p>
     {:else if chat}

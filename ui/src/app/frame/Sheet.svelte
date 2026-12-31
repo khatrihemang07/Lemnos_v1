@@ -73,5 +73,5 @@
   :global(.lm.phone) .head { touch-action: none; padding: 0 20px; }
   :global(.lm.phone) .head::before { content: ''; display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--l4); margin: 0 auto; position: relative; top: 12px; }
   :global(.lm.phone) .head h2 { padding: 28px 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  :global(.lm.phone) .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 calc(16px + var(--safe-bottom)); }
+  :global(.lm.phone) .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 calc(16px + var(--safe-bottom) + var(--toast, 0px)); }
 </style>

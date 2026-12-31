@@ -48,6 +48,21 @@ describe('Analysis', () => {
     await waitFor(() => expect(all()).toBe(period));
   });
 
+  it('draws no chart of costs that were never given', async () => {
+    const fake = fakeClient({});
+    const query = fake.client.query.bind(fake.client);
+    fake.client.query = (async (name: Parameters<typeof query>[0], input: never) => {
+      const answer = (await query(name, input)) as { days?: { runsBy: object }[] };
+      if (!answer.days) return answer;
+      const days = answer.days.map((d) => ({ ...d, byHarness: {}, unpricedBy: d.runsBy }));
+      return { ...answer, usd: undefined, days };
+    }) as typeof query;
+    const { container } = render(Analysis, { client: fake.client, now: () => NOW });
+    await screen.findByText('Cost not given');
+    expect(container.querySelector('.an-chart')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Tasks a day' }).textContent).toMatch(/\d+ task/);
+  });
+
   it('has a table view', async () => {
     await open();
     await fireEvent.click(screen.getByRole('button', { name: 'Show as table' }));

@@ -38,11 +38,23 @@ describe('long chats', () => {
     const next = earlier(
       held,
       view({ rev: 0, older: false, steps: [step({ id: 'early', began: 5 })] }),
+      'steps',
     );
     expect(next.rev).toBe(9);
     expect(next.older).toBe(false);
     expect(next.steps.map((s) => s.id)).toEqual(['early', 'late']);
     expect(next.messages).toHaveLength(1);
+  });
+  it('adds earlier messages in front and leaves what is known of the steps', () => {
+    const held = view({
+      rev: 9,
+      older: true,
+      olderMessages: true,
+      messages: [message({ id: 'm2' })],
+    });
+    const next = earlier(held, view({ rev: 0, messages: [message({ id: 'm1' })] }), 'messages');
+    expect(next.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+    expect(next).toMatchObject({ older: true, olderMessages: false, rev: 9 });
   });
   it('keeps knowing there is nothing earlier after a newer part', () => {
     expect(merge(view({ older: false }), view({ rev: 3, older: true }), true).older).toBe(false);
@@ -61,6 +73,13 @@ describe('a whole reading after a long run', () => {
     const now = merge(held, next, true);
     expect(now.steps.map((s) => s.id)).toEqual(['s301', 's302']);
     expect(now.older).toBe(true);
+  });
+  it('does the same for messages', () => {
+    const had = view({ messages: [message({ id: 'm1' })] });
+    const next = view({ rev: 9, olderMessages: true, messages: [message({ id: 'm301' })] });
+    const now = merge(had, next, true);
+    expect(now.messages.map((m) => m.id)).toEqual(['m301']);
+    expect(now.olderMessages).toBe(true);
   });
   it('keeps them when the two overlap', () => {
     const next = view({ rev: 9, older: true, steps: [step({ id: 's2', began: 2 })] });

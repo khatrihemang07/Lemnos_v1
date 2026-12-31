@@ -1,11 +1,12 @@
 <!-- The Mac does not answer, or has not yet: what is shown, how old it is, and Try again. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
   import { clock } from '../lib/words';
 
   const shell = useShell();
   const device = $derived(shell.store.device);
-  const saved = $derived(device.savedAt ? ` Saved ${clock(device.savedAt)}.` : '');
+  const saved = $derived(device.savedAt ? ` ${keeps(device) ? 'Saved' : 'Last read'} ${clock(device.savedAt)}.` : '');
 </script>
 
 {#if shell.away}

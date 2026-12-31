@@ -74,6 +74,7 @@ impl Host for EngineHost {
 
     fn device(&self) -> DeviceInfo {
         DeviceInfo {
+            heard_at: None,
             platform: "macos",
             name: Caller::here(&self.engine).device,
             role: "engine",

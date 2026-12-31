@@ -123,6 +123,31 @@ describe('the browser client', () => {
     stop();
   });
 
+  it('says it was removed also where another tab heard it first', async () => {
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    await transport.send('home', null);
+    localStorage.clear();
+    mac.state.paired = false;
+    await expect(transport.send('home', null)).rejects.toMatchObject({ code: 'not_paired' });
+    await expect(transport.device()).resolves.toMatchObject({ role: 'none', removed: true });
+  });
+
+  it('says when the Mac was last heard from on the stream', async () => {
+    vi.useFakeTimers();
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    const stop = transport.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    mac.say(': still here\n\n');
+    await vi.advanceTimersByTimeAsync(0);
+    const at = Date.now();
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(transport.device()).resolves.toMatchObject({ heardAt: at });
+    stop();
+  });
+
   it('is not connected once the Mac says 401, and connects again with a code', async () => {
     const mac = server();
     const transport = browserTransport(mac.fetcher);

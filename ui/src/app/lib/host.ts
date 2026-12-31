@@ -59,6 +59,9 @@ export function backHistory(app: Back, win: Window = window) {
   return { hold, stop: () => win.removeEventListener('popstate', popped) };
 }
 
+/** Where the phone's layout is used: a narrow window, or a phone on its side. */
+export const SMALL = '(max-width: 699px), (pointer: coarse) and (max-height: 499px)';
+
 /** Shorter than this by more, and it is a keyboard rather than a browser's bar coming and going. */
 const KEYBOARD = 150;
 

@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{FakeClock, FakeProfiles, FakeRunner, NOW, World};
-use lemnos_chat::{ChatLibrary, ChatState, Outcome};
+use lemnos_chat::{ActivityQuery, ChatLibrary, ChatState, Outcome};
 use rusqlite::Connection;
 
 /// Invented: a finished chat with a session, and a stopped one holding a message.
@@ -84,6 +84,52 @@ fn an_older_database_opens_with_its_chats_runs_and_totals() {
     );
     runner.last().done();
     drop(library);
+    // It can give space back from now on.
+    let db = Connection::open(data.join("chat.db")).unwrap();
+    let vacuum: i64 = db
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(vacuum, 2);
     // And it opens again.
     assert_eq!(open().chat("c1", None).unwrap().runs[0].steps, 3);
+}
+
+#[test]
+fn a_database_of_the_first_release_can_be_searched_and_filtered() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let db = Connection::open(data.join("chat.db")).unwrap();
+    db.execute_batch(include_str!("fixtures/chat_v010.sql"))
+        .unwrap();
+    db.execute_batch(ROWS).unwrap();
+    // As that release kept them.
+    db.execute_batch(
+        "UPDATE run SET started = 1;
+         UPDATE run SET steps = 3, blocked = 1, files = '[\"soup.md\",\"cake.md\"]' WHERE id = 'r3';",
+    )
+    .unwrap();
+    drop(db);
+    let library = ChatLibrary::open(
+        World::config(dir.path()),
+        Arc::new(FakeRunner::default()),
+        Arc::new(FakeProfiles::default()),
+        Arc::new(FakeClock {
+            now: NOW.into(),
+            offset: 0.into(),
+        }),
+        |_| {},
+    )
+    .unwrap();
+    let page = library.activity(&ActivityQuery::default()).unwrap();
+    let counts: Vec<_> = page.counts.values().copied().collect();
+    assert_eq!(counts, [2, 1, 1, 0, 1]);
+    for words in ["Sorted.", "cake.md", "Recipes"] {
+        let query = ActivityQuery {
+            search: Some(words.into()),
+            ..ActivityQuery::default()
+        };
+        let found = library.activity(&query).unwrap();
+        assert_eq!(found.runs.len(), 1, "{words}");
+    }
 }

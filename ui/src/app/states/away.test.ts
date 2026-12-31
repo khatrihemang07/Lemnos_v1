@@ -107,16 +107,17 @@ describe('a saved copy', () => {
     first.view.unmount();
     return first.fake;
   };
-  it('that the Mac no longer holds is not shown while the Mac is asked', async () => {
+  // At a cold start no copy is current: nothing has been heard from the Mac yet.
+  it('that cannot be vouched for is shown at once, with its time, while the Mac is asked', async () => {
     const fake = await start();
     fake.state.stale = true;
     fake.state.holding = true;
     open({}, fake);
-    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Places' })).toBeTruthy());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByText('Invoice totals are off')).toBeNull();
-    fake.release();
     await ready();
+    expect(screen.getByText('Checking with your Mac.')).toBeTruthy();
+    expect(screen.getByText(/Saved \d\d:\d\d\./)).toBeTruthy();
+    fake.release();
+    await vi.waitFor(() => expect(screen.queryByText('Checking with your Mac.')).toBeNull());
   });
   it('that is current is shown while the Mac is asked, and says it is checking', async () => {
     const fake = await start();
@@ -126,16 +127,6 @@ describe('a saved copy', () => {
     expect(screen.getByText('Checking with your Mac.')).toBeTruthy();
     fake.release();
     await vi.waitFor(() => expect(screen.queryByText('Checking with your Mac.')).toBeNull());
-  });
-  it('from before a change made here is not shown while the Mac is asked', async () => {
-    const fake = await start();
-    localStorage.setItem('lemnos.changed', String(Date.now() + 1000));
-    fake.state.holding = true;
-    open({}, fake);
-    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Places' })).toBeTruthy());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByText('Invoice totals are off')).toBeNull();
-    fake.release();
   });
   it('known to be old is still shown once the Mac is away, with its age', async () => {
     const fake = await start();
@@ -156,6 +147,40 @@ describe('removal', () => {
     fake.tell();
     expect(await screen.findByText(/This device was removed/)).toBeTruthy();
     expect(screen.queryByText('Invoice totals are off')).toBeNull();
+  });
+  /** What a phone keeps of words typed and of a send not yet confirmed. */
+  const kept = () => {
+    const entry = { request: 'a1', name: 'send', input: { chat: 'notes', text: 'kept' }, at: 0 };
+    localStorage.setItem('lemnos.outbox', JSON.stringify([entry]));
+    localStorage.setItem('lemnos-drafts', '{"notes":"half"}');
+  };
+  it('keeps drafts and unconfirmed sends where the phone only changes what it is', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    Object.assign(fake.device, { role: 'none', canPair: true });
+    fake.tell();
+    await screen.findByRole('button', { name: 'Scan the code' });
+    expect(localStorage.getItem('lemnos.outbox')).toContain('kept');
+    expect(localStorage.getItem('lemnos-drafts')).toContain('half');
+  });
+  it('forgets drafts and unconfirmed sends of a removed phone', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    fake.state.removing = true;
+    fake.tell();
+    await screen.findByText(/This device was removed/);
+    expect(localStorage.getItem('lemnos.outbox')).toBeNull();
+    expect(localStorage.getItem('lemnos-drafts')).toBeNull();
+  });
+  it('says that what was not yet sent is gone with the removal', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    kept();
+    fake.state.removing = true;
+    fake.tell();
+    expect(await screen.findByText(/not yet sent was erased/)).toBeTruthy();
   });
   it('takes a browser back to the code', async () => {
     const { fake } = open({ device: WEB });
@@ -251,6 +276,16 @@ describe('a phone whose Mac is away', () => {
     expect(row('Notes from the talk').textContent).not.toContain('six points');
     await away(fake);
   });
+  it('dates what it shows by when the Mac was last heard from, not by the last read', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    // Nothing changed for a while, so nothing was read, but the open stream kept saying so.
+    const heard = Date.now() + 3 * 60_000;
+    fake.device.heardAt = heard;
+    await away(fake);
+    const at = new Date(heard).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    await vi.waitFor(() => expect(document.body.textContent).toContain(`Saved ${at}.`));
+  });
   it('hears at once that the phone has no network', async () => {
     const { fake } = open({ device: PHONE });
     await ready();
@@ -292,6 +327,19 @@ describe('a send whose answer is lost', () => {
     const view = await fake.chats.query('chat', { id: 'notes' });
     expect(view.messages.filter((m) => m.text === 'Only once')).toHaveLength(1);
   });
+  it('shows the same message sent again as one of its own, waiting', async () => {
+    const { fake } = await sendAndLose();
+    const user = userEvent.setup();
+    await new Promise((r) => setTimeout(r, 1100));
+    await user.type(box(), 'Only once');
+    await fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText('Waiting for the one before')).toBeTruthy();
+    fake.state.swallow = false;
+    fake.tell();
+    await vi.waitFor(() => expect(localStorage.getItem('lemnos.outbox')).toBeNull());
+    const chat = await fake.chats.query('chat', { id: 'notes' });
+    expect(chat.messages.filter((m) => m.text === 'Only once')).toHaveLength(2);
+  });
   it('is kept over a restart of the app, and then simply sent', async () => {
     const { fake, view } = await sendAndLose();
     view.unmount();
@@ -319,6 +367,74 @@ describe('a send whose answer is lost', () => {
     const chats = await fake.chats.query('list', {});
     expect(chats.filter((c) => c.title === 'A first message')).toHaveLength(1);
   });
+  it.each(['silent', 'hang'] as const)(
+    'keeps a first message on screen when its chat cannot be read yet (%s)',
+    async (after) => {
+      const user = userEvent.setup();
+      const { fake } = open({ device: PHONE });
+      await ready();
+      await fireEvent.click(screen.getByRole('button', { name: /Find or ask anything/ }));
+      await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'A first message');
+      fake.state.after = after;
+      await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await vi.waitFor(() =>
+        expect(document.querySelector('.pending .you')?.textContent).toBe('A first message'),
+      );
+      expect(await screen.findByText('Sent')).toBeTruthy();
+      expect(document.querySelector('.pending .you')?.textContent).toBe('A first message');
+      expect(screen.queryByText('Not saved on this phone yet.')).toBeNull();
+      if (after === 'hang') return;
+      fake.state.after = '';
+      fake.state.silent = false;
+      fake.tell();
+      // The chat's own message takes its place, once.
+      await vi.waitFor(() => expect(document.querySelector('.pending')).toBeNull());
+      expect(document.querySelector('.turns')!.textContent).toContain('A first message');
+    },
+  );
+  it('keeps a message in an existing chat on screen when the chat cannot be read yet', async () => {
+    const user = userEvent.setup();
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await fireEvent.click(row('Notes from the talk'));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Just before');
+    fake.state.after = 'silent';
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Mac is away, read only/)).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.querySelector('.pending .you')?.textContent).toBe('Just before'),
+    );
+  });
+  it.each(['silent', 'hang'] as const)('says that Carry on was sent (%s)', async (after) => {
+    const { fake } = open({ device: PHONE, mode: 'states' });
+    await ready();
+    await fireEvent.click(row('Write the weekly summary'));
+    const button = await screen.findByRole('button', { name: 'Carry on' });
+    fake.state.after = after;
+    await fireEvent.click(button);
+    expect(await screen.findByText('Carry on: Sent')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
+  });
+  it('says that words put back were not sent, and why, until something is typed', async () => {
+    const user = userEvent.setup();
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await fireEvent.click(row('Notes from the talk'));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Kept here');
+    fake.state.unsent = true;
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(box().value).toBe('Kept here'));
+    const line = () => document.querySelector('.unsent')?.textContent;
+    expect(line()).toBe('Not sent. Your Mac did not answer, so nothing was changed.');
+    // Longer than a passing notice lasts.
+    await new Promise((r) => setTimeout(r, 2700));
+    expect(line()).toBeTruthy();
+    fake.state.unsent = false;
+    fake.tell();
+    await vi.waitFor(() => expect(box().disabled).toBe(false));
+    await user.type(box(), '!');
+    expect(line()).toBeUndefined();
+  }, 10_000);
   it('says at once that the Mac cannot be reached when there is no network', async () => {
     const user = userEvent.setup();
     const { fake } = open({ device: PHONE });
@@ -328,7 +444,7 @@ describe('a send whose answer is lost', () => {
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
     await fireEvent.keyDown(box(), { key: 'Enter' });
     await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('Your Mac cannot be reached.')).toBeTruthy();
+    expect(await screen.findByText('Not sent. Your Mac cannot be reached.')).toBeTruthy();
     expect(box().value).toBe('Kept here');
     expect(acts(fake).filter((a) => a.name === 'send')).toEqual([]);
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });

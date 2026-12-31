@@ -1,14 +1,16 @@
 <!-- Chat on the Mac and in a browser: list, conversation, and What it did beside them when wide. -->
 <script lang="ts">
+  import { keeps } from '../lib/contract';
   import { modelName } from '../lib/models';
   import { findLast } from '../lib/last';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, COLOR, duration, HARNESS, headerState, status } from '../lib/words';
+  import { clock, COLOR, counting, HARNESS, headerState, status } from '../lib/words';
   import Did from './Did.svelte';
   import Side from './Side.svelte';
   import Talk from './Talk.svelte';
+  import Unsent from './Unsent.svelte';
   import { grow } from './grow';
   import { EXAMPLES } from './examples';
 
@@ -19,6 +21,8 @@
   const who = $derived(shell.who('chat'));
   const text = $derived(shell.store.drafts[key] ?? '');
   const running = $derived(!!chat && busy(chat));
+  const gone = $derived(!shell.away && shell.gone);
+  const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
   let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
@@ -68,7 +72,7 @@
           <h2>What should we do?</h2>
           <p class="sub">Write below, or start from one of these.</p>
           {#each EXAMPLES as e (e)}
-            <button class="btn" onclick={() => { shell.store.draft('new', e); box?.focus(); }}>{e}</button>
+            <button class="btn" onclick={() => { shell.example(e); box?.focus(); }}>{e}</button>
           {/each}
           <button class="btn folder" data-folder aria-haspopup="menu" onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); shell.show(shell.folderItems(), r.left, r.bottom + 4); }}>
             <span class="sub">Folder</span> {shell.folder} <Icon name="down" />
@@ -77,12 +81,16 @@
       {/snippet}
     </Talk>
     <div class="foot">
+      <Unsent box={shell.openId ?? 'new'} />
       {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
       <div class="box">
+        {#if gone && chat}
+          <div class="status"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(chat.id)}>Give it to {heir.name}</button>{/if}</div>
+        {/if}
         {#if shell.away}
-          <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}Saved {clock(shell.store.device.savedAt)}.{/if}</span></div>
+          <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
-          <div class="status"><span>{HARNESS[chat.harness]} is working, {duration(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+          <div class="status"><span>{HARNESS[chat.harness]} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'queued'}
           <div class="status"><span>{status(chat).text}{#if chat.queuePlace}, number {chat.queuePlace} in line{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'waiting'}
@@ -93,7 +101,7 @@
           <button class="btn quiet" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
             <span class="who"><span>{who.name}</span><small>{modelName(who.model)}</small></span><Icon name="down" />
           </button>
-          <button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
+          <button class="btn main" disabled={shell.away || gone || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
         </div>
       </div>
     </div>
@@ -113,6 +121,10 @@
   .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
   :global(.lm.mac) .chead .btn { height: 36px; }
+  /* The title has the width to itself, on two lines if it needs them; who and how it stands go under it. */
+  :global(.lm.tight) .chead { flex-direction: column; align-items: flex-start; gap: 0; height: auto; margin-bottom: 4px; }
+  :global(.lm.tight) .chead h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+  :global(.lm.tight) .state { margin-left: 0; font-size: 13px; line-height: 20px; min-height: 20px; }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }

@@ -2,7 +2,7 @@
 // not promised, and a narrow window gets the phone's layout.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../../lib/client/client';
 import { fakeTransport } from '../fake/transport';
 import Root from '../Root.svelte';
@@ -19,6 +19,11 @@ beforeAll(() => {
   })) as never;
 });
 
+const widen = (to: boolean) => {
+  narrow = !to;
+  for (const f of heard) f();
+};
+
 const open = () => {
   const fake = fakeTransport({
     mode: 'quiet',
@@ -34,6 +39,9 @@ const stored = () =>
     .join(' ');
 
 describe('a browser', () => {
+  beforeEach(() => {
+    narrow = false;
+  });
   it('saves nothing of a chat, and still keeps a draft while it is open', async () => {
     const user = userEvent.setup();
     open();
@@ -91,15 +99,104 @@ describe('a browser', () => {
     expect(document.querySelector('.lm.mac')).toBeTruthy();
     await fireEvent.click(row());
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'still here');
-    narrow = true;
-    for (const f of heard) f();
-    await screen.findByRole('button', { name: /Find or ask anything/ });
-    expect(document.querySelector('.lm.phone')).toBeTruthy();
+    widen(false);
+    await vi.waitFor(() => expect(document.querySelector('.lm.phone')).toBeTruthy());
+    // The same chat stays open.
+    expect(
+      ((await screen.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement).value,
+    ).toBe('still here');
+  });
+  it('has a key of its own for search, and does not advertise the browser’s', async () => {
+    open();
+    await screen.findByText('Notes from the talk');
+    await fireEvent.keyDown(document.body, { key: '÷', code: 'Slash', altKey: true });
+    expect(await screen.findByRole('listbox')).toBeTruthy();
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    const places = screen.getByRole('navigation', { name: 'Places' });
+    await fireEvent.click(within(places).getByRole('button', { name: /Settings/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Shortcuts/ }));
+    const keys = [...document.querySelectorAll('.se kbd')].map((k) => k.textContent).join(' ');
+    expect(keys).toContain('⌥ /');
+    expect(keys).not.toContain('⌘');
+  });
+  it('does not offer what only the Mac has', async () => {
+    open();
+    await screen.findByText('Notes from the talk');
+    const places = screen.getByRole('navigation', { name: 'Places' });
+    await fireEvent.click(within(places).getByRole('button', { name: /Settings/ }));
+    await screen.findByRole('switch', { name: /Ask before stopping/ });
+    expect(screen.queryByRole('switch', { name: /Open at login/ })).toBeNull();
+  });
+  it('keeps what is typed anywhere while the window is resized and back', async () => {
+    const user = userEvent.setup();
+    open();
+    await screen.findByText('Notes from the talk');
+    // Home's line becomes the phone's new chat page.
+    await user.type(document.querySelector<HTMLInputElement>('[data-find]')!, 'asked at home');
+    widen(false);
+    const box = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(box().value).toBe('asked at home'));
+    widen(true);
+    await vi.waitFor(() =>
+      expect(document.querySelector<HTMLInputElement>('[data-find]')?.value).toBe('asked at home'),
+    );
+    // A question being answered stays, with what was typed in it.
+    await fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Places' })).getByRole('button', {
+        name: /Chat/,
+      }),
+    );
+    await fireEvent.contextMenu(row());
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Rename/ }));
+    const name = () => screen.getByRole('textbox', { name: 'Rename chat' }) as HTMLInputElement;
+    await user.clear(name());
+    await user.type(name(), 'half a name');
+    widen(false);
+    await vi.waitFor(() => expect(document.querySelector('.lm.phone')).toBeTruthy());
+    expect(name().value).toBe('half a name');
+    widen(true);
+    // And what is typed in Settings.
+    await vi.waitFor(() => expect(document.querySelector('.lm.mac')).toBeTruthy());
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const places = screen.getByRole('navigation', { name: 'Places' });
+    await fireEvent.click(within(places).getByRole('button', { name: /Settings/ }));
+    await user.type(await screen.findByRole('searchbox', { name: 'Find a setting' }), 'theme');
+    widen(false);
+    await vi.waitFor(() => expect(document.querySelector('.lm.phone')).toBeTruthy());
+    expect(
+      ((await screen.findByRole('searchbox', { name: 'Find a setting' })) as HTMLInputElement)
+        .value,
+    ).toBe('theme');
+    widen(true);
+  });
+  it('saves nothing but its own look and that it is paired', async () => {
+    const user = userEvent.setup();
+    open();
+    await screen.findByText('Notes from the talk');
+    await fireEvent.click(row());
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'go');
+    await fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    await fireEvent.keyDown(screen.getByRole('separator'), { key: 'ArrowRight' });
+    expect(Object.keys(localStorage).filter((k) => !/theme|textSize|[mM]otion/.test(k))).toEqual(
+      [],
+    );
+  });
+  it('forgets what was typed when it is removed', async () => {
+    const user = userEvent.setup();
+    const fake = open();
+    await screen.findByText('Notes from the talk');
+    await fireEvent.click(row());
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'not for later');
+    fake.state.removing = true;
+    fake.tell();
+    await screen.findByText(/This device was removed/);
+    fake.state.removing = false;
+    await user.type(screen.getByLabelText('Code'), '12345678');
+    await fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await screen.findByText('Notes from the talk');
     await fireEvent.click(row());
     expect(
       ((await screen.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement).value,
-    ).toBe('still here');
-    narrow = false;
+    ).toBe('');
   });
 });

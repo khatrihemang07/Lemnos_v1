@@ -15,6 +15,9 @@ use crate::held::Held;
 
 #[cfg(target_os = "macos")]
 mod lights;
+#[cfg(target_os = "macos")]
+mod mac_notices;
+pub mod notify;
 pub mod pick;
 #[cfg(all(target_os = "macos", feature = "sandbox"))]
 mod screen;

@@ -29,6 +29,12 @@ impl EngineLink for &'static Mac {
             removed: self.removed,
         }
     }
+    fn engine_id(&self) -> Option<String> {
+        None
+    }
+    fn heard_at(&self) -> Option<u64> {
+        None
+    }
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
         if self.away {
             return Err(AppError::new(ErrorCode::Unreachable, "Away."));

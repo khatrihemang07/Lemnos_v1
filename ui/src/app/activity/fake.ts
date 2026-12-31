@@ -307,9 +307,13 @@ export function analysisOf(days: 7 | 30, harness?: Harness, day?: string): Analy
     days: Array.from({ length: days }, (_, i) => {
       const b = days - 1 - i;
       const byHarness: Partial<Record<Harness, number>> = {};
-      for (const t of span.filter((x) => x.b === b))
+      const runsBy: Partial<Record<Harness, number>> = {};
+      for (const t of span.filter((x) => x.b === b)) {
         byHarness[t.ai] = (byHarness[t.ai] ?? 0) + t.usd;
-      return { day: iso(b), runs: span.filter((x) => x.b === b).length, byHarness };
+        runsBy[t.ai] = (runsBy[t.ai] ?? 0) + 1;
+      }
+      const runs = span.filter((x) => x.b === b).length;
+      return { day: iso(b), runs, byHarness, runsBy, unpricedBy: {} };
     }),
     harnesses: AIS.map((ai) => {
       const l = alone.filter((t) => t.ai === ai);

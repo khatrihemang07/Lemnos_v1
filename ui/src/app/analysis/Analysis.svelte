@@ -9,7 +9,7 @@
   import Sheet from '../activity/Sheet.svelte';
   import type { Client, Harness, RunRow } from '../lib/contract';
   import Chart from './Chart.svelte';
-  import { adviceHead, byDays, COLOR, compare, costHead, dayLabel, dayTime, ORDER, total, troubleHead } from './logic';
+  import { adviceHead, average, byDays, COLOR, compare, costHead, dayLabel, dayTime, ORDER, spent, troubleHead } from './logic';
   import { type Analysis, readAnalysis } from './types';
   import './analysis.css';
 
@@ -40,9 +40,11 @@
   const runs = $derived(period.reduce((a, d) => a + d.runs, 0));
   const rows = $derived([...(data?.harnesses ?? [])].filter((h) => h.runs).sort((a, b) => ORDER.indexOf(a.harness) - ORDER.indexOf(b.harness)));
   const columns = $derived(harness ? [harness] : ais);
-  const average = $derived(period.reduce((a, d) => a + total(d), 0) / (period.length || 1));
+  const mean = $derived(average(period));
+  /** Tasks ran and none said what it cost: there is nothing to draw. */
+  const costless = $derived(runs > 0 && mean === undefined);
   const longest = $derived(data?.longest ?? []);
-  const took = (r: RunRow) => (r.ended ?? time) - r.began;
+  const took = (r: RunRow) => (r.ended ? r.ended - r.began : Math.max(1000, time - r.began));
   const most = $derived(Math.max(1, ...longest.map(took)));
 
   async function load() {
@@ -148,10 +150,19 @@
             <p class="an-sub">{runs ? `${plural(runs, 'task')}. ${phone ? 'Press or drag' : 'Press'} a day to see only that day.` : 'No tasks in this period.'}{data.unpriced ? ` ${plural(data.unpriced, 'task')} gave no cost.` : ''}</p>
           {/if}
         </div>
-        <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={pick} />
+        {#if costless}
+          <p class="an-empty">Cost not given</p>
+          <ul class="an-counts" aria-label="Tasks a day">
+            {#each [...period].reverse().filter((d) => d.runs) as d (d.day)}
+              <li><button class="an-btn" aria-pressed={day === d.day} onclick={() => pick(day === d.day ? null : d.day)}>{dayName(dayTime(d.day), time)}: {plural(d.runs, 'task')}</button></li>
+            {/each}
+          </ul>
+        {:else}
+          <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={pick} />
+        {/if}
         <div class="an-legend">
-          {#each columns as h (h)}<span>{@render key(h)}{HARNESS_NAMES[h]}</span>{/each}
-          <span><i class="an-dash" aria-hidden="true"></i>Average {data.estimated ? 'about ' : ''}{usd(average)} a day</span>
+          {#if !costless}{#each columns as h (h)}<span>{@render key(h)}{HARNESS_NAMES[h]}</span>{/each}{/if}
+          {#if runs && !costless}<span><i class="an-dash" aria-hidden="true"></i>{mean === undefined ? 'Cost not given' : `Average ${data.estimated ? 'about ' : ''}${usd(mean)} a day`}</span>{/if}
           <button class="an-btn" aria-expanded={table} onclick={() => (table = !table)}>{table ? 'Hide table' : 'Show as table'}</button>
         </div>
         {#if table}
@@ -160,12 +171,12 @@
               <thead><tr><th scope="col">Day</th>{#each columns as h (h)}<th scope="col">{HARNESS_NAMES[h]}</th>{/each}{#if !harness}<th scope="col">Total</th>{/if}<th scope="col">Tasks</th></tr></thead>
               <tbody>
                 {#each [...period].reverse() as d (d.day)}
-                  <tr><th scope="row">{dayName(dayTime(d.day), time)}</th>{#each columns as h (h)}<td>{usd(d.byHarness[h] ?? 0)}</td>{/each}{#if !harness}<td>{usd(total(d))}</td>{/if}<td>{d.runs}</td></tr>
+                  <tr><th scope="row">{dayName(dayTime(d.day), time)}</th>{#each columns as h (h)}<td>{spent(d, h)}</td>{/each}{#if !harness}<td>{spent(d)}</td>{/if}<td>{d.runs}</td></tr>
                 {/each}
               </tbody>
             </table>
           </div>
-          {#if data.estimated || data.unpriced}<p class="an-sub an-note">{data.estimated ? 'Some costs are estimates.' : ''} {data.unpriced ? 'Tasks with no cost given count as nothing.' : ''}</p>{/if}
+          {#if data.estimated}<p class="an-sub an-note">Some costs are estimates.</p>{/if}
         {/if}
       </section>
       <div class="an-split">

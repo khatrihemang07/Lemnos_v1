@@ -1,10 +1,11 @@
 <!-- Home on the Mac: one sentence, one line to find or ask, one list. -->
 <script lang="ts">
   import { modelName } from '../lib/models';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
+  import Unsent from '../chat/Unsent.svelte';
   import AwayNote from '../states/AwayNote.svelte';
   import NewWaiting from '../states/NewWaiting.svelte';
   import NoProfile from '../states/NoProfile.svelte';
@@ -21,6 +22,12 @@
   const working = $derived(selected?.chat && (selected.chat.state === 'working' || selected.chat.state === 'queued') ? selected.chat.id : null);
   $effect(() => {
     if (shell.sel && shell.store.loaded && !selected) shell.sel = null;
+  });
+  // Where the selected row is in the list: opening a chat may move it to another group.
+  const selectedAt = $derived(rows.findIndex((x) => x.id === shell.sel));
+  $effect(() => {
+    void [shell.sel, selectedAt];
+    void tick().then(() => list?.querySelector('.row.sel')?.scrollIntoView?.({ block: 'nearest' }));
   });
   // The opened row of a working chat shows what was asked and how far it is.
   $effect(() => {
@@ -58,11 +65,12 @@
       (e.currentTarget as HTMLInputElement).value = value;
     }
     shell.find = value;
+    delete shell.store.unsent.home;
     shell.sel = value.trim() ? (homeList(groups(shell.store.rows), value, shell.away)[0]?.id ?? null) : null;
     if (at) shell.pickProfile('home', input!.parentElement!);
   }
   const steps = (c: ChatRow) => shell.store.views[c.id]?.steps.filter((s) => s.run === shell.store.views[c.id]?.runs.at(-1)?.id && s.state === 'done').length ?? 0;
-  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile)}${c.model ? `, ${modelName(c.model)}` : ''}`;
+  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile, c.harness)}${c.model ? `, ${modelName(c.model)}` : ''}`;
 </script>
 
 <div class="scroll">
@@ -80,6 +88,7 @@
         <span>{who.name}</span><small>{modelName(who.model)}</small>
       </button>
     </div>
+    <Unsent box="home" />
     <div class="list" bind:this={list}>
       <div class="c" style="opacity: {caret.on ? 1 : 0}; transform: translateY({caret.top}px); height: {caret.height}px"></div>
       {#each rows as x, i (x.id)}
@@ -174,7 +183,7 @@
   .row.work .s { color: var(--l2); }
   .e { color: var(--l3); font-size: 14px; text-align: right; }
   .row.gap { margin-top: 16px; }
-  .row.sel { background: var(--lit); padding-top: 16px; padding-bottom: 16px; }
+  .row.sel { scroll-margin-block: 16px var(--bottom); background: var(--lit); padding-top: 16px; padding-bottom: 16px; }
   .more { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 24px; padding-top: 8px; animation: un 180ms ease-out; cursor: default; }
   @keyframes un { from { opacity: 0; transform: translateY(-4px); } }
   .more p { flex: 1; color: var(--l2); font-size: 14px; line-height: 24px; max-width: 70ch; display: block; overflow-wrap: anywhere; }

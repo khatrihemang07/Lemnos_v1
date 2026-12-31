@@ -23,7 +23,6 @@ function setup(more: Partial<Standing> = {}) {
     refusal: () => null,
     savedFirst: () => false,
     companion: () => true,
-    checking: () => false,
     saw: vi.fn(),
     lost: vi.fn(),
     reached: vi.fn(),

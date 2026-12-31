@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { NOT_SAVED } from '../lib/contract';
+  import { carried } from '../lib/carry';
+  import { NOT_SAVED, notSaved } from '../lib/contract';
   import type { ActivityFilter, Client, MenuItem, Profile, RunRow, Step } from '../lib/contract';
   import Detail from './Detail.svelte';
   import { clock, dayName, dur, profileName } from './format';
@@ -43,8 +44,14 @@
   const nameOf = (f: Filter) => FILTERS.find((x) => x[0] === f)?.[1] ?? '';
   const menu = menus(() => client);
 
-  let filter = $state<Filter>('all');
-  let q = $state('');
+  const was = carried('activity', (): { filter: Filter; q: string; searching: boolean; selected: string | null } => ({
+    filter,
+    q,
+    searching,
+    selected,
+  }));
+  let filter = $state<Filter>(was?.filter ?? 'all');
+  let q = $state(was?.q ?? '');
   let runs = $state.raw<RunRow[]>([]);
   let counts = $state.raw<Partial<Record<ActivityFilter, number>>>({});
   let more = $state(false);
@@ -56,13 +63,13 @@
   /** A phone that never read it says so, rather than that reading failed. */
   let unsaved = $state('');
   let profiles = $state.raw<Profile[]>([]);
-  let selected = $state<string | null>(null);
+  let selected = $state<string | null>(was?.selected ?? null);
   let paged = $state(false);
   let detail = $state.raw<{ run: RunRow; steps: Step[]; answer: string; rev: number; older: boolean } | null>(null);
   let detailFailed = $state(false);
   let opened = $state<Record<string, boolean>>({});
   let all = $state(false);
-  let searching = $state(false);
+  let searching = $state(was?.searching ?? false);
   let sheet = $state(false);
   let time = $state(untrack(() => now()));
   let root = $state<HTMLElement>();
@@ -389,7 +396,7 @@
   {#if shown}
     <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} filter={asChat()} {q} now={time} {opened} bind:all oncopy={async (s) => copy((s.cut ? ((await whole(s.id)) ?? s) : s).command!)} older={shown.older} onolder={earlier} onall={allEarlier} onwhole={(id) => void whole(id)} />
   {:else if detailFailed && current}
-    <div class="ac-empty"><p role="alert">{client.device().away ? NOT_SAVED : 'Could not read this task.'}</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
+    <div class="ac-empty"><p role="alert">{client.device().away ? notSaved(client.device()) : 'Could not read this task.'}</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
   {:else if !current && loaded}
     <p class="ac-empty">{filter === 'app' ? 'App and device events are listed on the left.' : 'No task to show.'}</p>
   {/if}

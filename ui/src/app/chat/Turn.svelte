@@ -5,18 +5,20 @@
   import type { ChatRow, Step } from '../lib/contract';
   import { isShort, liveStep, type Turn } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, duration } from '../lib/words';
+  import { clock, counting, duration } from '../lib/words';
   import Files from './Files.svelte';
   import Markdown from './Markdown.svelte';
 
   let { turn, chat, tail, queued, column, beside, held = false }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string; /** A message below still waits, with its own Carry on. */ held?: boolean } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
+  /** Something is already on its way here: no second button for it. */
+  const asked = $derived([...shell.store.outbox.list, ...shell.store.outbox.sent].some((e) => e.input.chat === chat.id));
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
   const running = $derived(liveStep(turn.steps));
   const now = $derived(running?.step);
   const before = $derived(turn.steps.filter((s) => s.state !== 'working').slice(-2));
-  const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);
+  const took = (s: Step) => (s.ended ? duration(s.ended - s.began) : counting(shell.store.now - s.began));
   const stuck = $derived(tail && (chat.state === 'limited' || chat.state === 'waiting'));
   const reason = $derived((tail ? chat.reason : undefined) ?? (run?.outcome === 'working' ? undefined : run?.reason));
   const bad = $derived(run?.outcome === 'failed' || run?.outcome === 'limited' || run?.outcome === 'interrupted' || (tail && (chat.state === 'failed' || chat.state === 'limited')));
@@ -32,12 +34,17 @@
   }
 </script>
 
+{#snippet rest(message: string)}
+  <button class="btn whole" onclick={() => shell.store.wholeMessage(chat.id, message)}>Show the whole message</button>
+{/snippet}
+
 {#if turn.message?.from === 'user'}
   <div class="you" data-turn={turn.key}>{turn.message.text}</div>
+  {#if turn.message.cut}{@render rest(turn.message.id)}{/if}
   {#if turn.message.state === 'sent'}
     <p class="queued">
       {#if queued}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
-      {#if !queued && !shell.away}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
+      {#if !queued && !shell.away && !asked}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
     </p>
   {/if}
 {:else}
@@ -49,10 +56,11 @@
       </ul>
     {/if}
     {#if turn.message?.text}<Markdown text={turn.message.text} />{/if}
+    {#if turn.message?.cut}{@render rest(turn.message.id)}{/if}
     {#if live && shell.phone}
       <div class="liveb">
         <b>{running?.label ?? chat.step ?? 'Working'}</b>
-        <small>{#if now}{took(now)} on this step,{' '}{/if}{duration(shell.store.now - run!.began)} in all</small>
+        <small>{#if now}{took(now)} on this step,{' '}{/if}{counting(shell.store.now - run!.began)} in all</small>
         <div class="segs" role="img" aria-label="{before.length} steps done">
           {#each { length: Math.min(10, count) } as _, i (i)}<i></i>{/each}
         </div>
@@ -67,7 +75,7 @@
         <button class={shell.phone ? 'did' : 'btn'} onclick={showDid}>See what it did{#if shell.phone}{' '}({count} {count === 1 ? 'step' : 'steps'}){/if}</button>
       </div>
     {/if}
-    {#if tail && !shell.away && !shell.store.outbox.list.some((e) => e.input.chat === chat.id)}
+    {#if tail && !shell.away && !asked}
       {#if stuck}
         <div class="acts">
           {#if to}<button class="btn main" onclick={() => shell.give(chat.id)}>Give it to {to.name}</button>{/if}
@@ -87,6 +95,7 @@
 <style>
   .you { align-self: flex-end; max-width: min(80%, 70ch); background: var(--lit); color: var(--l1); border-radius: var(--r3); padding: 8px 16px; box-shadow: var(--shadow); white-space: pre-wrap; }
   .queued { align-self: flex-end; display: flex; align-items: center; gap: 12px; margin-top: -16px; font-size: 13px; color: var(--l3); }
+  .whole { align-self: flex-start; }
   .ai { color: var(--l2); }
   .short { align-self: flex-start; max-width: min(80%, 70ch); margin-left: -12px; background: var(--plane); border-radius: var(--r3); padding: 8px 12px; color: var(--l1); }
   .live { font-size: 14px; }

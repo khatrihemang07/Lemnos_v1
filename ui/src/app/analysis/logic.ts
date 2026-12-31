@@ -16,6 +16,25 @@ export const COLOR: Record<Harness, string> = {
 
 export const total = (d: Day) => Object.values(d.byHarness).reduce((a, n) => a + (n ?? 0), 0);
 
+const count = (by: Partial<Record<Harness, number | null>>) =>
+  Object.values(by).reduce<number>((a, n) => a + (n ?? 0), 0);
+
+/** A day's cost, of one AI or of all: never nothing spent where a cost was not given. */
+export function spent(d: Day, harness?: Harness): string {
+  const runs = harness ? (d.runsBy[harness] ?? 0) : d.runs;
+  const unpriced = harness ? (d.unpricedBy[harness] ?? 0) : count(d.unpricedBy);
+  if (!runs) return '–';
+  if (unpriced >= runs) return 'not given';
+  const sum = usd(harness ? (d.byHarness[harness] ?? 0) : total(d));
+  return unpriced ? `${sum} and ${unpriced} without a cost` : sum;
+}
+
+/** Of the days that have a cost. */
+export function average(days: Day[]): number | undefined {
+  const priced = days.filter((d) => d.runs > count(d.unpricedBy));
+  return priced.length ? priced.reduce((a, d) => a + total(d), 0) / priced.length : undefined;
+}
+
 const iso = (ts: number) => {
   const d = new Date(ts);
   const two = (n: number) => String(n).padStart(2, '0');
@@ -30,7 +49,7 @@ export function byDays(days: Day[], count: number, now = Date.now()): Day[] {
     const d = new Date(now);
     d.setDate(d.getDate() - (count - 1 - i));
     const day = iso(d.getTime());
-    return held.get(day) ?? { day, runs: 0, byHarness: {} };
+    return held.get(day) ?? { day, runs: 0, byHarness: {}, runsBy: {}, unpricedBy: {} };
   });
 }
 
@@ -48,9 +67,11 @@ export function costHead(
   if (day) {
     const n = dayName(dayTime(day.day), now);
     const when = n === 'Today' || n === 'Yesterday' ? n.toLowerCase() : `on ${n}`;
-    const unpriced = day.runs && !ORDER.some((h) => day.byHarness[h]);
-    const spent = unpriced ? 'cost not given' : about(total(day), r.estimated);
-    return sentence(`${spent}${who} ${when}, for ${plural(day.runs, 'task')}.`);
+    const unpriced = count(day.unpricedBy);
+    const none = day.runs > 0 && unpriced >= day.runs;
+    const cost = none ? 'cost not given' : about(total(day), r.estimated);
+    const rest = !none && unpriced ? `, ${unpriced} without a cost` : '';
+    return sentence(`${cost}${who} ${when}, for ${plural(day.runs, 'task')}${rest}.`);
   }
   const per =
     days === 7 ? ['this week', 'last week'] : ['in the last 30 days', 'in the 30 days before'];
@@ -67,12 +88,15 @@ export function costHead(
 
 export function dayLabel(d: Day, estimated: boolean, now = Date.now()): string {
   const name = dayName(dayTime(d.day), now);
-  const parts = ORDER.filter((h) => d.byHarness[h]);
   if (!d.runs) return `${name}: no tasks`;
-  const count = plural(d.runs, 'task');
-  if (!parts.length) return `${name}: ${count}, no cost given`;
-  return `${name}: ${about(total(d), estimated)}, ${count}. ${parts
-    .map((h) => `${HARNESS_NAMES[h]} ${usd(d.byHarness[h] ?? 0)}`)
+  const tasks = plural(d.runs, 'task');
+  const unpriced = count(d.unpricedBy);
+  if (unpriced >= d.runs) return `${name}: ${tasks}, no cost given`;
+  const rest = unpriced ? ` and ${unpriced} without a cost` : '';
+  return `${name}: ${about(total(d), estimated)}${rest}, ${tasks}. ${ORDER.filter(
+    (h) => d.runsBy[h],
+  )
+    .map((h) => `${HARNESS_NAMES[h]} ${spent(d, h)}`)
     .join(', ')}`;
 }
 

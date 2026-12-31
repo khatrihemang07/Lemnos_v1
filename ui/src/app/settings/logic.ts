@@ -1,3 +1,4 @@
+import type { NoticeStatus } from '../../lib/client/transport';
 import type { AiTarget, CoreSettings } from './engine';
 
 export type SectionId =
@@ -25,16 +26,6 @@ export const GROUPS: SectionId[][] = [
   ['general', 'look', 'notify'],
   ['data', 'about'],
 ];
-/** Built, but not offered until the engine sends notifications. */
-const HIDDEN = new Set([
-  'notify',
-  'soundWhenDone',
-  'notifyDone',
-  'notifyNeeds',
-  'notifyFailed',
-  'quiet',
-]);
-export const offered = (id: string) => !HIDDEN.has(id);
 export const titleOf = (id: SectionId) => SECTIONS.find(([s]) => s === id)?.[1] ?? '';
 
 // [section, row, label, other words]
@@ -54,6 +45,7 @@ const INDEX: [SectionId, string, string, string][] = [
   ['devices', 'list', 'Paired devices', 'remove phone ipad pixel rename'],
   ['devices', 'pair', 'Pair a device', 'code phone add'],
   ['devices', 'browser', 'Browser access', 'ipad computer tailscale address'],
+  ['notify', 'notices', 'Notifications on this device', 'alerts allow permission battery'],
   ['notify', 'notifyDone', 'When a task is done', 'notification'],
   ['notify', 'notifyNeeds', 'When a task needs you', 'notification'],
   ['notify', 'notifyFailed', 'When a task fails', 'notification error'],
@@ -67,12 +59,23 @@ const INDEX: [SectionId, string, string, string][] = [
   ['about', 'licences', 'Licences', 'license open source fonts'],
 ];
 
-export function findSettings(q: string, phone: boolean) {
+/** The kind of device the interface runs on: notices are for the two apps. */
+export type Kind = 'mac' | 'android' | 'browser';
+
+/** Whether a device of this kind has the row. */
+function has(kind: Kind, section: SectionId, row: string): boolean {
+  if (row === 'soundWhenDone') return kind === 'mac';
+  // Opening at login is the Mac's own matter.
+  if (row === 'openAtLogin') return kind !== 'browser';
+  return section !== 'notify' || kind !== 'browser';
+}
+
+export function findSettings(q: string, phone: boolean, kind: Kind = phone ? 'android' : 'mac') {
   const w = q.trim().toLowerCase();
   if (!w) return [];
   return INDEX.filter(
     ([section, row, name, more]) =>
-      offered(row) &&
+      has(kind, section, row) &&
       !(phone && (section === 'keys' || row === 'nav')) &&
       `${name} ${more} ${titleOf(section)}`.toLowerCase().includes(w),
   )
@@ -102,7 +105,6 @@ export function profileProblems(f: ProfileForm, taken: string[]): ProfileErrors 
   if (name) errors.name = name;
   if (f.harness === 'address') {
     if (!/^https?:\/\/[^\s/]+/i.test(f.url.trim())) errors.url = 'Start with https:// or http://';
-    if (!f.key.trim()) errors.key = 'Paste the key.';
   } else if (f.harness === 'claude' && f.account !== 'own' && !f.path.trim()) {
     errors.path = `Say where the ${f.account === 'token' ? 'file' : 'folder'} is.`;
   }
@@ -139,3 +141,18 @@ export const summaryOf = {
     return `${n === 3 ? 'All on' : `${n} of 3 on`}${s.quietHours ? ', quiet at night' : ''}`;
   },
 };
+
+/** What the Settings list says of notices: this device's state, then what is told. */
+export function noticeSummary(
+  kind: Kind,
+  status: NoticeStatus | null,
+  s: Parameters<typeof summaryOf.notify>[0],
+): string {
+  if (kind === 'browser') return 'Mac and phone apps';
+  if (!status) return '';
+  if (!status.on) return `Off on this ${kind === 'mac' ? 'Mac' : 'phone'}`;
+  if (status.permission === 'unavailable') return 'Not available here';
+  if (status.permission === 'denied' || status.restricted) return 'Held back by the system';
+  if (status.permission === 'prompt') return 'Not allowed yet';
+  return summaryOf.notify(s);
+}

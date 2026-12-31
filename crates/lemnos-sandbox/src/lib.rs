@@ -73,6 +73,32 @@ pub fn engine(
     Ok(engine)
 }
 
+/// The Sandbox as the apps and the dev server run it: AI, chats, models and accounts are all
+/// made up, and there is nothing to hand it that could start a real tool. The host calls
+/// [`start`].
+pub fn invented(
+    data_dir: impl Into<PathBuf>,
+    platform: Platform,
+    version: &str,
+    device_name: &str,
+) -> Result<Engine, AppError> {
+    let data_dir = data_dir.into();
+    // What an earlier build may have asked real tools and kept.
+    let _ = std::fs::remove_file(data_dir.join("ai-models.json"));
+    let ai = Arc::new(SampleAi::new(PACE));
+    open(
+        data_dir,
+        platform,
+        version,
+        device_name,
+        ai,
+        Chats::Invented,
+    )
+}
+
+/// How long the made-up AI takes over an answer.
+const PACE: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// As [`engine`], with no module started yet: the host calls [`start`].
 pub fn open(
     data_dir: impl Into<PathBuf>,
@@ -105,11 +131,16 @@ pub fn open(
     let engine = Engine::open_with_ai(data_dir, modules, device, ai)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
-            engine.sample_enable(id)?;
+            if let Err(e) = engine.sample_enable(id) {
+                eprintln!("could not turn on a sample module: {e}");
+            }
         }
     }
     if invented {
-        sample_chat::past(&engine)?;
+        // Sample data never stops an app from starting.
+        if let Err(e) = sample_chat::past(&engine) {
+            eprintln!("could not make the invented chats: {e}");
+        }
     } else {
         sample_chat::unmark(engine.data_dir());
     }

@@ -97,6 +97,7 @@ impl AiRunner for SampleAi {
             .into())
     }
 
+    /// Claude has a long list of models and Command Code none, so that both are seen.
     fn about(&self, _connection: &str, target: &AiTarget) -> AiAbout {
         let offered = |names: &[&str]| names.iter().map(|&n| n.to_owned()).collect();
         match target {
@@ -105,13 +106,16 @@ impl AiRunner for SampleAi {
                 ..
             } => AiAbout {
                 account: Some("sam@example.com".into()),
-                models: Vec::new(),
+                models: (1..=18).map(|n| format!("sample-model-{n:02}")).collect(),
             },
-            AiTarget::Tool { .. } => AiAbout {
-                account: None,
+            AiTarget::Tool {
+                tool: AiTool::Codex,
+                ..
+            } => AiAbout {
+                account: Some("robin@example.com".into()),
                 models: offered(&["sample-small", "sample-large"]),
             },
-            AiTarget::Endpoint { .. } => AiAbout::default(),
+            AiTarget::Tool { .. } | AiTarget::Endpoint { .. } => AiAbout::default(),
         }
     }
 

@@ -1,7 +1,13 @@
 // A pretend engine behind the real client: chats, Activity, Analysis and Settings on invented
 // data. For the dev page and the tests.
 import { CONTRACT } from '../../lib/client/bindings';
-import type { DeviceInfo, Saved, Transport } from '../../lib/client/transport';
+import type {
+  DeviceInfo,
+  NoticeStatus,
+  Notices,
+  Saved,
+  Transport,
+} from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import { fakeClient as activityFake } from '../activity/fake';
 import type { CoreSettings } from '../settings/engine';
@@ -61,6 +67,8 @@ export function fakeTransport(options: Options = {}) {
     removing: false,
     /** Acts arrive and are run, and their answers are lost. */
     swallow: false,
+    /** The connection goes as soon as an act is answered: what follows fails, or never ends. */
+    after: '' as '' | 'silent' | 'hang',
     /** No AI is set up. */
     noProfiles: false,
     /** When set, Command Code offers this many models. */
@@ -172,8 +180,66 @@ export function fakeTransport(options: Options = {}) {
     return out;
   }
 
+  const opening = new Set<(chat: string) => void>();
+  const changing = new Set<() => void>();
+  /** The device's side of notices, and what the interface has said to it. */
+  const notices = {
+    status: { on: false, permission: 'prompt', restricted: false, exempt: false } as NoticeStatus,
+    /** How often Android's question about the background was opened. It is answered yes. */
+    asked: 0,
+    /** What the person answers when asked. */
+    answer: 'granted' as NoticeStatus['permission'],
+    set: [] as boolean[],
+    shown: [] as (string | null)[],
+    tapped: null as string | null,
+    opens: [] as boolean[],
+    tap(chat: string) {
+      notices.tapped = chat;
+      for (const l of opening) l(chat);
+    },
+    changed() {
+      for (const l of changing) l();
+    },
+  };
+  const controls: Notices = {
+    async status(on) {
+      if (on !== undefined) {
+        notices.set.push(on);
+        const { permission } = notices.status;
+        notices.status = {
+          ...notices.status,
+          on,
+          permission: on && permission === 'prompt' ? notices.answer : permission,
+        };
+      }
+      return { ...notices.status };
+    },
+    shown: (chat) => void notices.shown.push(chat),
+    async opened() {
+      const chat = notices.tapped;
+      notices.tapped = null;
+      return chat;
+    },
+    async openSettings(background) {
+      notices.opens.push(background);
+    },
+    async askExemption() {
+      notices.asked++;
+      notices.status = { ...notices.status, exempt: true };
+    },
+    onOpen(listener) {
+      opening.add(listener);
+      return () => opening.delete(listener);
+    },
+    onChanged(listener) {
+      changing.add(listener);
+      return () => changing.delete(listener);
+    },
+  };
+
   const transport: Transport = {
     host: options.host ?? false,
+    notices: options.host || device.platform === 'android' ? controls : undefined,
     shown: () => calls.push(['shown', null]),
     device: async () => ({ ...device }),
     async send(method, params) {
@@ -182,6 +248,12 @@ export function fakeTransport(options: Options = {}) {
       // A phone or browser keeps its own look, whether or not the Mac answers.
       if (ownLook(method, params)) return answer(method, params);
       if (state.silent) throw unreachable;
+      if (
+        state.after === 'hang' &&
+        method !== 'module_act' &&
+        calls.some((c) => c[0] === 'module_act')
+      )
+        return new Promise(() => {});
       if (state.removing) {
         Object.assign(device, { role: 'none', removed: true, canPair: true });
         throw { code: 'not_paired', message: 'This device is not paired with your Mac.' };
@@ -198,6 +270,7 @@ export function fakeTransport(options: Options = {}) {
           };
         });
       const value = await answer(method, params);
+      if (state.after === 'silent' && method === 'module_act') state.silent = true;
       if (state.swallow && method === 'module_act')
         throw {
           code: 'unconfirmed',
@@ -243,6 +316,7 @@ export function fakeTransport(options: Options = {}) {
   };
   return {
     transport,
+    notices,
     chats,
     device,
     calls,

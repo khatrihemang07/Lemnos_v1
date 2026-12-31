@@ -4,7 +4,7 @@ One Mac with 8 GB, often shared by several sessions. These rules come from measu
 
 ## Commands
 
-`make help` lists them. `make verify` runs every check and is run before merging. `make serve` starts the dev server with invented data. `make build` and `make android` build the signed apps (see `docs/releasing.md` for the one-time setup).
+`make help` lists them. `make verify` runs every check and is run before merging. `make serve` starts the dev server with invented data; with `ARGS=--browser`, after `pnpm -C ui build:sandbox`, browser access can be turned on in its Settings and is served over Tailscale on the Sandbox's port (turn it off again before quitting). `make build` and `make android` build the signed apps (see `docs/releasing.md` for the one-time setup).
 
 ## One heavy step at a time
 

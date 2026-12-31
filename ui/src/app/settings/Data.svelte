@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { carried } from '../lib/carry';
   import Sheet from '../activity/Sheet.svelte';
   import Choice from './Choice.svelte';
   import type { CoreSettings } from './engine';
@@ -7,8 +8,9 @@
   import type { Model } from './model.svelte';
 
   let { model, phone, lit }: { model: Model; phone: boolean; lit: string | null } = $props();
-  let wiping = $state(false);
-  let typed = $state('');
+  const was = carried('wipe', (): { wiping: boolean; typed: string } => ({ wiping, typed }));
+  let wiping = $state(was?.wiping ?? false);
+  let typed = $state(was?.typed ?? '');
   let exporting = $state(false);
   let input = $state<HTMLInputElement>();
   const ok = $derived(typed.trim().toLowerCase() === 'delete');
@@ -18,7 +20,9 @@
     exporting = true;
     await model.attempt(async () => {
       const where = await model.client.act('export', {});
-      model.toast(typeof where === 'string' ? `Exported to ${where}` : 'Exported');
+      // From a browser the file is on the Mac, not here.
+      const there = model.client.device().companion ? 'on your Mac ' : '';
+      model.toast(typeof where === 'string' ? `Exported ${there}to ${where}` : 'Exported');
     });
     exporting = false;
   }
@@ -35,7 +39,7 @@
     await model.attempt(async () => {
       await model.client.act('deleteAll', {});
       model.storage = await model.engine.call('storage_info', null);
-      model.toast('All chats and activity deleted');
+      model.toast('All chats and what the AI did in them deleted');
     });
   }
 </script>
@@ -59,11 +63,11 @@
   <h2>Your data</h2>
   <div class="se-card">
     <div class="se-row" class:se-lit={lit === 'export'} data-row="export">
-      <div class="se-txt"><span class="se-name">Export</span><span class="se-help">One file with your chats and activity</span></div>
+      <div class="se-txt"><span class="se-name">Export</span><span class="se-help">One file with your chats and what the AI did in them</span></div>
       <button class="se-btn" aria-disabled={exporting || undefined} onclick={() => !exporting && exportAll()}>Export</button>
     </div>
     <div class="se-row" class:se-lit={lit === 'wipe'} data-row="wipe">
-      <div class="se-txt"><span class="se-name">Delete all</span><span class="se-help">Chats and activity. Your files are not touched</span></div>
+      <div class="se-txt"><span class="se-name">Delete all</span><span class="se-help">Every chat and what the AI did in it. Your files are not touched</span></div>
       <button class="se-btn se-danger" onclick={openWipe}>Delete all</button>
     </div>
   </div>
@@ -72,7 +76,7 @@
 {#if wiping}
   <Sheet title="Delete all" {phone} onclose={() => (wiping = false)}>
     <form class="se-sheet se-form" onsubmit={wipe}>
-      <p>This deletes every chat and all activity on this Mac. It cannot be undone. Your files are not touched.</p>
+      <p>This deletes every chat on this Mac, with everything the AI did in it. It cannot be undone. Your files, earlier exports and the list of app and device events stay.</p>
       <label class="se-field"><span>Type "delete" to confirm</span><input bind:this={input} bind:value={typed} type="text" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
       <button type="submit" class="se-btn se-danger se-wide" disabled={!ok}>Delete all</button>
     </form>

@@ -14,6 +14,7 @@ export const row = (more: Partial<ChatRow> = {}): ChatRow => ({
   latest: 'Done.',
   at: 1000,
   stepsWorking: 0,
+  running: 0,
   open: false,
   ...more,
 });

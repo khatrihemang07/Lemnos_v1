@@ -51,6 +51,7 @@ export type ChatRow = {
 	resetsAt?: number | null,
 	reason?: string | null,
 	open: boolean,
+	running: number,
 	asks?: Ask | null,
 };
 
@@ -250,4 +251,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "171f09f0f991";
+export const CONTRACT = "533378f24f37";

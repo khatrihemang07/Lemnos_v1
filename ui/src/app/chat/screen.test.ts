@@ -87,6 +87,13 @@ describe('the conversation', () => {
     expect(button.getAttribute('aria-label')).toBe('Go to the latest');
     expect(button.hasAttribute('inert')).toBe(true);
     Object.defineProperty(talk, 'scrollHeight', { value: 2000, configurable: true });
+    talk.scrollTop = 2000;
+    await fireEvent.scroll(talk);
+    // A note below took room before the scroll was told of: nobody scrolled away.
+    Object.defineProperty(talk, 'scrollHeight', { value: 2100, configurable: true });
+    await fireEvent.scroll(talk);
+    expect(button.hasAttribute('inert')).toBe(true);
+    Object.defineProperty(talk, 'scrollHeight', { value: 2000, configurable: true });
     talk.scrollTop = 0;
     await fireEvent.scroll(talk);
     expect(button.hasAttribute('inert')).toBe(false);

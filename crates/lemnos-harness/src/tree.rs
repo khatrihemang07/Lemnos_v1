@@ -57,6 +57,8 @@ pub(crate) struct Tree {
     root: i32,
     /// Every descendant seen, the tool included, by id and when it started.
     known: HashMap<i32, String>,
+    /// The parent of each descendant at the last look.
+    parents: HashMap<i32, i32>,
     /// Long after the fact a group whose leader is gone may have been formed anew, so it says
     /// nothing.
     late: bool,
@@ -75,6 +77,7 @@ impl Tree {
                 .filter(usable)
                 .map(|p| (p.pid, p.began.clone()))
                 .collect(),
+            parents: HashMap::new(),
             late: true,
         }
     }
@@ -104,6 +107,7 @@ impl Tree {
         Self {
             root,
             known,
+            parents: HashMap::new(),
             late: false,
         }
     }
@@ -172,10 +176,26 @@ impl Tree {
             Some(p) => p.began == *began,
             None => led.contains(&pid),
         });
+        self.parents = all
+            .iter()
+            .filter(|p| found.contains(&p.pid))
+            .map(|p| (p.pid, p.parent))
+            .collect();
         all.iter()
             .filter(|p| found.contains(&p.pid) && !p.zombie)
             .map(|p| (p.pid, p.group))
             .collect()
+    }
+
+    /// How many commands `work` is, as of the last look: one is a process and all it started.
+    /// Those of one group whose parent has gone are one, too.
+    pub fn commands(&self, work: &[(i32, i32)]) -> usize {
+        let pids: HashSet<i32> = work.iter().map(|&(pid, _)| pid).collect();
+        work.iter()
+            .filter(|(pid, _)| self.parents.get(pid).is_none_or(|p| !pids.contains(p)))
+            .map(|&(_, group)| group)
+            .collect::<HashSet<_>>()
+            .len()
     }
 
     /// Each process, and the whole group of each that leads one.

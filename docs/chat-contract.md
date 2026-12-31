@@ -76,7 +76,7 @@ type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean
   profile: string; harness: Harness; model?: string; chosen?: string; folder: string; latest: string; at: number; began?: number
   step?: string; stepsWorking: number; queuePlace?: number; resetsAt?: number; reason?: string
-  open: boolean; asks?: { id: string; questions: Question[] } }
+  open: boolean; running: number; asks?: { id: string; questions: Question[] } }
 type ChatView = { chat: ChatRow; rev: number; messages: Message[]; runs: RunRow[]; steps: Step[]; older: boolean; olderMessages: boolean; more: boolean }
 type Message = { id: string; rev: number; from: 'user' | 'ai'; text: string; at: number; run?: string; harness?: Harness; state: 'sent' | 'writing' | 'done'; cut: boolean }
 type Step = StepReport & { id: string; run: string; rev: number; began: number; ended?: number; trimmed: boolean; cut: boolean }
@@ -156,3 +156,5 @@ When a question ends, the run gets one step for each of its questions, and none 
 **A step a Stop ended** is `failed`, also where the tool calls it completed (Command Code); in a stopped run the interface says "stopped", quietly. Steps finished before stay `done`.
 
 **Closing.** `close` is refused while the chat works. Deleting a chat, giving it to another profile and archiving it close its tool; `stop` does not. `archive` with `on` is refused while the chat works (also while it asks) or is queued. `Runner::close` leaves alone a tool with a turn under way that was not asked to stop, so a late close never ends a newer turn; to close a working one, stop its handle first. `ChatRow.open` says whether it is open.
+
+**Commands left running.** A Stop in Command Code or Claude ends the turn, not a command the tool already put in the background; Command Code's own terminal does the same. `ChatRow.running` (from `Runner::running`) counts those of a chat at rest: a process with all it started is one, the tool's own servers are none, and it is 0 while the chat works. A stopped chat says "1 command is still running" with "End it", which is `close`: they go with the tool, and the next message opens it again.

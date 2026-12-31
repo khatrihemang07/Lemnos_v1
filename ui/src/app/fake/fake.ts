@@ -467,7 +467,9 @@ export class FakeClient implements Client {
   #close(id: string): void {
     this.#used.delete(id);
     const chat = this.#chats.find((c) => c.row.id === id);
-    if (chat) chat.row.open = false;
+    if (!chat) return;
+    chat.row.open = false;
+    chat.row.running = 0;
   }
 
   /** One quiet step for each question, with what was answered. */
@@ -550,6 +552,7 @@ export class FakeClient implements Client {
         at: this.#now(),
         stepsWorking: 0,
         open: false,
+        running: 0,
         ...row,
       },
       messages: [],
@@ -679,6 +682,8 @@ export class FakeClient implements Client {
     // Given and never taken in: it waits again.
     for (const m of job.said.splice(0)) Object.assign(m, { run: undefined, rev: ++this.#rev });
     this.#jobs.delete(c.row.id);
+    // As the real one: what it had put in the background goes on.
+    c.row.running = outcome === 'stopped' && c.row.harness === 'commandCode' ? 1 : 0;
     const working = c.steps.find((s) => s.run === job.run.id && s.state === 'working');
     if (working)
       Object.assign(working, {

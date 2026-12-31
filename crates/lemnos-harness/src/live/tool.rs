@@ -398,6 +398,7 @@ impl Running<'_> {
         // Codex leaves a command running when its turn is interrupted.
         if matches!(end, End::Stopped) && self.tool.profile.harness == Harness::Codex {
             self.end_started();
+            self.look();
         }
         let Some(mut working) = self.working.take() else {
             return;
@@ -532,23 +533,28 @@ impl Running<'_> {
         }
         self.own.retain(|pid| pids.contains(pid));
         // A child of its own group is work it started, unless it is a server of the tool's.
-        let work = alive.iter().any(|&(pid, group)| {
+        let mut work = alive;
+        work.retain(|&(pid, group)| {
             pid != root && group != root && !self.own.contains(&pid) && !self.own.contains(&group)
         });
+        let commands = u32::try_from(open.tree.commands(&work)).unwrap_or(u32::MAX);
         let processes = open.tree.seen();
         let changed = {
             let mut state = lock(&self.tool.state);
             let mut freed = false;
+            let mut counted = false;
             if let Some(seat) = &mut state.seat {
-                let busy = self.background || work;
+                let busy = self.background || !work.is_empty();
                 if seat.busy && !busy {
                     // Idle is counted from when its work ended.
                     seat.idle_since = Instant::now();
                     freed = !seat.in_turn;
                 }
                 seat.busy = busy;
+                counted = seat.commands != commands;
+                seat.commands = commands;
             }
-            let changed = state.processes != processes;
+            let changed = counted || state.processes != processes;
             state.processes.clone_from(&processes);
             (changed, freed)
         };

@@ -354,11 +354,12 @@ fn what_a_turn_left_running_keeps_the_tool_and_goes_with_a_stop() {
     assert!(handle.left());
     thread::sleep(Duration::from_secs(1));
     assert_eq!(runner.open(), ["a"], "a child at work is not idle");
+    assert_eq!(runner.running(), [("a".to_owned(), 1)]);
     handle.stop();
     handle.wait();
     let server = read(&world.path("bin/server"));
     until("the server is gone", || !alive(&server));
-    assert!(runner.open().is_empty());
+    assert!(runner.open().is_empty() && runner.running().is_empty());
 }
 
 #[test]
@@ -684,6 +685,7 @@ fn a_stop_ends_what_the_turn_started_and_leaves_what_earlier_ones_did() {
         "the turn's command"
     );
     assert!(alive(&read(&world.path("bin/kept"))), "the earlier one");
+    assert_eq!(runner.running(), [("a".to_owned(), 1)]);
     runner.close_all();
     assert!(!alive(&read(&world.path("bin/kept"))));
 }
@@ -701,6 +703,7 @@ while read -r line; do
     case $line in *forever*) asked=$id; continue;;
     *waits*) asked=$id; held=1
       up '{"sessionUpdate":"tool_call","toolCallId":"w0","title":"Shell: ls","kind":"execute","status":"completed","rawInput":{"command":"ls"}}'
+      set -m; /bin/sh -c 'sleep 60; echo over' >/dev/null 2>&1 & echo $! > "$(dirname "$0")/kept"; set +m
       up '{"sessionUpdate":"tool_call","toolCallId":"w1","title":"Shell: sleep 60","kind":"execute","status":"pending","rawInput":{"command":"sleep 60"}}'
       continue;;
     *answer*) up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Noted."}}'
@@ -815,5 +818,13 @@ fn a_step_a_stop_ended_did_not_finish() {
     let of = |key: &str| steps.iter().rfind(|s| s.key == key).unwrap().state;
     assert!(steps.iter().all(|s| s.key != "w0"), "{all:?}");
     assert_eq!(of("w1"), StepState::Failed, "{all:?}");
-    runner.close_all();
+    // As in its terminal, a command in the background goes on: a shell and its child are one.
+    let kept = read(&world.path("bin/kept"));
+    assert!(alive(&kept));
+    until("it is counted", || {
+        runner.running() == [("a".to_owned(), 1)]
+    });
+    runner.close("a");
+    until("it is ended", || !alive(&kept));
+    assert!(runner.running().is_empty());
 }

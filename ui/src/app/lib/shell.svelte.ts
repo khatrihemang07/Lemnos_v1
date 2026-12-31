@@ -1,5 +1,6 @@
 // Where the user is and what is open. Every screen acts through this, so the Mac and the phone
 // do the same things.
+import { named } from './models';
 import { getContext, setContext } from 'svelte';
 import type { CoreSettings } from '../settings/engine';
 import { chatItems, taker } from './actions';
@@ -348,8 +349,8 @@ export class Shell {
     return this.store.profiles.map((p) => ({
       label: p.name,
       check: p.id === now.id,
-      sub: p.models.map((model) => ({
-        label: model,
+      sub: named(p.models).map(({ id: model, name, full }) => ({
+        label: full ?? name,
         check: p.id === now.id && model === now.model,
         run: () => this.choose(key, p.id, model),
       })),

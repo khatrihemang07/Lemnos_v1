@@ -1,5 +1,6 @@
 <!-- The phone's open chat, over the screen it came from. -->
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -62,7 +63,7 @@
         {#if stopping}<i></i>{:else}<Icon name="send" />{/if}
       </button>
     </div>
-    <button class="ainame" data-who="chat" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {who.model}</button>
+    <button class="ainame" data-who="chat" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {modelName(who.model)}</button>
   </div>
 </section>
 

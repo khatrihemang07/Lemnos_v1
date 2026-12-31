@@ -1,5 +1,6 @@
 <!-- The phone's new chat page. What is typed also finds chats. -->
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
   import { useShell } from '../lib/shell.svelte';
@@ -43,7 +44,7 @@
   <div class="body">
     <textarea bind:this={box} aria-label="Message" placeholder="What should it do?" value={text} oninput={typed}></textarea>
     <div class="chips">
-      <button class="chip" data-who="chat" onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {who.model}</button>
+      <button class="chip" data-who="chat" onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {modelName(who.model)}</button>
       <button class="chip" data-folder onclick={() => shell.show(shell.folderItems(), 0, 0, 'Work folder')}>Folder: {shell.folder}</button>
     </div>
     {#if found.length}

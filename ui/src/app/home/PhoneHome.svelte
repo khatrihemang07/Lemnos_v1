@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import { useShell } from '../lib/shell.svelte';
   import AwayNote from '../states/AwayNote.svelte';
   import { groups, headline } from '../lib/words';
@@ -23,7 +24,7 @@
   <AwayNote />
   <div class="askline">
     <button class="line" disabled={shell.away} onclick={() => shell.fresh()}>Find or ask anything</button>
-    <button class="who" data-who="home" onclick={(e) => shell.pickProfile('home', e.currentTarget)}><span>{who.name}</span><span>{who.model}</span></button>
+    <button class="who" data-who="home" onclick={(e) => shell.pickProfile('home', e.currentTarget)}><span>{who.name}</span><span>{modelName(who.model)}</span></button>
   </div>
   {#each lists as list, i (list[0]!.id)}
     {#each list as c, j (c.id)}<Row chat={c} gap={i > 0 && j === 0} />{/each}

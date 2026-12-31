@@ -1,5 +1,6 @@
 <!-- Three questions, each answered in its heading: what it cost, which AI, what went wrong. -->
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import { onMount, untrack } from 'svelte';
   import { cost, dayName, dur, HARNESS_NAMES, plural, usd } from '../activity/format';
   import { OUTCOMES } from '../activity/logic';
@@ -76,7 +77,7 @@
   }
 
   const facts = (r: RunRow): [string, string][] => [
-    ['AI', `${HARNESS_NAMES[r.harness]}${r.model ? `, ${r.model}` : ''}`],
+    ['AI', `${HARNESS_NAMES[r.harness]}${r.model ? `, ${modelName(r.model)}` : ''}`],
     ['Day', dayName(r.began, time)],
     ['Time', dur(took(r))],
     ['Cost', cost(r.usage?.usd, !!r.usage?.estimated)],

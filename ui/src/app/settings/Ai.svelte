@@ -8,6 +8,8 @@
   import type { AiConnection, AiTool } from './engine';
   import { accountLine, type ProfileErrors, type ProfileForm, profileProblems } from './logic';
   import type { Model } from './model.svelte';
+  import { CHIPS, modelName } from '../lib/models';
+  import ModelList from './ModelList.svelte';
   import RenameSheet from './RenameSheet.svelte';
 
   let { model, phone, lit }: { model: Model; phone: boolean; lit: string | null } = $props();
@@ -20,6 +22,7 @@
   let testing = $state<Record<string, boolean>>({});
   let chosen = $state<string | null>(null);
   let renaming = $state<string | null>(null);
+  let picking = $state<string | null>(null);
   let root = $state<HTMLElement>();
 
   const all = $derived(model.ai?.connections ?? []);
@@ -29,6 +32,7 @@
   ].filter((g) => g.list.length));
   const sheeted = $derived(all.find((c) => c.id === chosen));
   const renamed = $derived(all.find((c) => c.id === renaming));
+  const picked = $derived(all.find((c) => c.id === picking));
 
   const modelsOf = (c: AiConnection) => c.models ?? model.profiles.find((p) => p.id === c.id)?.models ?? [];
   const modelOf = (c: AiConnection) => c.target.model || (c.target.kind === 'tool' ? modelsOf(c)[0] : '') || '';
@@ -157,7 +161,7 @@
   <fieldset class={cls}>
     <legend class="se-sr">{legend}</legend>
     {#each options as [v, label] (v)}
-      <label title={label}><input type="radio" {name} value={v} checked={v === value} onchange={() => pick(v)} /><span>{label}</span></label>
+      <label title={v}><input type="radio" {name} value={v} checked={v === value} onchange={() => pick(v)} /><span>{label}</span></label>
     {/each}
   </fieldset>
 {/snippet}
@@ -211,7 +215,7 @@
     <section class="se-group" class:se-lit={lit === 'default' || lit === 'ais'} data-row="default">
       {#each all as c (c.id)}
         <button class="se-row se-tap" data-act="profile" data-k="profile-{c.id}" aria-haspopup="dialog" onclick={() => (chosen = c.id)}>
-          <span class="se-txt"><span class="se-name">{c.name}</span><span class="se-help se-one">{accountLine(c.target, c.account)}{modelOf(c) ? `, ${modelOf(c)}` : ''}</span></span>
+          <span class="se-txt"><span class="se-name">{c.name}</span><span class="se-help se-one">{accountLine(c.target, c.account)}{modelOf(c) ? `, ${modelName(modelOf(c))}` : ''}</span></span>
           {#if c.isDefault}<span class="se-isdef">Default</span>{/if}
         </button>
       {:else}
@@ -232,8 +236,12 @@
             {#each g.list as c (c.id)}
               <div class="se-row" data-prof={c.id}>
                 <div class="se-txt"><span class="se-name">{c.name}</span><span class="se-help">{accountLine(c.target, c.account)}{@render status(c)}</span></div>
-                {#if c.target.kind === 'tool' && modelsOf(c).length}
-                  {@render radios(`model-${c.id}`, `Default model for ${c.name}`, 'se-seg se-wrap', modelsOf(c).map((m) => [m, m]), modelOf(c), (m) => void save(c, { model: m }))}
+                {#if c.target.kind === 'tool' && modelsOf(c).length > CHIPS}
+                  <button class="se-btn se-model" data-k="model-{c.id}" aria-label="Default model for {c.name}: {modelName(modelOf(c))}" aria-haspopup="dialog" title={modelOf(c)} onclick={() => (picking = c.id)}>
+                    <span>{modelName(modelOf(c))}</span><svg class="se-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" /></svg>
+                  </button>
+                {:else if c.target.kind === 'tool' && modelsOf(c).length}
+                  {@render radios(`model-${c.id}`, `Default model for ${c.name}`, 'se-seg se-wrap', modelsOf(c).map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
                 {/if}
                 <span class="se-tail">
                 <button class="se-btn" data-k="test-{c.id}" aria-label="Test {c.name}" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : 'Test'}</button>
@@ -268,8 +276,10 @@
   {@const c = sheeted}
   <Sheet title={c.name} {phone} onclose={() => (chosen = null)}>
     <div class="se-sheet se-prof">
-      {#if c.target.kind === 'tool' && modelsOf(c).length}
-        {@render radios('pm', `Model for ${c.name}`, 'se-radios', modelsOf(c).map((m) => [m, m]), modelOf(c), (m) => void save(c, { model: m }))}
+      {#if c.target.kind === 'tool' && modelsOf(c).length > CHIPS}
+        <button class="se-btn se-wide" aria-haspopup="dialog" onclick={() => { chosen = null; picking = c.id; }}>Model: {modelName(modelOf(c))}</button>
+      {:else if c.target.kind === 'tool' && modelsOf(c).length}
+        {@render radios('pm', `Model for ${c.name}`, 'se-radios', modelsOf(c).map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
       {/if}
       <button class="se-btn se-wide" disabled={c.isDefault} onclick={() => { chosen = null; void makeDefault(c); }}>{c.isDefault ? 'This is the default' : 'Make default'}</button>
       <button class="se-btn se-wide" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : c.status.state === 'working' ? 'Works' : 'Test'}</button>
@@ -277,6 +287,12 @@
       <button class="se-btn se-wide" onclick={() => { chosen = null; renaming = c.id; }}>Rename</button>
       <button class="se-btn se-wide se-danger" disabled={c.isDefault} onclick={() => { chosen = null; void remove(c); }}>Remove</button>
     </div>
+  </Sheet>
+{/if}
+{#if picked}
+  {@const c = picked}
+  <Sheet title="Model for {c.name}" {phone} onclose={() => (picking = null)}>
+    <ModelList models={modelsOf(c)} value={modelOf(c)} onpick={(m) => { picking = null; void save(c, { model: m }); }} />
   </Sheet>
 {/if}
 {#if renamed}

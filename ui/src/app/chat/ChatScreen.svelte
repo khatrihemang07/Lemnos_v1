@@ -1,5 +1,6 @@
 <!-- Chat on the Mac and in a browser: list, conversation, and What it did beside them when wide. -->
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import { findLast } from '../lib/last';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
@@ -93,7 +94,7 @@
         <textarea bind:this={box} rows="1" placeholder="Message" aria-label="Message" value={text} readonly={shell.away} oninput={typed} onkeydown={enter}></textarea>
         <div class="bar">
           <button class="btn quiet" data-who="chat" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('chat', e.currentTarget.closest('.box')!)}>
-            <span class="who"><span>{who.name}</span><small>{who.model}</small></span><Icon name="down" />
+            <span class="who"><span>{who.name}</span><small>{modelName(who.model)}</small></span><Icon name="down" />
           </button>
           <button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
         </div>

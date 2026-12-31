@@ -1,5 +1,6 @@
 <!-- Profile and model, beside the box that asked. Typing stays in the box and narrows it. -->
 <script lang="ts">
+  import { named } from '../lib/models';
   import { useShell } from '../lib/shell.svelte';
   import { COLOR } from '../lib/words';
 
@@ -10,7 +11,7 @@
   let typed = $state('');
   const list = $derived(
     shell.store.profiles
-      .flatMap((p) => p.models.map((model) => ({ p, model })))
+      .flatMap((p) => named(p.models).map((m) => ({ p, model: m.id, label: m.name, full: m.full })))
       .filter((x) => (x.p.name + x.model).toLowerCase().replace(/\s/g, '').includes(typed)),
   );
   let r = $state(0);
@@ -78,7 +79,7 @@
   <div class="picker" role="listbox" aria-label="Choose profile and model" bind:this={el} {style}>
     {#each list as x, i (x.p.id + x.model)}
       <button class="pick" role="option" aria-selected={i === r} onclick={() => choose(i)}>
-        <i class="ai-dot" style="background: {COLOR[x.p.harness]}"></i><b>{x.p.name}</b><small>{x.model}</small>
+        <i class="ai-dot" style="background: {COLOR[x.p.harness]}"></i><b>{x.p.name}</b><small title={x.model}>{x.label}{#if x.full}<em>{x.full}</em>{/if}</small>
       </button>
     {:else}
       <p class="pick">No AI matches</p>
@@ -88,9 +89,11 @@
 
 <style>
   .picker { position: fixed; z-index: 11; width: 420px; max-width: calc(100vw - 16px); max-height: 60vh; overflow-y: auto; background: var(--raised); border-radius: var(--r2); box-shadow: var(--shadow), 0 0 0 1px var(--edge); padding: 6px; }
-  .pick { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 12px; border-radius: 9px; color: var(--l2); white-space: nowrap; }
+  .pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; flex: none; padding: 0 12px; border-radius: 9px; color: var(--l2); white-space: nowrap; }
   .picker .ai-dot { margin: 0; }
   b { font-weight: 600; color: var(--l1); }
-  small { margin-left: auto; font-size: 13px; color: var(--l3); }
+  b { flex: none; }
+  small { margin-left: auto; font-size: 13px; color: var(--l3); overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  em { display: block; font-style: normal; color: var(--l4); line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
   .pick[aria-selected='true'] { background: var(--lamp-soft); }
 </style>

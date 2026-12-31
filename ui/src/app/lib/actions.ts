@@ -1,5 +1,6 @@
 // What can be done with a chat. The Mac's right click, the phone's long press and its menu
 // button all read this one list, so the phone has every action the Mac has.
+import { named } from './models';
 import type { Acts, ChatRow, MenuItem, Profile } from './contract';
 import { clock } from './words';
 
@@ -42,8 +43,8 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
         label: p.name,
         check: p.id === chat.profile,
         off: stuck && p.id === chat.profile,
-        sub: p.models.map((model) => ({
-          label: model,
+        sub: named(p.models).map(({ id: model, name, full }) => ({
+          label: full ?? name,
           run: () => does.act('giveTo', { chat: id, profile: p.id, model }),
         })),
       })),

@@ -1197,3 +1197,25 @@ kbd {
 .se-mac .se-row[data-prof] .se-tail {
   flex: none;
 }
+
+/* The chosen model of many, as one button. */
+.se-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.se-model span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.se-model .se-ic {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.se-mac .se-row[data-prof] .se-wrap label {
+  min-width: 48px;
+}

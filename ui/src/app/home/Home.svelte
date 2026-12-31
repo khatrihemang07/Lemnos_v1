@@ -1,5 +1,6 @@
 <!-- Home on the Mac: one sentence, one line to find or ask, one list. -->
 <script lang="ts">
+  import { modelName } from '../lib/models';
   import { untrack } from 'svelte';
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
@@ -62,7 +63,7 @@
     if (at) shell.pickProfile('home', input!.parentElement!);
   }
   const steps = (c: ChatRow) => shell.store.views[c.id]?.steps.filter((s) => s.run === shell.store.views[c.id]?.runs.at(-1)?.id && s.state === 'done').length ?? 0;
-  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile)}${c.model ? `, ${c.model}` : ''}`;
+  const chosen = (c: ChatRow) => `${profileName(shell.store.profiles, c.profile)}${c.model ? `, ${modelName(c.model)}` : ''}`;
 </script>
 
 <div class="scroll">
@@ -75,7 +76,7 @@
     <div class="line">
       <input bind:this={input} data-find value={text} readonly={shell.away} placeholder="Find or ask anything" aria-label="Find or ask anything" autocomplete="off" spellcheck="false" oninput={typed} />
       <button class="who" data-who="home" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('home', e.currentTarget.parentElement!)}>
-        <span>{who.name}</span><small>{who.model}</small>
+        <span>{who.name}</span><small>{modelName(who.model)}</small>
       </button>
     </div>
     <div class="list" bind:this={list}>
@@ -99,7 +100,7 @@
           {#if c}
             <span class="t">{c.title}</span><span class="s">{w!.text}</span><span class="lw">{plain(c.latest)}</span><span class="e">{w!.when}</span>
           {:else}
-            <span class="t">Ask {who.name}: {text.trim()}</span><span class="s">{who.model}</span><span class="lw"></span><span class="e">New</span>
+            <span class="t">Ask {who.name}: {text.trim()}</span><span class="s">{modelName(who.model)}</span><span class="lw"></span><span class="e">New</span>
           {/if}
           {#if on}
             <div class="more">
@@ -128,7 +129,7 @@
                   {/if}
                 </span>
               {:else}
-                <p>Starts a new chat in the Lemnos folder. Type @ to choose another profile.<small class="with">{who.name}, {who.model}</small></p>
+                <p>Starts a new chat in the Lemnos folder. Type @ to choose another profile.<small class="with">{who.name}, {modelName(who.model)}</small></p>
                 <span class="a"><button class="btn main" onclick={ask}>Send <span class="k">⏎</span></button></span>
               {/if}
             </div>

@@ -35,6 +35,11 @@ pub trait RunHandle: Send + Sync {
     /// Blocks until `Ended` has been delivered and the processes are gone. Does nothing when
     /// called from the event callback.
     fn wait(&self) {}
+    /// Whether the run ended by itself and left processes running, which [`Self::stop`] then
+    /// ends.
+    fn left(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug)]
@@ -109,8 +114,11 @@ impl Runner for Harnesses {
         let asked = stop.clone();
         let events = Arc::new(events);
         let theirs = events.clone();
-        let thread =
-            thread::Builder::new().spawn(move || drive::run(&config, &request, &asked, &**theirs));
+        let left = Left::default();
+        let keep = left.clone();
+        let grace = self.config.grace;
+        let thread = thread::Builder::new()
+            .spawn(move || drive::run(&config, &request, &asked, &keep, &**theirs));
         if thread.is_err() {
             events(RunEvent::Ended {
                 outcome: Ending::Failed,
@@ -120,18 +128,37 @@ impl Runner for Harnesses {
         Box::new(Handle {
             stop,
             thread: Mutex::new(thread.ok()),
+            left,
+            ending: Mutex::new(Vec::new()),
+            grace,
         })
     }
 }
 
+/// The processes a finished run left running.
+type Left = Arc<Mutex<Option<tree::Tree>>>;
+
 struct Handle {
     stop: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    left: Left,
+    /// Ending what was left.
+    ending: Mutex<Vec<JoinHandle<()>>>,
+    grace: Duration,
 }
 
 impl RunHandle for Handle {
     fn stop(&self) {
+        // Under this lock the run cannot leave processes behind after being asked to stop.
+        let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
         self.stop.store(true, Ordering::SeqCst);
+        if let Some(mut tree) = left.take() {
+            let grace = self.grace;
+            if let Ok(thread) = thread::Builder::new().spawn(move || tree.end(None, grace)) {
+                let mut ending = self.ending.lock().unwrap_or_else(PoisonError::into_inner);
+                ending.push(thread);
+            }
+        }
     }
 
     fn wait(&self) {
@@ -143,5 +170,14 @@ impl RunHandle for Handle {
         {
             let _ = thread.join();
         }
+        let mut ending = self.ending.lock().unwrap_or_else(PoisonError::into_inner);
+        for thread in ending.drain(..) {
+            let _ = thread.join();
+        }
+    }
+
+    fn left(&self) -> bool {
+        let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        left.is_some()
     }
 }

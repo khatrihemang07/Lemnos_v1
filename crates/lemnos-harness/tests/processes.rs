@@ -114,12 +114,44 @@ sleep 30",
 }
 
 #[test]
-fn what_a_finished_tool_leaves_is_ended() {
+fn what_a_finished_tool_leaves_goes_on_until_stopped() {
     let world = World::new();
     world.tool("claude", &format!("{}\nsleep 2", litter(&world)));
-    let events = world.run(world.request(Harness::Claude));
-    assert_eq!(ended(&events).0, Ending::Failed);
-    gone(&pids(&world, 5));
+    let (handle, events) = start(&world.harnesses(), world.request(Harness::Claude));
+    assert_eq!(ended(&drain(&events)).0, Ending::Failed);
+    handle.wait();
+    let pids = pids(&world, 5);
+    assert!(pids.iter().all(|p| alive(p)), "a left process was ended");
+    assert!(handle.left());
+    handle.stop();
+    handle.wait();
+    gone(&pids);
+    assert!(!handle.left());
+}
+
+/// Such as a dev server: it holds the output open and goes on writing to it.
+#[test]
+fn a_left_process_holding_the_output_delays_nothing_and_can_still_write() {
+    let world = World::new();
+    let file = world.path("pids");
+    world.tool(
+        "claude",
+        &format!(
+            "cat >/dev/null
+(while :; do echo noise || exit; echo noise >&2 || exit; sleep 0.1; done) & echo $! >>'{}'",
+            file.display()
+        ),
+    );
+    let began = Instant::now();
+    let (handle, events) = start(&world.harnesses(), world.request(Harness::Claude));
+    drain(&events);
+    assert!(began.elapsed() < Duration::from_secs(5), "ended came late");
+    let pids = pids(&world, 1);
+    thread::sleep(Duration::from_secs(1));
+    assert!(alive(&pids[0]), "it was ended, or its pipe closed on it");
+    handle.stop();
+    handle.wait();
+    gone(&pids);
 }
 
 #[test]

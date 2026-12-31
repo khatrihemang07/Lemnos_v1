@@ -1,4 +1,5 @@
-//! One run, on its own thread: start the tool, feed it the prompt, read it, end all it started.
+//! One run, on its own thread: start the tool, feed it the prompt, read it. A stop ends all it
+//! started; a tool that leaves by itself may leave processes running, such as a dev server.
 
 use std::cell::Cell;
 use std::io::{Read, Write};
@@ -7,6 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,17 +38,28 @@ enum Said {
 /// Ends the processes also when the event callback panics.
 struct Running {
     child: Child,
-    tree: Tree,
+    tree: Option<Tree>,
     grace: Duration,
     ended: bool,
 }
 
 impl Running {
     fn end(&mut self) {
-        if !self.ended {
+        if !self.ended
+            && let Some(tree) = &mut self.tree
+        {
             self.ended = true;
-            self.tree.end(&mut self.child, self.grace);
+            tree.end(Some(&mut self.child), self.grace);
         }
+    }
+
+    /// Lets go of a tool that has left by itself: what it started goes on. Answers with that,
+    /// if there is any.
+    fn leave(&mut self) -> Option<Tree> {
+        let mut tree = self.tree.take()?;
+        self.ended = true;
+        let _ = self.child.wait();
+        (!tree.look().is_empty()).then_some(tree)
     }
 }
 
@@ -101,6 +114,7 @@ pub(crate) fn run(
     config: &Config,
     request: &RunRequest,
     stop: &AtomicBool,
+    left: &Mutex<Option<Tree>>,
     sink: &dyn Fn(RunEvent),
 ) {
     let ended = Cell::new(false);
@@ -111,7 +125,7 @@ pub(crate) fn run(
     let ran = catch_unwind(AssertUnwindSafe(|| {
         let mut adapter = Adapter::new(request);
         let mut stderr = String::new();
-        let end = match go(config, request, stop, &mut adapter, &events) {
+        let end = match go(config, request, stop, left, &mut adapter, &events) {
             Ok((end, errors)) => {
                 stderr = errors;
                 end
@@ -136,6 +150,7 @@ fn go(
     config: &Config,
     request: &RunRequest,
     stop: &AtomicBool,
+    left: &Mutex<Option<Tree>>,
     adapter: &mut Adapter,
     events: &dyn Fn(RunEvent),
 ) -> Result<(End, String), String> {
@@ -181,7 +196,7 @@ fn go(
     let tree = Tree::of(&child);
     let mut running = Running {
         child,
-        tree,
+        tree: Some(tree),
         grace: config.grace,
         ended: false,
     };
@@ -209,27 +224,45 @@ fn go(
             break End::Hung;
         }
         if looked.elapsed() >= LOOK {
-            running.tree.look();
+            if let Some(tree) = &mut running.tree {
+                tree.look();
+            }
             looked = Instant::now();
         }
     };
     if matches!(end, End::Exited(_)) {
+        // By the clock: what it left may hold the pipes open for good.
+        reading.drain(adapter, events);
+        if let Some(mut tree) = running.leave() {
+            let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
+            if stop.load(Ordering::SeqCst) {
+                tree.end(None, config.grace);
+            } else {
+                *left = Some(tree);
+            }
+        }
+    } else {
+        // Stopped or hung: everything it started goes.
+        running.end();
+        // Something may still hold a pipe; its reader is left behind.
         reading.drain(adapter, events);
     }
-    // Whatever it left goes, whether or not the tool itself has.
-    running.end();
-    // Something may still hold a pipe; its reader is left behind.
-    reading.drain(adapter, events);
     let errors = String::from_utf8_lossy(&reading.errors).into_owned();
     Ok((end, errors))
 }
 
+/// Reads to the end even when nobody listens any more: a process left running must not be hit
+/// by a closed pipe.
 fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
     thread::spawn(move || {
         let mut chunk = [0; 8192];
         let mut line = Vec::new();
         let mut too_long = false;
+        let mut heard = true;
         while let Ok(read @ 1..) = pipe.read(&mut chunk) {
+            if !heard {
+                continue;
+            }
             for part in chunk[..read].split_inclusive(|byte| *byte == b'\n') {
                 let (text, ends) = match part.strip_suffix(b"\n") {
                     Some(text) => (text, true),
@@ -243,9 +276,7 @@ fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
                 }
                 if ends {
                     too_long = false;
-                    if say.send(Said::Line(std::mem::take(&mut line))).is_err() {
-                        return;
-                    }
+                    heard &= say.send(Said::Line(std::mem::take(&mut line))).is_ok();
                 }
             }
         }
@@ -259,10 +290,9 @@ fn read_lines(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
 fn read_errors(mut pipe: impl Read + Send + 'static, say: Sender<Said>) {
     thread::spawn(move || {
         let mut chunk = [0; 8192];
+        let mut heard = true;
         while let Ok(read @ 1..) = pipe.read(&mut chunk) {
-            if say.send(Said::Errors(chunk[..read].to_vec())).is_err() {
-                return;
-            }
+            heard = heard && say.send(Said::Errors(chunk[..read].to_vec())).is_ok();
         }
         let _ = say.send(Said::Closed { answers: false });
     });

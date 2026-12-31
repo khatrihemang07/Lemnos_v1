@@ -115,10 +115,17 @@ impl Tree {
     }
 
     /// Waits until `gone` holds of the living, reaping the tool meanwhile.
-    fn wait(&mut self, child: &mut Child, limit: Duration, gone: impl Fn(&[(i32, i32)]) -> bool) {
+    fn wait(
+        &mut self,
+        child: &mut Option<&mut Child>,
+        limit: Duration,
+        gone: impl Fn(&[(i32, i32)]) -> bool,
+    ) {
         let end = Instant::now() + limit;
         loop {
-            let _ = child.try_wait();
+            if let Some(child) = child {
+                let _ = child.try_wait();
+            }
             if gone(&self.look()) || Instant::now() >= end {
                 return;
             }
@@ -127,14 +134,15 @@ impl Tree {
     }
 
     /// Ends the tool and every descendant: asked first, forced after a short wait.
-    pub fn end(&mut self, child: &mut Child, grace: Duration) {
+    /// Without a `child` the tool has already left and been reaped.
+    pub fn end(&mut self, mut child: Option<&mut Child>, grace: Duration) {
         // Listed before the first signal: a child whose parent is gone can no longer be found.
         let members = self.look();
         let root = self.root;
         if members.iter().any(|&(pid, _)| pid == root) {
             // The tool first, so that it can end its own commands and save its session.
             Self::signal(&[(root, root)], Signal::SIGTERM);
-            self.wait(child, grace, |alive| {
+            self.wait(&mut child, grace, |alive| {
                 alive.iter().all(|&(pid, _)| pid != root)
             });
         }
@@ -142,7 +150,7 @@ impl Tree {
         let left = self.look();
         if !left.is_empty() {
             Self::signal(&left, Signal::SIGTERM);
-            self.wait(child, short, <[_]>::is_empty);
+            self.wait(&mut child, short, <[_]>::is_empty);
         }
         for _ in 0..3 {
             let left = self.look();
@@ -150,13 +158,15 @@ impl Tree {
                 break;
             }
             Self::signal(&left, Signal::SIGKILL);
-            self.wait(child, short, <[_]>::is_empty);
+            self.wait(&mut child, short, <[_]>::is_empty);
         }
-        // Also when `ps` could not be asked. Unreaped, so the group id is still the tool's.
-        if matches!(child.try_wait(), Ok(None)) {
-            let _ = killpg(Pid::from_raw(root), Signal::SIGKILL);
+        if let Some(child) = child {
+            // Also when `ps` could not be asked. Unreaped, so the group id is still the tool's.
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = killpg(Pid::from_raw(root), Signal::SIGKILL);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
         }
-        let _ = child.kill();
-        let _ = child.wait();
     }
 }

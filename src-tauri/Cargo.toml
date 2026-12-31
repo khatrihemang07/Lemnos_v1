@@ -33,7 +33,7 @@ chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
 tempfile.workspace = true
 
 # The modules run on the engine, which a phone never is.
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.lemnos-chat]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.lemnos-chat-module]
 workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

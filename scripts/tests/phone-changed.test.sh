@@ -12,7 +12,7 @@ git config --global user.name Tester
 git config --global user.email tester@example.invalid
 git config --global init.defaultBranch main
 
-# The phone app holds lemnos-app and lemnos-core; lemnos-chat is the Mac's alone.
+# The phone app holds lemnos-app and lemnos-core; lemnos-chat-module is the Mac's alone.
 cat >"$TMP/bin/cargo" <<'EOF'
 #!/bin/sh
 [ -f "$PWD/.cargo-fails" ] && exit 101

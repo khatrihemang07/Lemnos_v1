@@ -22,7 +22,7 @@ required-features = ["serve"]
 
 [dependencies]
 lemnos-core.workspace = true
-lemnos-chat.workspace = true
+lemnos-chat-module.workspace = true
 lemnos-ai = { workspace = true, optional = true }
 lemnos-link = { path = "../lemnos-link", optional = true }
 serde.workspace = true

@@ -92,5 +92,5 @@ fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
 
 #[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
 fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
-    vec![Box::new(lemnos_chat::ChatModule)]
+    vec![Box::new(lemnos_chat_module::ChatModule)]
 }

@@ -49,7 +49,7 @@ fn local(seconds: i64) -> String {
 
 /// The sample modules, in the order they are shown.
 pub fn modules() -> Vec<Box<dyn Module>> {
-    vec![Box::new(lemnos_chat::ChatModule)]
+    vec![Box::new(lemnos_chat_module::ChatModule)]
 }
 
 /// The Sandbox engine, for any host. It runs on the device itself on every platform.
@@ -136,9 +136,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
     [(
         "chat",
         "Chat",
-        lemnos_chat::types(Types::default()),
-        lemnos_chat::QUERIES,
-        lemnos_chat::ACTS,
+        lemnos_chat_module::types(Types::default()),
+        lemnos_chat_module::QUERIES,
+        lemnos_chat_module::ACTS,
     )]
     .into_iter()
     .map(|(id, prefix, types, queries, acts)| {

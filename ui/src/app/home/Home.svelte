@@ -136,7 +136,7 @@
           {#if c}
             <span class="t">{c.title}</span><span class="s">{w!.text === 'Done' ? (shell.wide ? chosen(c) : plain(c.latest) || w!.text) : w!.text}</span><span class="lw">{plain(c.latest)}</span><span class="e">{w!.when}</span>
           {:else}
-            <span class="t">Ask {who.name}: {text.trim()}</span><span class="s">{modelName(who.model)}</span><span class="lw"></span><span class="e">New</span>
+            <span class="t">Ask {who.name}: {text.trim()}</span><span class="s">{modelName(who.model)}</span><span class="lw"></span><span class="e">New{#if !on}{' '}<span class="key">⌘⏎</span>{/if}</span>
           {/if}
           {#if open}
             <div class="more">
@@ -157,7 +157,7 @@
                         <button class="btn" onclick={() => shell.stop(c.id)}>Stop <span class="k">⌥.</span></button>
                       {:else if c.state === 'limited' || c.state === 'waiting'}
                         {@const to = taker(c, shell.store.profiles)}
-                        {#if to}<button class="btn" onclick={() => shell.give(c.id)}>Give to {to.name} <span class="k">⌘⏎</span></button>{/if}
+                        {#if to}<button class="btn" onclick={() => shell.give(c.id)}>Give to {to.name}{#if !text.trim()}{' '}<span class="k">⌘⏎</span>{/if}</button>{/if}
                         {#if c.state === 'waiting'}
                           <button class="btn" onclick={() => shell.wait(c.id)}>{c.resetsAt ? `Cancel the ${clock(c.resetsAt)} try` : 'Cancel the wait'} <span class="k">⌥W</span></button>
                         {:else if c.resetsAt}
@@ -185,7 +185,7 @@
         {/if}
       {/each}
     </div>
-    <p class="hint">{shell.sel ? '↑ ↓ move, → goes to the buttons, Escape goes back to the line.' : 'Type to find or ask. @ changes the AI. ↓ goes to your chats.'}</p>
+    <p class="hint">{shell.sel && shell.sel !== 'ask' && text.trim() && !shell.away ? '⏎ opens the chat, ⌘⏎ starts a new one with your words. ↑ ↓ move, Escape clears the line.' : shell.sel ? '↑ ↓ move, → goes to the buttons, Escape goes back to the line.' : 'Type to find or ask. @ changes the AI. ↓ goes to your chats.'}</p>
   </div>
 </div>
 
@@ -223,6 +223,7 @@
   .row.good .s { color: var(--good); }
   .row.work .s { color: var(--l2); }
   .e { color: var(--l3); font-size: 14px; text-align: right; }
+  .key { margin-left: 4px; color: var(--l2); }
   .row.gap { margin-top: 16px; }
   .row.sel { scroll-margin-block: 16px var(--bottom); background: var(--lit); padding-top: 16px; padding-bottom: 16px; }
   .more { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 8px; animation: un 180ms ease-out; cursor: default; }

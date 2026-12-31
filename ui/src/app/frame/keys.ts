@@ -105,6 +105,12 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
       }
       return;
     }
+    // With words in the line it asks them anew, whichever chat they found.
+    if (home && command && k === 'Enter' && shell.find.trim()) {
+      eat();
+      if (!e.repeat && !shell.away) void shell.send('home', shell.find);
+      return;
+    }
     if (
       home &&
       command &&

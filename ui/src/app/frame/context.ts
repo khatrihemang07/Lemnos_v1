@@ -29,7 +29,7 @@ export function itemsFor(
     return only([
       {
         label: 'Open',
-        key: `⌘${PLACES.findIndex((p) => p[0] === id) + 1}`,
+        key: `${shell.goKey}${PLACES.findIndex((p) => p[0] === id) + 1}`,
         run: () => shell.go(id),
       },
     ]);

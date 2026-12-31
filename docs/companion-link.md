@@ -25,6 +25,8 @@ The companion tries every known address at once and keeps the first that shows t
 
 A change carries a random request number. When the answer is lost the same number is sent again, and `unconfirmed` is returned only after 30 s without reaching the engine.
 
+An act of a module may bring its own number, as `request` beside its parameters; the companion (or the browser's transport) sends it under that one. The interface does so for `send`, `carryOn` and `giveTo`, keeps number and words on the device until the engine has answered, also over a restart, and asks again under the same number on reconnecting. The engine runs a number once and answers with what it answered then, for seven days; the interface stops asking after six.
+
 ## Pairing
 
 The QR for Android holds `lemnos://pair?v=1&s=<0|1 sandbox>&k=<key>&p=<port>&a=<addresses>&t=<secret>`; for a browser, `https://<name>:<port>/pair#<secret>`. An 8-digit code can be typed instead.

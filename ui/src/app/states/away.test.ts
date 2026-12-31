@@ -183,3 +183,150 @@ describe('a reload while a run is under way', () => {
     expect(asked[0]!.input.after).toBeUndefined();
   });
 });
+
+describe('a phone whose Mac is away', () => {
+  const places = () => screen.getByRole('navigation', { name: 'Places' });
+  const go = (name: RegExp) => fireEvent.click(within(places()).getByRole('button', { name }));
+
+  it.each([
+    [/Activity/, 'activity'],
+    [/Analysis/, 'analysis'],
+  ])('says so on %s, and that nothing of it is saved yet', async (name) => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await away(fake);
+    await go(name);
+    expect(await screen.findByText('Not saved on this phone yet.')).toBeTruthy();
+    expect(screen.getByText('Your Mac is not answering.')).toBeTruthy();
+  });
+  it('shows the Activity it saved, under the away notice', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await go(/Activity/);
+    await screen.findByText('Fix it with a helper');
+    await go(/Home/);
+    await away(fake);
+    await go(/Activity/);
+    expect(await screen.findByText('Fix it with a helper')).toBeTruthy();
+    expect(screen.getByText(/Saved \d\d:\d\d\./)).toBeTruthy();
+  });
+  it('says a chat it never saved is not saved, never a blank page', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await away(fake);
+    await fireEvent.click(row('Notes from the talk'));
+    expect(await screen.findByText('Not saved on this phone yet.')).toBeTruthy();
+  });
+  it('dates what it shows by the newest of it, not by an older copy', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    fake.state.old = 3_600_000;
+    await away(fake);
+    await fireEvent.click(row('Notes from the talk'));
+    const hour = (t: number) =>
+      new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.body.textContent).not.toContain(`Saved ${hour(Date.now() - 3_600_000)}`);
+  });
+  it('never lets a step’s seconds jump back', async () => {
+    const { fake } = open({ device: PHONE, mode: 'home' });
+    await ready();
+    await fireEvent.click(row('A page for my reading list'));
+    await vi.waitFor(() => expect(document.querySelector('.liveb')).toBeTruthy());
+    const running = screen.getByRole('textbox', { name: 'Message' });
+    expect(running).toBeTruthy();
+    fake.state.old = 3_600_000;
+    await away(fake);
+    expect(document.querySelector('.liveb')).toBeNull();
+    expect(document.querySelector('.turns')!.textContent).not.toMatch(/\b0 s\b/);
+  });
+  it('keeps to the state in words on Home, not the latest words', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    expect(row('Notes from the talk').textContent).toContain('Done');
+    expect(row('Notes from the talk').textContent).not.toContain('six points');
+    await away(fake);
+  });
+  it('hears at once that the phone has no network', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    fake.state.silent = true;
+    window.dispatchEvent(new Event('offline'));
+    expect(await screen.findByText('Your Mac is not answering.')).toBeTruthy();
+  });
+});
+
+describe('a send whose answer is lost', () => {
+  const acts = (fake: ReturnType<typeof fakeTransport>) =>
+    fake.calls
+      .filter((c) => c[0] === 'module_act')
+      .map((c) => c[1] as { name: string; request?: string; input: { text?: string } });
+  const box = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+
+  async function sendAndLose() {
+    const user = userEvent.setup();
+    const { fake, view } = open({ device: PHONE });
+    await ready();
+    await fireEvent.click(row('Notes from the talk'));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Only once');
+    fake.state.swallow = true;
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Not confirmed yet')).toBeTruthy();
+    return { fake, view };
+  }
+
+  it('shows it as yours, not in the box, and asks again under the same number', async () => {
+    const { fake } = await sendAndLose();
+    expect(box().value).toBe('');
+    expect(screen.getAllByText('Only once').length).toBeGreaterThan(0);
+    fake.state.swallow = false;
+    fake.tell();
+    await vi.waitFor(() => expect(screen.queryByText('Not confirmed yet')).toBeNull());
+    const sends = acts(fake).filter((a) => a.name === 'send');
+    expect(sends.length).toBeGreaterThan(1);
+    expect(new Set(sends.map((a) => a.request)).size).toBe(1);
+    const view = await fake.chats.query('chat', { id: 'notes' });
+    expect(view.messages.filter((m) => m.text === 'Only once')).toHaveLength(1);
+  });
+  it('is kept over a restart of the app, and then simply sent', async () => {
+    const { fake, view } = await sendAndLose();
+    view.unmount();
+    fake.state.swallow = false;
+    open({}, fake);
+    await ready();
+    await vi.waitFor(() => expect(localStorage.getItem('lemnos.outbox')).toBe('[]'));
+    const sends = acts(fake).filter((a) => a.name === 'send');
+    expect(new Set(sends.map((a) => a.request)).size).toBe(1);
+    const chat = await fake.chats.query('chat', { id: 'notes' });
+    expect(chat.messages.filter((m) => m.text === 'Only once')).toHaveLength(1);
+  });
+  it('begins one chat, not two, for a first message', async () => {
+    const user = userEvent.setup();
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await fireEvent.click(screen.getByRole('button', { name: /Find or ask anything/ }));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'A first message');
+    fake.state.swallow = true;
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findAllByText('Not confirmed yet')).not.toHaveLength(0);
+    fake.state.swallow = false;
+    fake.tell();
+    await vi.waitFor(() => expect(screen.queryByText('Not confirmed yet')).toBeNull());
+    const chats = await fake.chats.query('list', {});
+    expect(chats.filter((c) => c.title === 'A first message')).toHaveLength(1);
+  });
+  it('says at once that the Mac cannot be reached when there is no network', async () => {
+    const user = userEvent.setup();
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await fireEvent.click(row('Notes from the talk'));
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Kept here');
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    await fireEvent.keyDown(box(), { key: 'Enter' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Your Mac cannot be reached.')).toBeTruthy();
+    expect(box().value).toBe('Kept here');
+    expect(acts(fake).filter((a) => a.name === 'send')).toEqual([]);
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+  });
+});

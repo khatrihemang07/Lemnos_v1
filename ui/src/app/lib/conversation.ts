@@ -11,6 +11,8 @@ const byId = <T extends { id: string }>(old: T[], next: T[]): T[] => {
 
 /** What changed since `old.rev`, or a whole newer reading, added to what is held. */
 export function merge(old: ChatView, next: ChatView, whole = false): ChatView {
+  // An older copy, such as one saved, never replaces what is newer.
+  if (next.rev < old.rev) return old;
   return {
     chat: next.chat,
     // Only the answer's own `rev`: a step's may run ahead of what was answered.

@@ -1,5 +1,6 @@
 <!-- Three questions, each answered in its heading: what it cost, which AI, what went wrong. -->
 <script lang="ts">
+  import { NOT_SAVED } from '../lib/contract';
   import { modelName } from '../lib/models';
   import { onMount, untrack } from 'svelte';
   import { cost, dayName, dur, HARNESS_NAMES, plural, usd } from '../activity/format';
@@ -24,6 +25,7 @@
   let table = $state(false);
   let data = $state.raw<Analysis | null>(null);
   let failed = $state(false);
+  let unsaved = $state('');
   let open = $state<Record<string, boolean>>({});
   let latest = $state<Record<string, RunRow>>({});
   let sheet = $state.raw<RunRow | null>(null);
@@ -50,9 +52,12 @@
       if (mine !== asked) return;
       data = answer;
       failed = false;
+      unsaved = '';
       if (answer.harnesses.some((h) => h.harness === 'address')) ownSeen = true;
-    } catch {
-      if (mine === asked) failed = true;
+    } catch (e) {
+      if (mine !== asked) return;
+      failed = true;
+      unsaved = e instanceof Error && e.message === NOT_SAVED ? e.message : '';
     }
   }
   function choose(next: { days?: 7 | 30; harness?: Harness | '' }) {
@@ -125,7 +130,7 @@
     {#if !data}
       <section class="an-sec">
         {#if failed}
-          <p class="an-failed" role="alert">Could not read analysis.</p>
+          <p class="an-failed" role="alert">{unsaved || 'Could not read analysis.'}</p>
           <button class="an-btn" onclick={load}>Try again</button>
         {:else}
           <p class="an-sub" role="status">Reading</p>

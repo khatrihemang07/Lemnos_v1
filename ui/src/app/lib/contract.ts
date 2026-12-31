@@ -64,12 +64,20 @@ export type MenuItem =
     }
   | '-';
 
+/** What a phone that cannot reach its Mac says of something it never read. */
+export const NOT_SAVED = 'Not saved on this phone yet.';
+
 export interface Client {
   query<N extends keyof Queries>(
     name: N,
     input: Queries[N]['input'],
   ): Promise<Queries[N]['answer']>;
-  act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']>;
+  /** `request` is the number an act is kept under, to be asked again without running twice. */
+  act<N extends keyof Acts>(
+    name: N,
+    input: Acts[N]['input'],
+    request?: string,
+  ): Promise<Acts[N]['answer']>;
   /** Called after anything changes, the device's state included. Returns the way to stop. */
   onChange(listener: () => void): () => void;
   device(): Device;

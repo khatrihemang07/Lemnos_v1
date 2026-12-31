@@ -39,6 +39,7 @@ export function fakeTransport(options: Options = {}) {
   const calls: [string, unknown][] = [];
   const listeners = new Set<(modules: string[] | null) => void>();
   const copies = new Map<string, Saved>();
+  const made = new Map<string, unknown>();
   let settings: CoreSettings | null = null;
   const state = {
     /** The engine does not answer. */
@@ -56,10 +57,14 @@ export function fakeTransport(options: Options = {}) {
     holding: false,
     /** The Mac has removed this device and says so at the next call. */
     removing: false,
+    /** Acts arrive and are run, and their answers are lost. */
+    swallow: false,
     /** No AI is set up. */
     noProfiles: false,
     /** When set, Command Code offers this many models. */
     models: 0,
+    /** How much older than read the saved copies claim to be, in ms. */
+    old: 0,
   };
   const many = () =>
     Array.from({ length: state.models }, (_, i) =>
@@ -133,9 +138,18 @@ export function fakeTransport(options: Options = {}) {
             : chats.query(name as 'list', input);
     }
     if (method === 'module_act') {
-      const { name, input } = p as unknown as { name: 'send'; input: never };
+      const { name, input, request } = p as unknown as {
+        name: 'send';
+        input: never;
+        request?: string;
+      };
+      // A number is run once, and answered with what was answered then.
+      const held = request ? made.get(request) : undefined;
+      if (held) return held;
       const said = (await chats.act(name, input)) as unknown;
-      return { message: typeof said === 'string' ? said : '', undo: null };
+      const outcome = { message: typeof said === 'string' ? said : '', undo: null };
+      if (request) made.set(request, outcome);
+      return outcome;
     }
     const id = (p as { id?: string }).id;
     const out = await engine.call(
@@ -176,6 +190,11 @@ export function fakeTransport(options: Options = {}) {
           };
         });
       const value = await answer(method, params);
+      if (state.swallow && method === 'module_act')
+        throw {
+          code: 'unconfirmed',
+          message: 'Your Mac did not confirm this. Check before trying again.',
+        };
       if (device.role === 'companion')
         copies.set(key(method, params), {
           value: structuredClone(value),
@@ -186,7 +205,9 @@ export function fakeTransport(options: Options = {}) {
     },
     saved: async (method, params) => {
       const copy = copies.get(key(method, params));
-      return copy ? { ...copy, current: state.stale ? false : undefined } : null;
+      return copy
+        ? { ...copy, at: copy.at - state.old, current: state.stale ? false : undefined }
+        : null;
     },
     onChecking(listener) {
       checkers.add(listener);

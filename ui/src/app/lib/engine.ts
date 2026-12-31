@@ -2,7 +2,15 @@
 // copy where a phone cannot reach its Mac.
 import { ApiError, type Client as Link } from '../../lib/client/client';
 import { CONTRACT } from '../../modules/chat/types';
-import type { Acts, Client, Device, MenuItem, Profile, Queries } from './contract';
+import {
+  type Acts,
+  type Client,
+  type Device,
+  type MenuItem,
+  NOT_SAVED,
+  type Profile,
+  type Queries,
+} from './contract';
 
 /** How the device stands with its engine, as the session knows it. */
 export type Standing = {
@@ -99,17 +107,28 @@ export class EngineClient implements Client {
     // to be away, an old one is shown too, under the time it was read.
     const past =
       this.standing.checking() && (copy?.current === false || (copy?.at ?? 0) <= changedAt());
+    if (!past && (!copy || copy.contract !== CONTRACT))
+      throw new ApiError('unreachable', NOT_SAVED);
     if (!copy || copy.contract !== CONTRACT || past)
       throw new ApiError('unreachable', 'Could not reach your Mac.');
     this.standing.saw(copy.at);
     return copy.value as Queries[N]['answer'];
   }
 
-  async act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']> {
+  async act<N extends keyof Acts>(
+    name: N,
+    input: Acts[N]['input'],
+    request?: string,
+  ): Promise<Acts[N]['answer']> {
     const refused = this.standing.refusal();
     if (refused) throw new Error(refused);
     try {
-      const outcome = await this.link.call('module_act', { module: 'chat', name, input });
+      const outcome = await this.link.call('module_act', {
+        module: 'chat',
+        name,
+        input,
+        ...(request ? { request } : {}),
+      });
       this.standing.reached();
       noteChange();
       // `send` answers with the chat's id and `export` with where it went, in the message.

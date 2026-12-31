@@ -929,3 +929,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.lm.phone .ac-phone .ac-empty {
+  padding: 24px 20px;
+}

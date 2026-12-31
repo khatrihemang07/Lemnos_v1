@@ -14,6 +14,15 @@
   let { client, host = false, native = {} }: { client: Link; host?: boolean; native?: Native } = $props();
   const session = untrack(() => new Session(client, host, native));
   let shell = $state.raw<Shell | null>(null);
+  // A phone's app is always a phone; a browser is one while its window is narrow.
+  const small = matchMedia('(max-width: 699px)');
+  let narrow = $state(small.matches);
+  const phone = $derived(session.info.platform === 'android' || narrow);
+  $effect(() => {
+    const look = () => (narrow = small.matches);
+    small.addEventListener('change', look);
+    return () => small.removeEventListener('change', look);
+  });
 
   const prefs: Prefs = {
     get settings() {
@@ -100,8 +109,8 @@
 <svelte:window onclick={link} ondragover={keepFiles} ondrop={keepFiles} />
 
 {#if session.phase === 'app'}
-  {#key session.epoch}
-    <App client={session.client} engine={session.engine} {prefs} onsettings={(s) => session.took(s)} onshell={(s) => (shell = s)} />
+  {#key `${session.epoch} ${phone}`}
+    <App {phone} client={session.client} engine={session.engine} {prefs} onsettings={(s) => session.took(s)} onshell={(s) => (shell = s)} />
   {/key}
 {:else}
   <Gate {session} />

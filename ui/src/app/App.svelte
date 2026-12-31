@@ -20,6 +20,7 @@
   import Picker from './frame/Picker.svelte';
   import Sheet from './frame/Sheet.svelte';
   import Sizer from './frame/Sizer.svelte';
+  import AwayNote from './states/AwayNote.svelte';
   import Toast from './frame/Toast.svelte';
   import Home from './home/Home.svelte';
   import PhoneHome from './home/PhoneHome.svelte';
@@ -184,7 +185,7 @@
       {:else if shell.place === 'chat'}
         <div class="screen"><ChatScreen /></div>
       {:else}
-        <div class="screen module">{@render screen(false)}</div>
+        <div class="screen module" class:off={shell.away}><AwayNote /><div class="fill">{@render screen(false)}</div></div>
       {/if}
       {#if shell.place === 'chat' || shell.place === 'activity' || shell.place === 'settings'}<Sizer />{/if}
     </div>
@@ -197,7 +198,7 @@
     {:else if shell.place === 'chat'}
       <PhoneList />
     {:else if module}
-      <main class="mod module">{@render screen(true)}</main>
+      <main class="mod module"><AwayNote /><div class="fill">{@render screen(true)}</div></main>
     {/if}
     <PhoneNav {places} />
     {#if shell.place === 'chat' && shell.openId}
@@ -223,6 +224,13 @@
   .stage { grid-area: stage; position: relative; }
   .screen { position: absolute; inset: 0; animation: lm-in 160ms ease-out; }
   .phone { position: fixed; left: 0; right: 0; top: 0; height: calc(100dvh - var(--keyboard)); overflow: hidden; }
-  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: hidden; }
+  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: hidden; display: flex; flex-direction: column; }
+  .mod .fill { position: relative; flex: 1; min-height: 0; }
+  .mod > :global(.note) { margin-top: calc(var(--safe-top) + 8px); }
+  .mod > :global(.note ~ .fill) :global(.lm-scroll) { top: 0; }
+  .stage .screen .fill { position: absolute; inset: 0; }
+  .stage .screen.off { display: flex; flex-direction: column; }
+  .stage .screen.off > :global(.note) { margin: 12px var(--m) 0; }
+  .stage .screen.off .fill { position: relative; flex: 1; min-height: 0; }
   .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; }
 </style>

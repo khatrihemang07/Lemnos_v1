@@ -6,6 +6,7 @@
   import { turns } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
   import Turn from './Turn.svelte';
+  import Waiting from './Waiting.svelte';
 
   let { id, column = false, beside, end = $bindable(true), newchat }: { id: string | null; column?: boolean; beside?: string; end?: boolean; newchat?: import('svelte').Snippet } = $props();
   const shell = useShell();
@@ -66,7 +67,10 @@
 <div class="talk" bind:this={box} onscroll={scrolled}>
   <div class="turns" bind:this={inner}>
     {#if !id}
+      <Waiting />
       {@render newchat?.()}
+    {:else if chat && !view && shell.store.unread[id]}
+      <p class="unread" role="status">{shell.store.unread[id]}</p>
     {:else if chat}
       {#each list as turn, i (turn.key)}
         <Turn
@@ -79,11 +83,13 @@
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}
+      <Waiting chat={id} messages={view?.messages} />
     {/if}
   </div>
 </div>
 
 <style>
+  .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }
   :global(.lm.mac) .talk { margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; }

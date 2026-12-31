@@ -231,7 +231,14 @@ export function browserTransport(
 
   /** Asked under one number until the Mac says what became of it. */
   async function change(method: string, params: unknown): Promise<unknown> {
-    const body = { request: requestNumber(), method, params };
+    // An act may bring its own number, kept by the interface to ask for it again.
+    const { request: given, ...rest } = (params ?? {}) as { request?: unknown };
+    const own = method === 'module_act' && typeof given === 'string';
+    const body = {
+      request: own ? given : requestNumber(),
+      method,
+      params: own ? rest : params,
+    };
     let until: number | null = null;
     let waited = false;
     let told = false;

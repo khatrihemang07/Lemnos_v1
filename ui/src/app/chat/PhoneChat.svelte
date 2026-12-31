@@ -37,10 +37,9 @@
   }
   async function press() {
     if (stopping) return void shell.stop(id);
-    if (await shell.send('chat', text)) {
-      shell.store.draft(id, '');
-      talk?.latest();
-    }
+    talk?.latest();
+    await shell.send('chat', text);
+    talk?.latest();
   }
   const back = () => {
     shell.openId = null;

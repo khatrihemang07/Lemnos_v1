@@ -32,13 +32,10 @@
   });
 
   async function send() {
-    const at = key;
-    const said = text;
-    if (!said.trim()) return;
-    if (await shell.send('chat', said)) {
-      shell.store.draft(at, '');
-      talk?.latest();
-    }
+    if (!text.trim()) return;
+    talk?.latest();
+    await shell.send('chat', text);
+    talk?.latest();
     box?.focus();
   }
   function typed(e: Event) {

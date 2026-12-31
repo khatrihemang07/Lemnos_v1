@@ -6,6 +6,7 @@
   import type { ChatRow } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
   import AwayNote from '../states/AwayNote.svelte';
+  import NewWaiting from '../states/NewWaiting.svelte';
   import NoProfile from '../states/NoProfile.svelte';
   import { clock, groups, headline, plain, profileName } from '../lib/words';
   import { homeList } from './list';
@@ -45,10 +46,7 @@
   });
 
   async function ask() {
-    if (await shell.send('home', shell.find)) {
-      shell.find = '';
-      shell.sel = null;
-    }
+    await shell.send('home', shell.find);
     input?.focus();
   }
   function typed(e: Event) {
@@ -72,6 +70,7 @@
     <h1 role="status">{#if shell.store.loaded && !shell.store.error}{head.lead}{#if head.need}{' '}<b>{head.need}</b>{:else if head.calm}{' '}{head.calm}{/if}{:else}&nbsp;{/if}</h1>
     <AwayNote />
     <NoProfile />
+    <NewWaiting />
     {#if shell.store.error}
       <div class="banner" role="alert">{shell.store.error} <button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
     {/if}

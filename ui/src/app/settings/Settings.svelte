@@ -49,8 +49,9 @@
     next: '<path d="M9 6l6 6-6 6"/>',
     find: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>',
   };
+  const go = untrack(() => (client.device().kind === 'browser' ? '⌥' : '⌘'));
   const KEYS: [string, [string, string][]][] = [
-    ['Go to', [['Home', '⌘ 1'], ['Chat', '⌘ 2'], ['Activity', '⌘ 3'], ['Analysis', '⌘ 4'], ['Settings', '⌘ 5']]],
+    ['Go to', [['Home', `${go} 1`], ['Chat', `${go} 2`], ['Activity', `${go} 3`], ['Analysis', `${go} 4`], ['Settings', `${go} 5`]]],
     ['Tasks', [['New chat', 'T'], ['Stop this task', '.'], ['Next chat', 'J'], ['Previous chat', 'K']]],
     ['Anywhere', [['Search and commands', '⌘ K'], ['Write a message', '/'], ['Light or dark', 'D'], ['Help', '?'], ['Close', 'Esc']]],
   ];
@@ -226,7 +227,7 @@
 
 {#snippet body(id: SectionId)}
   {#if model.failed}
-    <p class="se-failed" role="alert">Could not reach the engine.</p>
+    <p class="se-failed" role="alert">{client.device().away ? 'Not saved on this phone yet.' : 'Could not reach the engine.'}</p>
     <p><button class="se-btn" onclick={() => model.load()}>Try again</button></p>
   {/if}
   {#if !s}

@@ -6,6 +6,10 @@ import type { Place, Shell } from '../lib/shell.svelte';
 import { groups } from '../lib/words';
 import { step } from './commands';
 
+// Every control character but the tab and the line break.
+const control = (c: string) => (c < ' ' && c !== '\t' && c !== '\n') || c === '\x7f';
+const cleaned = (text: string) => [...text].filter((c) => !control(c)).join('');
+
 export function keyboard(shell: Shell, places: () => [Place, string, number][]) {
   let cmd: ReturnType<typeof setTimeout> | undefined;
   let opt: ReturnType<typeof setTimeout> | undefined;
@@ -57,6 +61,12 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
       const open = !shell.palette;
       shell.close();
       shell.palette = open;
+      return;
+    }
+    // By the key itself: with Option a Mac types another letter.
+    if (command && e.altKey && e.code === 'KeyB') {
+      eat();
+      if (shell.place === 'chat') shell.toggleDid();
       return;
     }
     if (command && k.toLowerCase() === 'b') {
@@ -191,11 +201,25 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
   const up = (e: KeyboardEvent) => {
     if (e.key === 'Meta' || e.key === 'Alt') off();
   };
+  // A Control key can put a character nothing draws into a box, as Control S does.
+  const clean = (e: Event) => {
+    const box = e.target;
+    if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement)) return;
+    const all = cleaned(box.value);
+    if (all === box.value) return;
+    const at = box.selectionStart;
+    const kept = at === null ? null : cleaned(box.value.slice(0, at)).length;
+    box.value = all;
+    if (kept !== null) box.setSelectionRange(kept, kept);
+  };
+  // Before any box reads what was typed.
+  addEventListener('input', clean, true);
   addEventListener('keydown', down);
   addEventListener('keyup', up);
   addEventListener('blur', off);
   return () => {
     off();
+    removeEventListener('input', clean, true);
     removeEventListener('keydown', down);
     removeEventListener('keyup', up);
     removeEventListener('blur', off);

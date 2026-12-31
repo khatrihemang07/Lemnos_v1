@@ -8,11 +8,44 @@
   import Turn from './Turn.svelte';
   import Waiting from './Waiting.svelte';
 
-  let { id, column = false, beside, end = $bindable(true), newchat }: { id: string | null; column?: boolean; beside?: string; end?: boolean; newchat?: import('svelte').Snippet } = $props();
+  let { id, end = $bindable(true), newchat }: { id: string | null; end?: boolean; newchat?: import('svelte').Snippet } = $props();
   const shell = useShell();
   const view = $derived(id ? shell.store.views[id] : undefined);
   const chat = $derived(shell.store.row(id));
   const list = $derived(view ? turns(view) : []);
+  /** The run that answered what was said: its own, else the next one after it. */
+  const answered = (i: number) => {
+    const message = list[i]!.message;
+    if (message?.from !== 'user') return undefined;
+    return view?.runs.find((r) => r.id === message.run) ?? list.slice(i + 1).find((t) => t.run)?.run;
+  };
+  /** What you asked, while its answer fills the view and your own row is above it. */
+  let asked = $state<{ row: HTMLElement; text: string }>();
+  function lookUp() {
+    if (!box) return;
+    const seen = box.getBoundingClientRect();
+    let own: HTMLElement | undefined;
+    let found: typeof asked;
+    for (const el of box.querySelectorAll<HTMLElement>('.you[data-turn], .ai[data-turn]')) {
+      if (el.classList.contains('you')) {
+        own = el;
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      if (own && r.top <= seen.top + 40 && r.bottom >= seen.top + seen.height / 2) {
+        if (own.getBoundingClientRect().bottom <= seen.top + 4) found = { row: own, text: own.querySelector('.text')?.textContent ?? '' };
+        break;
+      }
+    }
+    asked = found;
+  }
+  function jump() {
+    if (!box || !asked) return;
+    const still = document.documentElement.dataset.motion === 'reduce' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    end = false;
+    const top = box.scrollTop + asked.row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    box.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
+  }
   const places = new Map<string, number>();
   let box = $state<HTMLDivElement>();
   let inner = $state<HTMLDivElement>();
@@ -33,6 +66,7 @@
   }
   function scrolled() {
     end = atEnd();
+    lookUp();
     void further();
     if (shown) {
       if (end) places.delete(shown);
@@ -54,6 +88,7 @@
       box.scrollTop = at ?? box.scrollHeight;
       end = atEnd();
     } else if (end) box.scrollTop = box.scrollHeight;
+    lookUp();
   });
   $effect(() => {
     if (!inner || typeof ResizeObserver === 'undefined') return;
@@ -64,6 +99,8 @@
   });
 </script>
 
+<div class="wrap">
+{#if asked}<button class="asked" title="Go to your message" onclick={jump}><span>{asked.text}</span></button>{/if}
 <div class="talk" bind:this={box} onscroll={scrolled}>
   <div class="turns" bind:this={inner}>
     {#if !id}
@@ -79,8 +116,7 @@
         <Turn
           {turn}
           {chat}
-          {column}
-          {beside}
+          answer={answered(i)}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
@@ -89,8 +125,14 @@
     {/if}
   </div>
 </div>
+</div>
 
 <style>
+  .wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  /* Over the words, so that nothing moves when it comes and goes. */
+  .asked { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; background: var(--ground); box-shadow: 0 1px 0 var(--line); font-size: 13px; color: var(--l3); }
+  .asked span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  :global(.lm.phone) .asked { padding: 0 20px; }
   .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }

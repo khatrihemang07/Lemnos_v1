@@ -67,11 +67,11 @@
     {/if}
     <div class="box">
       <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
+      <button class="ainame" data-who="chat" aria-label="{who.name}, {modelName(who.model)}" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}><span>{who.name}</span><small>{modelName(who.model)}</small></button>
       <button class="send" disabled={shell.away || (gone && !stopping)} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
         {#if stopping}<i></i>{:else}<Icon name="send" />{/if}
       </button>
     </div>
-    <button class="ainame" data-who="chat" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}>{who.name}, {modelName(who.model)}</button>
   </div>
 </section>
 
@@ -87,9 +87,11 @@
   :global(.lm.phone) .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -56px; background: var(--raised); z-index: 2; }
   .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; font-size: 14px; color: var(--l2); }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }
-  .box { display: flex; align-items: flex-end; gap: 8px; }
-  textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: calc((48px - 1.5rem) / 2) 16px; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); font-size: 16px; line-height: 24px; color: var(--l1); }
+  .box { display: flex; align-items: flex-end; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); }
+  textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: calc((48px - 1.5rem) / 2) 8px calc((48px - 1.5rem) / 2) 16px; font-size: 16px; line-height: 24px; color: var(--l1); }
+  .ainame { flex: none; max-width: 112px; height: 48px; padding: 0 8px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; font-size: 13px; line-height: 16px; color: var(--l3); }
+  .ainame span, .ainame small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ainame small { font-size: 12px; color: var(--l4); }
   .send { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; background: var(--lamp); color: var(--lamp-ink); flex: none; }
   .send i { width: 16px; height: 16px; border-radius: 3px; background: currentColor; }
-  .ainame { font-size: 14px; color: var(--l3); min-height: 48px; padding: 0 12px; border-radius: 24px; display: flex; align-items: center; max-width: 100%; }
 </style>

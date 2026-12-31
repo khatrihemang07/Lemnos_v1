@@ -67,6 +67,18 @@ export function commands(shell: Shell, places: [Place, string, number][]): Comma
       words: 'sidebar list',
       run: () => shell.toggleList(),
     },
+    shell.place === 'chat' &&
+      !!chat &&
+      !shell.phone && {
+        id: 'did',
+        group: 'Do',
+        title: (shell.wide ? !shell.nodid : shell.didSheet)
+          ? 'Hide What it did'
+          : 'Show What it did',
+        key: '⌥⌘B',
+        words: 'steps panel right sidebar',
+        run: () => shell.toggleDid(),
+      },
     {
       id: 'theme',
       group: 'Do',

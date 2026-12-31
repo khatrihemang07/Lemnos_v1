@@ -148,7 +148,7 @@ function itemOf(
       );
     if (turn.steps.length)
       items.push({
-        label: 'See what it did',
+        label: 'What it did',
         run: () => {
           shell.did = turn.run!.id;
           if (shell.phone || !shell.wide) shell.didSheet = true;

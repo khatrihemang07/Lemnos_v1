@@ -539,7 +539,15 @@ export class Shell {
   toggleList(): void {
     if (this.place === 'chat' && !this.phone) this.nolist = !this.nolist;
   }
+  /** What it did: a column beside a wide window's chat, else a panel over it. */
   toggleDid(): void {
+    if (this.phone || !this.chat) return;
+    // Closed and opened again, it shows the latest run.
+    if (this.wide ? !this.nodid : this.didSheet) this.did = null;
+    if (!this.wide) {
+      this.didSheet = !this.didSheet;
+      return;
+    }
     this.nodid = !this.nodid;
     if (keeps(this.store.device)) put('lemnos-nodid', this.nodid ? '1' : '');
   }

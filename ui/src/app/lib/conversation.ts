@@ -96,14 +96,6 @@ export function turns(view: ChatView): Turn[] {
   return list;
 }
 
-/** A finished answer that is brief and plain is drawn as a bubble. */
-export const isShort = (turn: Turn): boolean => {
-  const m = turn.message;
-  return (
-    !!m && m.state === 'done' && !turn.steps.length && m.text.length < 160 && !/\n|```/.test(m.text)
-  );
-};
-
 /** The working step that began first, saying how many others work beside it. */
 export function liveStep(steps: Step[]): { step: Step; label: string } | undefined {
   const working = steps.filter((s) => s.state === 'working').sort((a, b) => a.began - b.began);

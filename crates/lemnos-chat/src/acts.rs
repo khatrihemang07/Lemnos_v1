@@ -101,8 +101,7 @@ impl Core {
                     if send.folder.is_some() {
                         return Err(refused("A chat keeps the folder it began in."));
                     }
-                    other =
-                        Self::hand_to(&state, chat, profile.as_ref(), send.model.as_deref())?;
+                    other = Self::hand_to(&state, chat, profile.as_ref(), send.model.as_deref())?;
                     chat.clone()
                 } else {
                     let profile = match &profile {

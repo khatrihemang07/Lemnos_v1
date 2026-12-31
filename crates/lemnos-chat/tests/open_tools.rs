@@ -6,9 +6,7 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{World, message};
-use lemnos_chat::{
-    ChatState, Choice, MessageState, Outcome, ProcessId, Question, RunEvent, Send,
-};
+use lemnos_chat::{ChatState, Choice, MessageState, Outcome, ProcessId, Question, RunEvent, Send};
 use serde_json::json;
 
 fn hearing() -> (World, String) {
@@ -143,7 +141,10 @@ fn a_question_shows_on_the_chat_and_is_answered_once() {
 
     world.lib().act("answer", answers(&chat)).unwrap();
     let again = world.lib().act("answer", answers(&chat)).unwrap_err();
-    assert_eq!(again.to_string(), "That question has already been answered.");
+    assert_eq!(
+        again.to_string(),
+        "That question has already been answered."
+    );
     let run = world.runner.run(0);
     run.emit(RunEvent::AskEnded { id: "q1".into() });
     assert_eq!(run.answered.lock().unwrap().len(), 1);
@@ -184,7 +185,15 @@ fn a_crash_ends_the_question_and_idle_tools_are_ended() {
     // Gone without a word: the library is not dropped.
     std::mem::forget(world.library.take());
     world.open();
-    assert!(world.runner.ended.lock().unwrap().iter().any(|(p, _)| *p == tool));
+    assert!(
+        world
+            .runner
+            .ended
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(p, _)| *p == tool)
+    );
     let view = world.lib().chat(&chat, None).unwrap();
     assert_eq!(view.chat.state, ChatState::Interrupted);
     assert!(view.chat.asks.is_none() && !view.chat.open);
@@ -208,7 +217,10 @@ fn open_tools_are_shown_closed_and_do_not_count_in_the_queue() {
 
     let busy = world.lib().act("close", json!({ "chat": fourth }));
     assert!(busy.is_err());
-    world.lib().act("close", json!({ "chat": chats[0] })).unwrap();
+    world
+        .lib()
+        .act("close", json!({ "chat": chats[0] }))
+        .unwrap();
     assert!(!world.lib().chat(&chats[0], None).unwrap().chat.open);
 
     world.lib().archive(&chats[1], true).unwrap();

@@ -10,9 +10,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::notify::{Bell, GROUP};
 use crate::{
-    Answers, Ask, Asking, ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome, ProcessId, Profile,
-    Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner, StepKind, StepReport,
-    StepState, Usage, bounds, handover, queries, search,
+    Answers, Ask, Asking, ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome,
+    ProcessId, Profile, Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner,
+    StepKind, StepReport, StepState, Usage, bounds, handover, queries, search,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -313,19 +313,20 @@ fn take_up(db: &Connection, run: &str) -> rusqlite::Result<()> {
 }
 
 /// A message given to the turn under way was taken in: it belongs to that run, from now.
-fn took(
-    db: &Connection,
-    run: &str,
-    active: &mut Active,
-    id: &str,
-) -> rusqlite::Result<bool> {
+fn took(db: &Connection, run: &str, active: &mut Active, id: &str) -> rusqlite::Result<bool> {
     let Some(seq) = id.strip_prefix('m').and_then(|n| n.parse::<i64>().ok()) else {
         return Ok(false);
     };
     let took = db.execute(
         "UPDATE message SET pending = 0, state = 'done', run = ?3, harness = ?4, rev = ?5
          WHERE seq = ?1 AND chat = ?2 AND pending = 1",
-        params![seq, active.chat, run, word(active.harness), next(db, "rev")?],
+        params![
+            seq,
+            active.chat,
+            run,
+            word(active.harness),
+            next(db, "rev")?
+        ],
     )?;
     active.said.retain(|said| *said != seq);
     if !holds(db, &active.chat)? {
@@ -1474,11 +1475,14 @@ impl Core {
                 }));
             };
             let fits = answers.len() == ask.questions.len()
-                && answers.iter().zip(&ask.questions).all(|(answer, question)| {
-                    (question.multi || answer.len() == 1)
-                        && !answer.is_empty()
-                        && answer.iter().all(|a| !a.trim().is_empty())
-                });
+                && answers
+                    .iter()
+                    .zip(&ask.questions)
+                    .all(|(answer, question)| {
+                        (question.multi || answer.len() == 1)
+                            && !answer.is_empty()
+                            && answer.iter().all(|a| !a.trim().is_empty())
+                    });
             if !fits {
                 return Err(refused("Answer each question first."));
             }

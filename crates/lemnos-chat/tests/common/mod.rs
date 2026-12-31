@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lemnos_chat::{
-    Answers, Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId, Profile,
-    ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind, StepReport,
-    StepState, Usage,
+    Answers, Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId,
+    Profile, ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind,
+    StepReport, StepState, Usage,
 };
 
 /// 2026-03-10 12:00 UTC.

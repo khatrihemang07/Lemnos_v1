@@ -7,8 +7,8 @@ use serde::de::DeserializeOwned;
 
 use crate::runs::{Core, Snapshot, word};
 use crate::{
-    ActivityFilter, ActivityPage, ActivityQuery, Analysis, Ask, ChatRow, ChatState, ChatView, Clock,
-    Day, Error, Export, Failure, Harness, HarnessSummary, Message, Outcome, Result, RunRow,
+    ActivityFilter, ActivityPage, ActivityQuery, Analysis, Ask, ChatRow, ChatState, ChatView,
+    Clock, Day, Error, Export, Failure, Harness, HarnessSummary, Message, Outcome, Result, RunRow,
     RunView, Step, Waits, bounds, search,
 };
 

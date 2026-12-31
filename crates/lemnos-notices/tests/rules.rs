@@ -284,8 +284,16 @@ fn a_question_is_told_once_and_again_not_after_a_restart() {
     let told = rules.observe(&asking, &Settings::default(), &at(NOON));
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].words.text(), "It has a question");
-    assert!(rules.observe(&asking, &Settings::default(), &at(NOON)).is_empty());
+    assert!(
+        rules
+            .observe(&asking, &Settings::default(), &at(NOON))
+            .is_empty()
+    );
     let kept = serde_json::to_string(&rules.kept()).unwrap();
     let mut later: Rules = serde_json::from_str(&kept).unwrap();
-    assert!(later.observe(&asking, &Settings::default(), &at(NOON)).is_empty());
+    assert!(
+        later
+            .observe(&asking, &Settings::default(), &at(NOON))
+            .is_empty()
+    );
 }

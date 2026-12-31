@@ -15,9 +15,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lemnos_chat::{
-    Answers, ChatLibrary, ChatState, Choice, Config, Ending, EventSink, FileChange, Harness, Link, Profile,
-    ProfileAccess, Profiles, Question, RunEvent, RunHandle, RunRequest, Runner, Send as Sending, StepKind,
-    StepReport, StepState, SystemClock, Usage,
+    Answers, ChatLibrary, ChatState, Choice, Config, Ending, EventSink, FileChange, Harness, Link,
+    Profile, ProfileAccess, Profiles, Question, RunEvent, RunHandle, RunRequest, Runner,
+    Send as Sending, StepKind, StepReport, StepState, SystemClock, Usage,
 };
 use lemnos_core::{AiDraft, AiTarget, AiTool, AppError, Caller, Engine, ModuleState};
 use serde_json::json;
@@ -157,7 +157,10 @@ impl Script {
                 Question {
                     question: "What should go in it?".into(),
                     header: Some("Plants".into()),
-                    options: vec![choice("Beans", "Climbing"), choice("Basil", "For the kitchen")],
+                    options: vec![
+                        choice("Beans", "Climbing"),
+                        choice("Basil", "For the kitchen"),
+                    ],
                     multi: true,
                 },
             ],

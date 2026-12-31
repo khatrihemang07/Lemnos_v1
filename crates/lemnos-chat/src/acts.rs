@@ -349,9 +349,20 @@ impl Core {
     }
 
     pub(crate) fn archive(&self, chat: &str, on: bool) -> Result<()> {
-        self.set(chat, "UPDATE chat SET archived = ?2 WHERE id = ?1", on)?;
-        // One at work keeps its tool until it has done.
-        if on && !self.state().working(chat) {
+        {
+            let state = self.state();
+            let row = queries::chat_record(&state.db, chat)?;
+            // As the interface has it: one at work, also one that asks, would be out of sight.
+            if on && (row.queued || state.working(chat)) {
+                return Err(refused(BUSY));
+            }
+            state.db.execute(
+                "UPDATE chat SET archived = ?2 WHERE id = ?1",
+                params![chat, on],
+            )?;
+        }
+        self.bell.ring(chat, true);
+        if on {
             self.close_tool(chat);
         }
         Ok(())

@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -46,6 +47,8 @@ pub(crate) struct Active {
     stored: Option<Instant>,
     /// The message being written.
     writing: Option<i64>,
+    /// What one ended by a taken message held: the finished message says it again.
+    cut: Option<String>,
     limit: Option<Limit>,
     harness: Harness,
     /// Whether the tool has said anything: until then its messages are still waiting.
@@ -123,6 +126,9 @@ pub(crate) struct Core {
     /// Asked on, so that a long question holds nothing a report waits for.
     reader: Mutex<Connection>,
     pub(crate) bell: Bell,
+    /// Held from reading which tools are open to storing it, so that the newer reading is
+    /// stored last.
+    noting: Mutex<()>,
     runner: Arc<dyn Runner>,
     pub(crate) profiles: Arc<dyn Profiles>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -364,6 +370,10 @@ fn may_say(
         .prepare("SELECT seq, skill IS NOT NULL FROM message WHERE chat = ?1 AND pending = 1")?
         .query_map([chat], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    // Another run may have taken it up since it was stored, and it is offered once.
+    if active.said.contains(&seq) || waiting.iter().all(|(other, _)| *other != seq) {
+        return Ok(false);
+    }
     Ok(waiting.iter().all(|(other, skill)| {
         // The run's own messages, not yet taken up, are not waiting for another.
         !skill && (*other == seq || active.said.contains(other))
@@ -514,6 +524,18 @@ fn store_words(
     Ok(true)
 }
 
+/// What is written from here on goes into a message of its own.
+fn end_bubble(db: &Connection, active: &mut Active) -> rusqlite::Result<()> {
+    if let Some(message) = active.writing.take() {
+        active.cut = Some(db.query_row(
+            "UPDATE message SET state = 'done', rev = ?2 WHERE seq = ?1 RETURNING text",
+            params![message, next(db, "rev")?],
+            |row| row.get(0),
+        )?);
+    }
+    Ok(())
+}
+
 /// A finished message replaces the words added for it.
 fn store_answer(
     db: &Connection,
@@ -525,7 +547,17 @@ fn store_answer(
     active.held.clear();
     let mut text = text.to_owned();
     bounds::ends(&mut text, bounds::MESSAGE);
-    let text = text.as_str();
+    let mut text = text.as_str();
+    if let Some(rest) = active
+        .cut
+        .take()
+        .and_then(|cut| text.strip_prefix(cut.as_str()))
+    {
+        text = rest.trim_start();
+        if text.is_empty() && active.writing.is_none() {
+            return Ok(());
+        }
+    }
     if let Some(message) = active.writing.take() {
         db.execute(
             "UPDATE message SET text = ?2, state = 'done', rev = ?3 WHERE seq = ?1",
@@ -701,6 +733,7 @@ impl Core {
             }),
             reader: Mutex::new(reader),
             bell: Bell::default(),
+            noting: Mutex::new(()),
             runner,
             profiles,
             clock,
@@ -813,11 +846,15 @@ impl Core {
     }
 
     pub(crate) fn close(&self) {
+        // After a quit that gave up waiting, another call would not wait for what is still going.
+        let quit = self.state().closed;
         for handle in self.stop_everything() {
             handle.stop();
         }
         self.runner.close_all();
-        self.forget_tools();
+        if !quit {
+            self.forget_tools();
+        }
         self.bell.close();
     }
 
@@ -840,6 +877,7 @@ impl Core {
     }
 
     fn tools_changed(&self) -> Result<()> {
+        let _noting = self.noting.lock().unwrap_or_else(PoisonError::into_inner);
         let open: HashSet<String> = self.runner.open().into_iter().collect();
         let processes = self.runner.open_processes();
         let mut state = self.state();
@@ -887,8 +925,11 @@ impl Core {
         }
         let (gone, waited) = mpsc::channel::<()>();
         let runner = Arc::clone(&self.runner);
+        let closed = Arc::new(AtomicBool::new(false));
+        let all_closed = Arc::clone(&closed);
         let waiting = std::thread::Builder::new().spawn(move || {
             runner.close_all();
+            all_closed.store(true, Ordering::SeqCst);
             for handle in handles {
                 handle.wait();
             }
@@ -899,8 +940,12 @@ impl Core {
             let _ = waited.recv_timeout(patience);
         } else {
             self.runner.close_all();
+            closed.store(true, Ordering::SeqCst);
         }
-        self.forget_tools();
+        // Otherwise the next start ends what is kept.
+        if closed.load(Ordering::SeqCst) {
+            self.forget_tools();
+        }
     }
 
     /// Fills the free places, first come first served.
@@ -1037,6 +1082,7 @@ impl Core {
                 held: String::new(),
                 stored: None,
                 writing: None,
+                cut: None,
                 limit: None,
                 harness,
                 taken: false,
@@ -1286,6 +1332,7 @@ impl Core {
                 }
                 RunEvent::Took { id } => {
                     store_words(db, run, active, now)?;
+                    end_bubble(db, active)?;
                     took(db, run, active, &id)?
                 }
                 RunEvent::Asked { id, questions } => {
@@ -1744,4 +1791,61 @@ fn store_usage(db: &Connection, run: &str, usage: Usage) -> Result<()> {
     let json = serde_json::to_string(&usage).map_err(|e| Error::Storage(e.to_string()))?;
     db.execute("UPDATE run SET usage = ?2 WHERE id = ?1", [run, &json])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    struct Nobody;
+
+    impl Profiles for Nobody {
+        fn profile(&self, _: &str) -> Option<Profile> {
+            None
+        }
+
+        fn default_profile(&self) -> Option<String> {
+            None
+        }
+    }
+
+    /// Between storing a message and offering it, another run may have taken it up.
+    #[test]
+    fn a_message_no_longer_waiting_is_not_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, _) = crate::db::open(dir.path()).unwrap();
+        db.execute(
+            "INSERT INTO chat (id, title, profile, harness, folder, rest, at)
+             VALUES ('c1', 't', 'p', 'claude', '/invented', 'idle', 0)",
+            [],
+        )
+        .unwrap();
+        let seq = enqueue(&db, "c1", "hello", None, 0).unwrap();
+        let active = Active {
+            chat: "c1".into(),
+            handle: None,
+            stop_asked: false,
+            deleted: false,
+            held: String::new(),
+            stored: None,
+            writing: None,
+            cut: None,
+            limit: None,
+            harness: Harness::Claude,
+            taken: true,
+            split: false,
+            attempt: 0,
+            resumed: false,
+            missing: false,
+            session_for: String::new(),
+            model: None,
+            said: Vec::new(),
+        };
+        assert!(may_say(&db, "c1", seq, &active, &Nobody).unwrap());
+        db.execute("UPDATE message SET pending = 0 WHERE seq = ?1", [seq])
+            .unwrap();
+        assert!(!may_say(&db, "c1", seq, &active, &Nobody).unwrap());
+    }
 }

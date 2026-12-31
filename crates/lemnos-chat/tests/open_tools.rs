@@ -5,7 +5,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{World, message};
+use common::{World, message, until};
 use lemnos_chat::{ChatState, Choice, MessageState, Outcome, ProcessId, Question, RunEvent, Send};
 use serde_json::json;
 
@@ -278,4 +278,92 @@ fn an_older_database_opens_and_takes_a_question() {
     let chat = world.start("Plan the invented garden");
     ask(&world, world.runner.count() - 1);
     assert!(world.lib().chat(&chat, None).unwrap().chat.asks.is_some());
+}
+
+fn tool(pid: i32) -> Vec<ProcessId> {
+    vec![ProcessId {
+        pid,
+        began: "then".into(),
+    }]
+}
+
+fn ended(world: &World) -> Vec<Vec<ProcessId>> {
+    let ended = world.runner.ended.lock().unwrap();
+    ended
+        .iter()
+        .map(|(processes, _)| processes.clone())
+        .collect()
+}
+
+#[test]
+fn a_quit_that_cannot_wait_leaves_the_tools_to_be_ended_at_the_next_start() {
+    let mut world = World::new();
+    let chat = world.start("a");
+    world.runner.run(0).done();
+    *world.runner.tools.lock().unwrap() = vec![tool(4_000_001)];
+    world.runner.keeps(&[&chat]);
+    world.runner.slow_close.store(true, Ordering::SeqCst);
+    world.lib().shutdown(std::time::Duration::from_millis(20));
+    world.open();
+    assert_eq!(ended(&world), [tool(4_000_001)]);
+}
+
+#[test]
+fn two_notices_at_once_store_the_newer_list_last() {
+    let mut world = World::new();
+    let (release, held) = std::sync::mpsc::channel();
+    *world.runner.tools.lock().unwrap() = vec![tool(4_000_001)];
+    *world.runner.hold_read.lock().unwrap() = Some(held);
+    let runner = world.runner.clone();
+    let first = std::thread::spawn(move || runner.keeps(&[]));
+    until("the first reading", || {
+        world.runner.hold_read.lock().unwrap().is_none()
+    });
+    *world.runner.tools.lock().unwrap() = vec![tool(4_000_002)];
+    let runner = world.runner.clone();
+    let second = std::thread::spawn(move || runner.keeps(&[]));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    release.send(()).unwrap();
+    first.join().unwrap();
+    second.join().unwrap();
+    std::mem::forget(world.library.take());
+    world.open();
+    assert_eq!(ended(&world), [tool(4_000_002)]);
+}
+
+#[test]
+fn a_chat_at_work_or_asking_is_not_archived() {
+    let (world, chat) = hearing();
+    ask(&world, 0);
+    let refused = world.lib().archive(&chat, true).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Still working. Stop it first, or wait."
+    );
+    assert!(!world.lib().chat(&chat, None).unwrap().chat.archived);
+    world.lib().stop(&chat).unwrap();
+    world.lib().archive(&chat, true).unwrap();
+}
+
+#[test]
+fn words_after_a_message_was_taken_go_below_it() {
+    let (world, chat) = hearing();
+    let run = world.runner.run(0);
+    run.text("Looking");
+    world.lib().tick().unwrap();
+    world.say(&chat, "Roses too");
+    let id = run.said.lock().unwrap()[0].0.clone();
+    run.emit(RunEvent::Took { id });
+    run.text(" and roses");
+    world.lib().tick().unwrap();
+    let texts = |world: &World| -> Vec<String> {
+        let view = world.lib().chat(&chat, None).unwrap();
+        view.messages.iter().map(|m| m.text.clone()).collect()
+    };
+    assert_eq!(texts(&world)[1..], ["Looking", "Roses too", " and roses"]);
+    // The finished message holds both parts: the first is not said again.
+    run.emit(RunEvent::Answer {
+        text: "Looking and roses".into(),
+    });
+    assert_eq!(texts(&world)[1..], ["Looking", "Roses too", "and roses"]);
 }

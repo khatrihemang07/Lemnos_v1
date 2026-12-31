@@ -106,7 +106,7 @@ export type Analysis = {
   previousUsd?: number;
   estimated: boolean;
   unpriced: number;
-  days: { day: string; byHarness: Partial<Record<Harness, number>> }[];
+  days: { day: string; byHarness: Partial<Record<Harness, number>>; runs: number }[];
   harnesses: {
     harness: Harness;
     runs: number;
@@ -114,7 +114,12 @@ export type Analysis = {
     medianMs?: number;
     usdPerRun?: number;
   }[];
-  failures: { reason: string; runs: number; last: string }[];
+  failures: {
+    reason: string;
+    runs: number;
+    last: string;
+    byHarness: Partial<Record<Harness, number>>;
+  }[];
   longest: RunRow[];
 };
 
@@ -127,7 +132,7 @@ export type Queries = {
     answer: { runs: RunRow[]; counts: Record<ActivityFilter, number>; more: boolean };
   };
   run: { input: { id: string; after?: number }; answer: RunView };
-  analysis: { input: { days: 7 | 30; harness?: Harness }; answer: Analysis };
+  analysis: { input: { days: 7 | 30; harness?: Harness; day?: string }; answer: Analysis };
   folders: { input: Record<string, never>; answer: string[] };
 };
 
@@ -167,6 +172,10 @@ export type Device = {
   kind: 'mac' | 'android' | 'browser';
   /** A companion that cannot reach the Mac: it reads its saved copy only. */
   away: boolean;
+  /** It shows its saved copy while the Mac is being asked; `away` is set too. */
+  checking?: boolean;
+  /** A phone or browser paired with a Mac, not the Mac itself. */
+  companion?: boolean;
   /** When the saved copy was taken. */
   savedAt?: number;
 };

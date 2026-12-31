@@ -42,7 +42,7 @@
   const columns = $derived(harness ? [harness] : ais);
   const mean = $derived(average(period));
   const longest = $derived(data?.longest ?? []);
-  const took = (r: RunRow) => (r.ended ?? time) - r.began;
+  const took = (r: RunRow) => (r.ended ? r.ended - r.began : Math.max(1000, time - r.began));
   const most = $derived(Math.max(1, ...longest.map(took)));
 
   async function load() {

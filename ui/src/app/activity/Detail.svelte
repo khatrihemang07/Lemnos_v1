@@ -56,7 +56,7 @@
   const said = $derived(!!answer && (!narrowed || (filter === 'all' && has([answer], q))));
   let list = $state<HTMLElement>();
 
-  const took = $derived(dur((run.ended ?? now) - run.began));
+  const took = $derived(dur(run.ended ? run.ended - run.began : Math.max(1000, now - run.began)));
   const facts = $derived.by(() => {
     const u = run.usage;
     const read = u ? u.input + u.cacheRead + u.cacheWrite : 0;

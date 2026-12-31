@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { row } from './testing';
-import { duration, firstSentence, groups, headline, plain, status, when } from './words';
+import { counting, duration, firstSentence, groups, headline, plain, status, when } from './words';
 
 const at = (h: number, m: number, day = 31) => new Date(2026, 11, day, h, m).getTime();
 
 describe('words', () => {
+  it('gives Activity the exact time, and a step still working at least a second', () => {
+    expect([duration(702, true), duration(2500, true), duration(134_000, true)]).toEqual([
+      '702 ms',
+      '2.5 s',
+      '2 min 14 s',
+    ]);
+    expect([counting(0), counting(700), counting(4200)]).toEqual(['1 s', '1 s', '4 s']);
+  });
   it('says how long', () => {
-    expect([duration(0), duration(59_900), duration(60_000), duration(134_000)]).toEqual([
-      '0 s',
+    expect([duration(702), duration(59_900), duration(60_000), duration(134_000)]).toEqual([
+      'Under 1 s',
       '59 s',
       '1 min',
       '2 min 14 s',

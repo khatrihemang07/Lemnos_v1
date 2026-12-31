@@ -56,11 +56,13 @@
 {/if}
 
 <style>
-  .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 30; display: grid; place-items: center; padding: 20px; }
-  dialog { position: static; border: 0; width: 420px; max-width: 100%; padding: 24px; border-radius: var(--r3); background: var(--raised); color: var(--l2); box-shadow: var(--shadow); }
-  form { display: grid; gap: 16px; }
-  p { overflow-wrap: anywhere; }
+  .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(var(--safe-top) + 20px) 20px calc(var(--safe-bottom) + var(--keyboard) + 20px); }
+  dialog { position: static; border: 0; width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; padding: 24px; border-radius: var(--r3); background: var(--raised); color: var(--l2); box-shadow: var(--shadow); }
+  form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  h2, p { overflow-wrap: anywhere; }
   input { width: 100%; padding: 10px 12px; border-radius: var(--r1); background: var(--plane); box-shadow: 0 0 0 1px var(--edge); color: var(--l1); font-size: 16px; }
-  .row { display: flex; justify-content: flex-end; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .row :global(.btn) { max-width: 100%; white-space: normal; height: auto; min-height: 32px; text-align: center; }
+  :global(.lm.phone) .row :global(.btn) { min-height: 48px; }
   .danger { background: var(--need) !important; color: var(--ground) !important; }
 </style>

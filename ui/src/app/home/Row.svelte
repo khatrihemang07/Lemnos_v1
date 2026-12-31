@@ -107,14 +107,14 @@
   .under { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; padding: 0 24px; font-weight: 600; background: var(--raised); color: var(--l2); }
   .under.left { justify-content: flex-end; }
   .under.armed { background: var(--lamp); color: var(--lamp-ink); }
-  .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 72px; padding: 12px 20px; background: var(--ground); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform 200ms ease-out; }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 12px 20px; background: var(--ground); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; transition: transform 200ms ease-out; }
   .moving { transition: none; }
   .row::after { content: ''; position: absolute; inset: 0 12px; border-radius: 12px; background: var(--l1); opacity: 0; pointer-events: none; transition: opacity 200ms; }
   .row.on::after { opacity: .08; transition-duration: 60ms; }
   .txt { flex: 1; display: block; }
   .txt b, .txt span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .txt b { font-size: 16px; font-weight: 500; line-height: 24px; color: var(--l1); }
-  .txt span { font-size: 14px; line-height: 20px; color: var(--l3); }
+  .txt b { font-size: 16px; font-weight: 500; line-height: 1.5; color: var(--l1); }
+  .txt span { font-size: 14px; line-height: 1.43; color: var(--l3); }
   .txt span.work { color: var(--lamp); }
   .txt span.need { color: var(--need); }
   .txt span.good { color: var(--good); }

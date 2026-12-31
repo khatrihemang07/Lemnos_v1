@@ -2033,7 +2033,7 @@ dependencies = [
  "chrono",
  "jni",
  "lemnos-ai",
- "lemnos-chat",
+ "lemnos-chat-module",
  "lemnos-core",
  "lemnos-link",
  "lemnos-sandbox",
@@ -2053,6 +2053,17 @@ dependencies = [
 
 [[package]]
 name = "lemnos-chat"
+version = "0.0.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "specta",
+ "tempfile",
+]
+
+[[package]]
+name = "lemnos-chat-module"
 version = "0.0.0"
 dependencies = [
  "lemnos-core",
@@ -2101,11 +2112,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lemnos-notices"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lemnos-sandbox"
 version = "0.0.0"
 dependencies = [
  "lemnos-ai",
- "lemnos-chat",
+ "lemnos-chat-module",
  "lemnos-core",
  "lemnos-link",
  "serde",

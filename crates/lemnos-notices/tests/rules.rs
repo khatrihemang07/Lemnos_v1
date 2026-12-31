@@ -1,0 +1,200 @@
+//! What is told, and what is not. All data is invented.
+#![allow(clippy::unwrap_used)]
+
+use lemnos_notices::{Rules, Settings, Words, turns_on};
+use serde_json::{Value, json};
+
+const NOON: u16 = 12 * 60;
+
+fn run(id: &str, chat: &str, outcome: &str, ended: Option<i64>) -> Value {
+    json!({ "id": id, "chat": chat, "title": format!("About {chat}"), "ask": "secret words",
+        "reason": "secret output", "outcome": outcome, "ended": ended, "began": 1 })
+}
+
+fn page(runs: &[Value]) -> Value {
+    json!({ "runs": runs, "more": false, "counts": {} })
+}
+
+/// Rules that have had their first look, at these runs.
+fn watching(runs: &[Value]) -> Rules {
+    let mut rules = Rules::default();
+    assert!(
+        rules
+            .observe(&page(runs), &Settings::default(), NOON, None)
+            .is_empty()
+    );
+    rules
+}
+
+fn words(rules: &mut Rules, runs: &[Value], settings: &Settings) -> Vec<Words> {
+    let told = rules.observe(&page(runs), settings, NOON, None);
+    told.into_iter().map(|notice| notice.words).collect()
+}
+
+#[test]
+fn each_way_a_run_ends_has_its_words() {
+    let mut rules = watching(&[]);
+    let runs = [
+        run("1", "a", "done", Some(10)),
+        run("2", "b", "limited", Some(11)),
+        run("3", "c", "interrupted", Some(12)),
+        run("4", "d", "failed", Some(13)),
+        run("5", "e", "stopped", Some(14)),
+        run("6", "f", "working", None),
+    ];
+    assert_eq!(
+        words(&mut rules, &runs, &Settings::default()),
+        [
+            Words::Done,
+            Words::Limited,
+            Words::Interrupted,
+            Words::Failed
+        ]
+    );
+}
+
+#[test]
+fn a_notice_holds_the_title_and_the_state_and_nothing_of_the_work() {
+    let mut rules = watching(&[]);
+    let told = rules.observe(
+        &page(&[run("1", "a", "failed", Some(5))]),
+        &Settings::default(),
+        NOON,
+        None,
+    );
+    assert_eq!(
+        (told[0].chat.as_str(), told[0].title.as_str()),
+        ("a", "About a")
+    );
+    assert_eq!(told[0].words.text(), "Failed");
+    assert!(!format!("{told:?}").contains("secret"));
+}
+
+#[test]
+fn a_run_is_told_once() {
+    let mut rules = watching(&[]);
+    let runs = [run("1", "a", "done", Some(10))];
+    assert_eq!(
+        words(&mut rules, &runs, &Settings::default()),
+        [Words::Done]
+    );
+    assert!(words(&mut rules, &runs, &Settings::default()).is_empty());
+}
+
+#[test]
+fn what_had_ended_before_the_first_look_is_never_told() {
+    let old = [
+        run("1", "a", "done", Some(10)),
+        run("2", "b", "failed", Some(20)),
+    ];
+    let mut rules = watching(&old[1..]);
+    // An older run that only now comes into the page, say after a deletion.
+    assert!(words(&mut rules, &old, &Settings::default()).is_empty());
+}
+
+#[test]
+fn a_run_seen_working_is_told_however_old_its_end_looks() {
+    // A run interrupted by the Mac quitting is given the time of its last activity.
+    let mut rules = watching(&[
+        run("1", "a", "working", None),
+        run("2", "b", "done", Some(50)),
+    ]);
+    let runs = [run("1", "a", "interrupted", Some(30))];
+    assert_eq!(
+        words(&mut rules, &runs, &Settings::default()),
+        [Words::Interrupted]
+    );
+}
+
+#[test]
+fn each_kind_has_its_switch_and_a_dropped_notice_stays_dropped() {
+    for (off, outcome) in [
+        ("notifyDone", "done"),
+        ("notifyNeeds", "limited"),
+        ("notifyNeeds", "interrupted"),
+        ("notifyFailed", "failed"),
+    ] {
+        let mut rules = watching(&[]);
+        let runs = [run("1", "a", outcome, Some(10))];
+        assert!(
+            words(&mut rules, &runs, &Settings::read(&json!({ off: false }))).is_empty(),
+            "{off}"
+        );
+        assert!(
+            words(&mut rules, &runs, &Settings::default()).is_empty(),
+            "{off} later"
+        );
+    }
+}
+
+#[test]
+fn the_chat_on_screen_is_not_told_of() {
+    let mut rules = watching(&[]);
+    let runs = page(&[
+        run("1", "a", "done", Some(10)),
+        run("2", "b", "done", Some(11)),
+    ]);
+    let told = rules.observe(&runs, &Settings::default(), NOON, Some("a"));
+    assert_eq!(
+        told.iter().map(|n| n.chat.as_str()).collect::<Vec<_>>(),
+        ["b"]
+    );
+    assert!(
+        rules
+            .observe(&runs, &Settings::default(), NOON, None)
+            .is_empty()
+    );
+}
+
+#[test]
+fn quiet_hours_drop_rather_than_delay_also_over_midnight() {
+    let night =
+        Settings::read(&json!({ "quietHours": true, "quietFrom": "22:30", "quietTo": "07:00" }));
+    for (minute, quiet) in [
+        (22 * 60 + 29, false),
+        (22 * 60 + 30, true),
+        (0, true),
+        (419, true),
+        (420, false),
+    ] {
+        assert_eq!(night.quiet_at(minute), quiet, "{minute}");
+    }
+    let day =
+        Settings::read(&json!({ "quietHours": true, "quietFrom": "09:00", "quietTo": "17:00" }));
+    assert!(day.quiet_at(NOON) && !day.quiet_at(8 * 60) && !day.quiet_at(17 * 60));
+    let mut rules = watching(&[]);
+    let runs = [run("1", "a", "done", Some(10))];
+    assert!(words(&mut rules, &runs, &day).is_empty());
+    assert!(words(&mut rules, &runs, &Settings::default()).is_empty());
+}
+
+#[test]
+fn quiet_hours_that_are_off_or_make_no_sense_quieten_nothing() {
+    for said in [
+        json!({ "quietHours": false, "quietFrom": "00:00", "quietTo": "23:59" }),
+        json!({ "quietHours": true, "quietFrom": "08:00", "quietTo": "08:00" }),
+    ] {
+        assert!(!Settings::read(&said).quiet_at(NOON));
+    }
+    // An unreadable time falls back to the usual one.
+    let odd = Settings::read(&json!({ "quietHours": true, "quietFrom": "25:00", "quietTo": "x" }));
+    assert!(odd.quiet_at(23 * 60) && odd.quiet_at(6 * 60) && !odd.quiet_at(NOON));
+}
+
+#[test]
+fn settings_not_yet_there_are_the_usual_ones() {
+    let usual = Settings::read(&json!({ "theme": "dark" }));
+    assert!(usual.done && usual.needs && usual.failed && !usual.quiet && !usual.sound);
+    assert!(usual.any());
+    let off = json!({ "notifyDone": false, "notifyNeeds": false, "notifyFailed": false });
+    assert!(!Settings::read(&off).any());
+}
+
+#[test]
+fn turning_a_switch_on_is_noticed() {
+    assert!(turns_on(&json!({ "patch": { "notifyNeeds": true } })));
+    assert!(!turns_on(
+        &json!({ "patch": { "notifyNeeds": false, "quietHours": true } })
+    ));
+    assert!(!turns_on(&Value::Null));
+}

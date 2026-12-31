@@ -6,10 +6,18 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::protocol::{Out, Protocol, Signal};
-use crate::{Answers, RunRequest};
+use super::protocol::{Out, Protocol, Signal, uuid};
+use crate::{Answers, Choice, Question, RunEvent, RunRequest};
 
 const INIT: u64 = 0;
+
+/// A question waiting on its request for permission.
+struct Asked {
+    request: Value,
+    question: String,
+    /// Each choice's words and option id.
+    options: Vec<(String, String)>,
+}
 
 #[derive(Default)]
 pub(super) struct Acp {
@@ -27,6 +35,10 @@ pub(super) struct Acp {
     /// The words of the message being written.
     words: String,
     thought: String,
+    /// Each open question: the request's id, the question and each choice's option id.
+    asked: HashMap<String, Asked>,
+    /// Words of the user's own that no choice holds, to be asked next.
+    followup: Option<String>,
     /// Each tool call's name and input, until it ends.
     calls: HashMap<String, (String, Value)>,
 }
@@ -79,13 +91,76 @@ impl Acp {
         self.opening = Some(self.call(out, method, &params));
     }
 
-    fn prompt(&mut self, out: &mut Out) {
+    fn send_prompt(&mut self, text: &str, out: &mut Out) {
         let params = json!({"sessionId": self.session,
-            "prompt": [{"type": "text", "text": self.request.prompt}]});
+            "prompt": [{"type": "text", "text": text}]});
         self.words.clear();
         self.thought.clear();
         self.calls.clear();
         self.prompting = Some(self.call(out, "session/prompt", &params));
+    }
+
+    /// Its own question tool asks through a request for permission.
+    fn question(&mut self, id: &Value, params: &Value, out: &mut Out) -> bool {
+        let call = &params["toolCall"];
+        let Some(question) = call["rawInput"]["question"].as_str() else {
+            return false;
+        };
+        let options: Vec<(String, String)> = params["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| {
+                let option = o["optionId"].as_str()?;
+                let at: usize = option.strip_prefix("option_")?.parse().ok()?;
+                let name = o["name"].as_str().unwrap_or_default();
+                let label = call["rawInput"]["options"][at].as_str().unwrap_or(name);
+                Some((label.into(), option.into()))
+            })
+            .collect();
+        if options.is_empty() {
+            return false;
+        }
+        let header = call["title"]
+            .as_str()
+            .and_then(|t| t.strip_suffix(question))
+            .map(|h| h.trim_end_matches([':', ' ']).to_owned())
+            .filter(|h| !h.is_empty());
+        let asked = Question {
+            question: question.into(),
+            header,
+            options: options
+                .iter()
+                .map(|(label, _)| Choice {
+                    label: label.clone(),
+                    description: None,
+                })
+                .collect(),
+            multi: false,
+        };
+        let ours = uuid();
+        self.asked.insert(
+            ours.clone(),
+            Asked {
+                request: id.clone(),
+                question: question.into(),
+                options,
+            },
+        );
+        out.event(
+            &self.chat,
+            RunEvent::Asked {
+                id: ours,
+                questions: vec![asked],
+            },
+        );
+        true
+    }
+
+    fn prompt(&mut self, out: &mut Out) {
+        self.asked.clear();
+        self.followup = None;
+        self.send_prompt(&self.request.prompt.clone(), out);
         out.signal(&self.chat, Signal::Started);
         self.feed(
             out,
@@ -129,6 +204,8 @@ impl Acp {
                 }
                 self.thought.push_str(words());
             }
+            // A question is told as one, not as a step.
+            Some("tool_call") if update["rawInput"]["question"].is_string() => {}
             Some("tool_call") => {
                 self.settle(out);
                 let name = tool(
@@ -187,8 +264,9 @@ impl Acp {
             };
             self.session = Some(session);
             self.model = result["models"]["currentModelId"].as_str().map(Into::into);
+            // What it reports here is the user's default, not what the session last used.
             match self.request.model.clone() {
-                Some(model) if self.model.as_ref() != Some(&model) => {
+                Some(model) => {
                     let params = json!({"sessionId": self.session, "modelId": model});
                     self.model = Some(model);
                     self.setting = Some(self.call(out, "session/set_model", &params));
@@ -221,7 +299,15 @@ impl Acp {
                         "cacheReadTokens": usage["cachedReadTokens"],
                         "cacheWriteTokens": usage["cachedWriteTokens"]}}),
             );
-            out.signal(&self.chat, Signal::Done { pending: false });
+            let cancelled = result["stopReason"] == "cancelled";
+            match self
+                .followup
+                .take()
+                .filter(|_| !cancelled && error.is_none())
+            {
+                Some(words) => self.send_prompt(&words, out),
+                None => out.signal(&self.chat, Signal::Done { pending: false }),
+            }
         }
     }
 }
@@ -253,7 +339,22 @@ impl Protocol for Acp {
             "params": {"sessionId": self.session}}));
     }
 
-    fn answer(&mut self, _: &str, _: &str, _: &Answers, _: &mut Out) {}
+    fn answer(&mut self, _: &str, question: &str, answers: &Answers, out: &mut Out) {
+        let Some(asked) = self.asked.remove(question) else {
+            return;
+        };
+        let words = answers.first().map(|a| a.join(", ")).unwrap_or_default();
+        let chosen = asked.options.iter().find(|(label, _)| *label == words);
+        let outcome = if let Some((_, option)) = chosen {
+            json!({"outcome": "selected", "optionId": option})
+        } else {
+            // It takes no other words here, so they follow as a message.
+            let question = &asked.question;
+            self.followup = Some(format!("My answer to \"{question}\": {words}"));
+            json!({"outcome": "cancelled"})
+        };
+        out.send(&json!({"jsonrpc": "2.0", "id": asked.request, "result": {"outcome": outcome}}));
+    }
 
     fn line(&mut self, line: &str, out: &mut Out) {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
@@ -262,6 +363,9 @@ impl Protocol for Acp {
         let params = &message["params"];
         match (message["method"].as_str(), message.get("id")) {
             (Some("session/request_permission"), Some(id)) => {
+                if self.question(id, params, out) {
+                    return;
+                }
                 let options = params["options"].as_array();
                 let of = |kind: &str| options.into_iter().flatten().find(|o| o["kind"] == kind);
                 let pick = of("allow_always")

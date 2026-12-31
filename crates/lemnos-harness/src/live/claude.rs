@@ -166,6 +166,10 @@ impl Protocol for Claude {
                 }
             }
             Some("control_response") => {}
+            Some("system") if event["subtype"] == "background_tasks_changed" => {
+                let runs = event["tasks"].as_array().is_some_and(|t| !t.is_empty());
+                out.signal(&self.chat, Signal::Background(runs));
+            }
             Some("command_lifecycle") => {
                 self.lifecycle = true;
                 let id = event["command_uuid"].as_str().unwrap_or_default();

@@ -42,6 +42,8 @@ struct Place {
     working: Option<Working>,
     /// Processes first seen while only this chat was at work.
     started: HashSet<i32>,
+    /// The tool says tasks of its own still run.
+    background: bool,
     idle_since: Option<Instant>,
 }
 
@@ -169,6 +171,7 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         // Also after a panic: no process outlives its thread, and no turn waits for ever.
         if let Some(mut open) = self.open.take() {
+            open.tree.look();
             drop(open.stdin);
             open.tree.end(Some(&mut open.child), self.config.grace);
         }
@@ -209,6 +212,12 @@ impl Running<'_> {
     }
 
     fn signal(&mut self, chat: &str, signal: Signal) {
+        if let Signal::Background(runs) = signal {
+            if let Some(place) = self.places.get_mut(chat) {
+                place.background = runs;
+            }
+            return self.look();
+        }
         let Some(working) = self.places.get_mut(chat).and_then(|p| p.working.as_mut()) else {
             return;
         };
@@ -265,6 +274,7 @@ impl Running<'_> {
                 }
             }
             Signal::Failed => self.failed(chat),
+            Signal::Background(_) => {}
         }
     }
 
@@ -463,10 +473,9 @@ impl Running<'_> {
         let changed = {
             let mut state = lock(&self.tool.state);
             for seat in &mut state.seats {
-                let busy = self
-                    .places
-                    .get(&seat.chat)
-                    .is_some_and(|p| p.started.iter().any(|pid| work.contains(pid)));
+                let busy = self.places.get(&seat.chat).is_some_and(|p| {
+                    p.background || p.started.iter().any(|pid| work.contains(pid))
+                });
                 if seat.busy && !busy {
                     // Idle is counted from when its work ended.
                     seat.idle_since = Instant::now();

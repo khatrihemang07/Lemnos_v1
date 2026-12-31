@@ -31,6 +31,9 @@ pub(super) enum Signal {
     Started,
     /// The turn is over. `pending`: a message given with `say` still waits for a turn of its own.
     Done { pending: bool },
+    /// Whether tasks the tool started still run, as the tool says it; a helper in the
+    /// background is no process.
+    Background(bool),
     /// The turn cannot be begun.
     Failed,
 }

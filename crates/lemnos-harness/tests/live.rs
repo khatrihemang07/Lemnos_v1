@@ -46,6 +46,7 @@ while read -r line; do
       read -r reply; printf '%s' "$reply" > "$here/reply"; say thanks; result success;;
     *forever*) ;;
     *deaf*) deaf=1;;
+    *helper*) echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t"}]}'; say later; result success;;
     *crash*) exit 7;;
     *leave*) say bye; result success; exit 0;;
     *serve*) echo '{"type":"assistant","session_id":"s-1","message":{"id":"r","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"serve"}}]}}'
@@ -308,6 +309,18 @@ fn what_a_turn_left_running_keeps_the_tool_and_goes_with_a_stop() {
 }
 
 #[test]
+fn a_task_in_the_background_without_a_process_is_not_idle() {
+    let world = world();
+    let runner = world.harnesses().idle(Duration::from_millis(300));
+    let (handle, events) = start(&runner, ask(&world, "a", "helper"));
+    assert_eq!(ended(&drain(&events)).0, Ending::Done);
+    assert!(handle.left());
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(runner.open(), ["a"]);
+    runner.close_all();
+}
+
+#[test]
 fn what_a_crash_left_of_an_idle_tool_is_ended() {
     let world = world();
     let runner = world.harnesses();
@@ -396,7 +409,15 @@ while read -r line; do
   *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"agentCapabilities":{}}}';;
   *session/new*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s-9","models":{"currentModelId":"invented"}}}';;
   *session/prompt*)
-    case $line in *forever*) asked=$id; continue;; esac
+    case $line in *forever*) asked=$id; continue;;
+    *answer*) up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Noted."}}'
+      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}'; continue;;
+    *drink*)
+      up '{"sessionUpdate":"tool_call","toolCallId":"q","title":"Drink: Tea or coffee?","kind":"other","status":"pending","rawInput":{"question":"Tea or coffee?","options":["Tea","Coffee"]}}'
+      echo '{"jsonrpc":"2.0","id":78,"method":"session/request_permission","params":{"toolCall":{"title":"Drink: Tea or coffee?","rawInput":{"question":"Tea or coffee?","options":["Tea","Coffee"]}},"options":[{"optionId":"option_0","name":"Tea","kind":"allow_once"},{"optionId":"option_1","name":"Coffee","kind":"allow_once"}]}}'
+      read -r reply; printf '%s' "$reply" > "$(dirname "$0")/chosen"
+      echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}'; continue;;
+    esac
     up '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Shell: ls","kind":"execute","status":"pending","rawInput":{"command":"ls"}}'
     echo '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"options":[{"optionId":"no","kind":"reject_once"},{"optionId":"yes","kind":"allow_once"}]}}'
     read -r reply; printf '%s' "$reply" > "$(dirname "$0")/reply"
@@ -433,5 +454,22 @@ fn command_code_is_kept_over_acp_and_takes_no_message_in_mid_work() {
     assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
     assert_eq!(runner.open(), ["a"]);
     assert_eq!(pids(&world), 1);
+    for (words, sent) in [
+        ("Coffee", r#""optionId":"option_1""#),
+        ("Water", "cancelled"),
+    ] {
+        let (handle, events) = start(&runner, request("drink", Some("s-9")));
+        let asked = wait_for(&events, |e| matches!(e, RunEvent::Asked { .. }));
+        let RunEvent::Asked { id, questions } = asked else {
+            unreachable!()
+        };
+        assert_eq!(questions[0].header.as_deref(), Some("Drink"));
+        assert!(handle.answer(&id, vec![vec![words.into()]]));
+        let all = drain(&events);
+        assert_eq!(ended(&all).0, Ending::Done, "{all:?}");
+        assert!(steps(&all).is_empty(), "{all:?}");
+        assert!(read(&world.path("bin/chosen")).contains(sent));
+        assert_eq!(answers(&all).len(), usize::from(words == "Water"));
+    }
     runner.close_all();
 }

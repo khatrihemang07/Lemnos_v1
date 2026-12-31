@@ -6,7 +6,9 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{World, message, until};
-use lemnos_chat::{ChatState, Choice, MessageState, Outcome, ProcessId, Question, RunEvent, Send};
+use lemnos_chat::{
+    ChatState, Choice, Ending, MessageState, Outcome, ProcessId, Question, RunEvent, Send,
+};
 use serde_json::json;
 
 fn hearing() -> (World, String) {
@@ -426,4 +428,79 @@ fn a_turn_of_its_own_stops_asks_and_takes_or_holds_a_message() {
     run.done();
     until("the next run", || world.runner.count() == 2);
     assert!(world.runner.last().request.prompt.ends_with("Later"));
+}
+
+#[test]
+fn a_turn_of_its_own_leaves_a_wait_for_the_limit_as_it_was() {
+    let reset = common::NOW + 60_000;
+    let (world, chat) = hearing();
+    let run = world.runner.run(0);
+    run.emit(RunEvent::Limit {
+        resets_at: Some(reset),
+    });
+    run.end(Ending::Failed);
+    world.lib().wait(&chat).unwrap();
+    let row = |world: &World| world.lib().chat(&chat, None).unwrap().chat;
+
+    let own = world.runner.wake(&chat, "A background job ended").unwrap();
+    let working = row(&world);
+    assert_eq!(
+        (working.state, working.resets_at),
+        (ChatState::Working, None)
+    );
+    own.text("It is ready.");
+    own.done();
+    let after = row(&world);
+    assert_eq!(after.state, ChatState::Waiting);
+    assert_eq!(after.resets_at, Some(reset));
+    assert_eq!(after.reason.as_deref(), Some("Amber reached its limit."));
+
+    // At the limit again, with a later reset: still waiting, for that one.
+    let own = world.runner.wake(&chat, "A background job ended").unwrap();
+    own.emit(RunEvent::Limit {
+        resets_at: Some(reset + 1000),
+    });
+    own.end(Ending::Failed);
+    let after = row(&world);
+    assert_eq!(after.state, ChatState::Waiting);
+    assert_eq!(after.resets_at, Some(reset + 1000));
+
+    world.advance(120_000);
+    world.lib().tick().unwrap();
+    assert_eq!(row(&world).state, ChatState::Working);
+    assert_eq!(world.runner.count(), 2);
+
+    // Stopped by the user, it waits no more.
+    let run = world.runner.run(1);
+    run.emit(RunEvent::Limit {
+        resets_at: Some(reset + 900_000),
+    });
+    run.end(Ending::Failed);
+    world.lib().wait(&chat).unwrap();
+    let own = world.runner.wake(&chat, "A background job ended").unwrap();
+    world.lib().stop(&chat).unwrap();
+    own.end(Ending::Stopped);
+    assert_eq!(row(&world).state, ChatState::Stopped);
+}
+
+#[test]
+fn a_message_held_over_a_limit_goes_alone_after_a_turn_of_its_own() {
+    let world = World::new();
+    let chat = world.start("Water the invented garden");
+    let run = world.runner.run(0);
+    run.emit(RunEvent::Limit {
+        resets_at: Some(common::NOW + 1000),
+    });
+    // The tool never took it up.
+    run.end(Ending::Failed);
+    world.lib().wait(&chat).unwrap();
+    world
+        .runner
+        .wake(&chat, "A background job ended")
+        .unwrap()
+        .done();
+    world.advance(2000);
+    world.lib().tick().unwrap();
+    let prompt = world.runner.run(1).request.prompt.clone();
+    assert!(prompt.ends_with("Water the invented garden"), "{prompt}");
 }

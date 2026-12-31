@@ -277,11 +277,13 @@ pub(crate) fn holds(db: &Connection, chat: &str) -> rusqlite::Result<bool> {
 }
 
 /// Puts work that was left undone back in the queue. Messages still held go with it; when the
-/// last run never reached the tool, they are all there is to carry on.
+/// last run never reached the tool, they are all there is to carry on. A turn the tool began by
+/// itself says nothing of that.
 pub(crate) fn requeue(db: &Connection, chat: &str, now: i64) -> rusqlite::Result<()> {
     let reached: Option<bool> = db
         .query_row(
-            "SELECT started FROM run WHERE chat = ?1 ORDER BY began DESC, rowid DESC LIMIT 1",
+            "SELECT started FROM run WHERE chat = ?1 AND why IS NULL
+             ORDER BY began DESC, rowid DESC LIMIT 1",
             [chat],
             |row| row.get(0),
         )
@@ -1056,11 +1058,13 @@ impl Core {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 'working', ?7, 1)",
                 params![run, chat, row.profile, word(row.harness), model, why, now],
             )?;
+            // The work a limit left undone still is, so the chat goes on waiting: see `finish`.
             db.execute(
-                "UPDATE chat SET rest = 'idle', reason = NULL, resets_at = NULL, at = ?2
-                 WHERE id = ?1",
-                params![chat, now],
+                "UPDATE chat SET rest = 'idle', reason = NULL, resets_at = NULL
+                 WHERE id = ?1 AND rest NOT IN ('limited', 'waiting')",
+                [&chat],
             )?;
+            db.execute("UPDATE chat SET at = ?2 WHERE id = ?1", params![chat, now])?;
             next(db, "rev")?;
             let session_for = profile.as_ref().map(session_of).unwrap_or_default();
             Ok((run, row.harness, model, session_for))
@@ -1491,6 +1495,20 @@ impl Core {
                 "UPDATE run SET outcome = ?2, reason = ?3, ended = ?4 WHERE id = ?1",
                 params![run, word(outcome), reason, now],
             )?;
+            // Only a turn the tool began by itself finds the chat still at a limit.
+            let before = queries::chat_record(db, &chat)?;
+            let kept = matches!(before.rest, ChatState::Limited | ChatState::Waiting)
+                && outcome != Outcome::Stopped;
+            let (rest, resting, resets_at) = if kept {
+                let resting = reason.clone().filter(|_| outcome == Outcome::Limited);
+                (
+                    before.rest,
+                    resting.or(before.reason),
+                    resets_at.or(before.resets_at),
+                )
+            } else {
+                (rest, reason, resets_at)
+            };
             // A message queued behind this run waits for another AI or a reset.
             db.execute(
                 "UPDATE chat SET rest = ?2, reason = ?3, resets_at = ?4, at = ?5,
@@ -1500,7 +1518,7 @@ impl Core {
                 params![
                     chat,
                     word(rest),
-                    reason,
+                    resting,
                     resets_at,
                     now,
                     outcome == Outcome::Stopped,

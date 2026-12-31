@@ -45,7 +45,7 @@ pub(crate) struct ChatRecord {
     pub(crate) queued: bool,
     id: String,
     title: String,
-    reason: Option<String>,
+    pub(crate) reason: Option<String>,
     unread: bool,
     pinned: bool,
     archived: bool,
@@ -161,7 +161,7 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
         steps_working: u32::try_from(at_work.len()).unwrap_or(u32::MAX),
         step: at_work.into_iter().next(),
         queue_place,
-        resets_at: record.resets_at,
+        resets_at: record.resets_at.filter(|_| !working),
         reason: record
             .reason
             .filter(|_| !matches!(chat_state, ChatState::Working | ChatState::Queued)),

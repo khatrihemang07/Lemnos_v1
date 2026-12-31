@@ -25,7 +25,7 @@
 <style>
   .you { display: flex; align-items: baseline; gap: 16px; margin: 0 -12px; padding: 8px 12px; border-radius: var(--r2); background: var(--plane); color: var(--l2); overflow-wrap: anywhere; }
   .said { flex: 1; }
-  .text { white-space: pre-wrap; max-width: 70ch; }
+  .text { white-space: pre-wrap; max-width: 80ch; }
   .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
   .more { display: block; font-size: 13px; color: var(--l3); padding-top: 4px; }
   .meta { flex: none; font-size: 13px; color: var(--l4); white-space: nowrap; }

@@ -80,4 +80,18 @@ describe('the conversation', () => {
     await fireEvent.input(box, { target: { value: 'save\u0013 this\nnow' } });
     expect(box.value).toBe('save this\nnow');
   });
+  it('offers to go to the latest only while you read above', async () => {
+    await open();
+    const talk = document.querySelector<HTMLElement>('.talk')!;
+    const button = document.querySelector<HTMLButtonElement>('.latest')!;
+    expect(button.getAttribute('aria-label')).toBe('Go to the latest');
+    expect(button.hasAttribute('inert')).toBe(true);
+    Object.defineProperty(talk, 'scrollHeight', { value: 2000, configurable: true });
+    talk.scrollTop = 0;
+    await fireEvent.scroll(talk);
+    expect(button.hasAttribute('inert')).toBe(false);
+    talk.scrollTo = undefined as never;
+    await fireEvent.click(button);
+    expect(talk.scrollTop).toBe(2000);
+  });
 });

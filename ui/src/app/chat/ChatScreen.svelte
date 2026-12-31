@@ -24,7 +24,6 @@
   const running = $derived(!!chat && busy(chat));
   const gone = $derived(!shell.away && shell.gone);
   const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
-  let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
 
@@ -65,7 +64,7 @@
   }
 </script>
 
-<div class="chat" class:nolist={shell.nolist}>
+<div class="chat" class:nolist={shell.nolist} class:beside={column}>
   <Side />
   <header class="chead">
     <h1 title={chat ? `${chat.title}\n${chat.folder}` : undefined} data-head={chat?.id}>{chat?.title ?? 'New chat'}</h1>
@@ -75,7 +74,7 @@
     </button>
   </header>
   <section class="conv" aria-label="Conversation">
-    <Talk bind:this={talk} id={shell.openId} bind:end>
+    <Talk bind:this={talk} id={shell.openId}>
       {#snippet newchat()}
         <div class="newchat">
           <h2>What should we do?</h2>
@@ -91,7 +90,6 @@
     </Talk>
     <div class="foot">
       <Unsent box={shell.openId ?? 'new'} />
-      {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
       <div class="box">
         {#if gone && chat}
           <div class="status"><span>Its AI was removed.</span>{#if heir}<button class="btn" onclick={() => shell.give(chat.id)}>Give it to {heir.name}</button>{/if}</div>
@@ -126,9 +124,10 @@
 
 <style>
   .chat { position: absolute; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) / var(--list) minmax(0, 1fr) auto; column-gap: var(--gap); left: calc((100% - var(--frame)) / 2); right: calc((100% - var(--frame)) / 2); }
-  .conv { grid-area: 2 / 2; display: flex; flex-direction: column; position: relative; min-height: 0; }
+  .conv { grid-area: 2 / 2 / 3 / -1; display: flex; flex-direction: column; position: relative; min-height: 0; }
   /* Hidden, the list leaves its room to what is below the top row, which stays. */
   .nolist .conv { grid-column-start: 1; }
+  .beside .conv { grid-column-end: 3; }
   .chead { grid-area: 1 / 2 / 2 / -1; align-self: start; display: flex; align-items: center; gap: 16px; height: var(--line-h); margin: var(--top) 0 24px; }
   .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
@@ -139,7 +138,6 @@
   :global(.lm.tight) .chead .panel { grid-area: panel; align-self: start; }
   :global(.lm.tight) .state { grid-area: state; margin-left: 0; font-size: 13px; line-height: 20px; min-height: 20px; }
   .foot { padding-bottom: var(--bottom); position: relative; }
-  .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }
   .box:focus-within { box-shadow: 0 0 0 1px var(--lamp); }
   .row { display: flex; align-items: flex-end; gap: 8px; padding: 6px; }

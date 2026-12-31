@@ -24,7 +24,7 @@
 {:else if line.did || line.bad}
   <div class="work">
     <button class="line" aria-expanded={open} onclick={() => (open = !open)}>
-      <span class="chev" class:open><Icon name="down" /></span><span class="did">{line.did}{#if line.bad}{#if line.did}{' · '}{/if}<b class="del">{line.bad}</b>{/if}</span>{#if line.meta}<span class="meta">{line.meta}</span>{/if}
+      <span class="chev" class:open><Icon name="down" /></span><span class="names">{line.did}{#if line.bad}{#if line.did}{' · '}{/if}<b class="del">{line.bad}</b>{/if}</span>{#if line.meta}<span class="meta">{line.meta}</span>{/if}
     </button>
     {#if open}<Steps {run} {steps} inline />{/if}
   </div>
@@ -39,9 +39,9 @@
   .chev { display: flex; flex: none; transform: rotate(-90deg); transition: transform 160ms ease; }
   .chev.open { transform: none; }
   :global(.lm) .chev :global(svg.ic) { width: 16px; height: 16px; }
-  .did { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .did b { font-weight: 600; }
+  .names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .names b { font-weight: 600; }
   .meta { flex: none; white-space: nowrap; color: var(--l4); }
   :global(.lm.phone) .line { min-height: 48px; width: 100%; }
-  :global(.lm.phone) .did { white-space: normal; }
+  :global(.lm.phone) .names { white-space: normal; }
 </style>

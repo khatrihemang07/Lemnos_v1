@@ -24,7 +24,8 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 - Text shares one left edge on every page. Highlights grow outwards by 12 px, so text never moves.
 - Wide windows add a column, they do not stretch lines: Home the latest words, Chat "What it did", Activity every step beside the findings, Analysis the comparison beside the chart.
-- Hiding the chat list removes only the list. The header and the conversation stay where they are.
+- Chat's top row (Chats, New chat, the list button, the title, the state and the panel button) never moves. Hiding the list widens only what is below it: the conversation and message box then begin at the frame's left edge.
+- The panel button at the far right mirrors the list button and is always there, dimmed in a new chat (Cmd+Option+B). A wide window shows "What it did" as a column; a narrower one slides it over the chat, under the top row, and the same button closes it.
 
 ## One frame (Android)
 
@@ -40,7 +41,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 ## Screens
 
 - **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words (once done, what came of it), time. Click or Return opens the chat, Escape comes back to the same row.
-- **Chat**: your words in a bubble, long answers as open text. Live step with seconds, Stop beside the message box.
+- **Chat**: your message is a quiet row the width of the conversation (a faintly lighter ground, same size and colour as the answer), with account, model and time small at its right, under it on the phone; about six lines, then "Show all". Above the answer is the work: while it goes on, every step with its command, the last lines of its output and its thinking; afterwards one line made of the steps' labels, the failed and blocked ones named, time and cost, which opens to the steps. An answer without steps shows time and cost. While an answer fills the view, one thin line at the top holds your message and leads to it. A round, opaque button 12 px above the message box goes to the latest, with a dot when something new came below. The message box is one row (text, AI, Send) and grows upward. Stop is above it.
 - **Activity**: only what the AI reported. Blocked and failed steps first when there are any, then the files it named, every step (thinking folded), facts. One Filter button. It never says that no files changed.
 - **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.
 - **Settings**: sections that show their state. AI lists profiles.

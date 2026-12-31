@@ -20,7 +20,6 @@
   const stopping = $derived(!shell.away && running && !text.trim());
   const gone = $derived(!shell.away && shell.gone);
   const heir = $derived(gone && chat && !running ? shell.heir(chat) : undefined);
-  let end = $state(true);
   let talk = $state<Talk>();
   let box = $state<HTMLTextAreaElement>();
 
@@ -57,9 +56,8 @@
     <span class="txt" data-head={id}><b>{chat?.title ?? ''}</b><span>{chat ? (shell.away ? 'Mac is away, read only' : headerState(chat, shell.away)) : ''}</span></span>
     <button class="icon" aria-label="More actions" onclick={() => chat && shell.show(shell.items(chat, true), 0, 0, chat.title)}><Icon name="more" /></button>
   </header>
-  <Talk bind:this={talk} {id} bind:end />
+  <Talk bind:this={talk} {id} />
   <div class="foot">
-    {#if !end}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
     {#if shell.away && shell.store.device.savedAt}<p class="saved">{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}</p>{/if}
     <Unsent box={id} />
     {#if gone}
@@ -84,7 +82,6 @@
   .txt b { font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--l1); }
   .txt span { font-size: 13px; line-height: 1.385; color: var(--l3); }
   .foot { position: relative; background: var(--plane); padding: 8px 20px calc(8px + var(--safe-bottom) + var(--toast, 0px)); }
-  :global(.lm.phone) .latest { position: absolute; left: 50%; transform: translateX(-50%); top: -56px; background: var(--raised); z-index: 2; }
   .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; font-size: 14px; color: var(--l2); }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }
   .box { display: flex; align-items: flex-end; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); }

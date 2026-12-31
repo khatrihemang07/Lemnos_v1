@@ -8,6 +8,7 @@ export function localPrefs(start: Partial<Prefs['settings']> = {}): Prefs {
     navigation: 'dock',
     askBeforeStop: false,
     openFirst: 'home',
+    textSize: 'standard',
     ...start,
   });
   return {

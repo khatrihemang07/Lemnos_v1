@@ -6,7 +6,7 @@ describe('two columns on the Mac', () => {
   const sizes = [720, 800, 900, 1000, 1280, 1920];
   it('leaves the detail what it needs beside the list, with the dock or with the rail', () => {
     for (const width of sizes)
-      for (const text of ['small', 'default', 'large'] as const) {
+      for (const text of ['small', 'standard', 'large'] as const) {
         const rail = railFits(width, text);
         // The smallest window holds both with the dock, so neither is ever shown alone.
         expect(detailWidth(width, rail)).toBeGreaterThanOrEqual(
@@ -15,10 +15,10 @@ describe('two columns on the Mac', () => {
       }
   });
   it('gives way from the rail to the dock in a small window', () => {
-    expect(railFits(720, 'default')).toBe(false);
+    expect(railFits(720, 'standard')).toBe(false);
     expect(railFits(800, 'small')).toBe(false);
     expect(railFits(900, 'large')).toBe(false);
-    expect(railFits(900, 'default')).toBe(true);
+    expect(railFits(900, 'standard')).toBe(true);
     expect(railFits(1000, 'large')).toBe(true);
   });
   it('moves the tools under a heading where one line cannot hold both', () => {

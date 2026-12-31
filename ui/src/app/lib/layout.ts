@@ -5,7 +5,13 @@ import type { TextSize } from '../settings/engine';
 export const LIST_MIN = 220;
 /** What the detail needs at the default text size. */
 export const DETAIL_MIN = 400;
-export const TEXT: Record<TextSize, number> = { small: 0.875, default: 1, large: 1.125 };
+// tokens.css has no rule for extra_large, so it shows as standard.
+export const TEXT: Record<TextSize, number> = {
+  small: 0.875,
+  standard: 1,
+  large: 1.125,
+  extra_large: 1,
+};
 const RAIL = 168;
 const GAP = 40;
 

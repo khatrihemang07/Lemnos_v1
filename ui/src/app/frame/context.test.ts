@@ -31,9 +31,7 @@ describe('asking about something', () => {
     expect(shell.store.drafts.a).toBe('Half a thought\nAbout "Sow the leeks": ');
     select('a', 'a guide');
     run(shell, 'p', 'Ask about this');
-    expect(shell.store.drafts.a).toBe(
-      'Half a thought\nAbout "Sow the leeks": \nAbout "a guide": ',
-    );
+    expect(shell.store.drafts.a).toBe('Half a thought\nAbout "Sow the leeks": \nAbout "a guide": ');
   });
 });
 

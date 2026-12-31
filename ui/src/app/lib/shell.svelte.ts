@@ -39,7 +39,10 @@ export type Toast = { text: string; undo?: () => void };
 
 /** The choices the frame follows, and what only the session can do. */
 export type Prefs = {
-  readonly settings: Pick<CoreSettings, 'theme' | 'navigation' | 'askBeforeStop' | 'openFirst'>;
+  readonly settings: Pick<
+    CoreSettings,
+    'theme' | 'navigation' | 'askBeforeStop' | 'openFirst' | 'textSize'
+  >;
   set(patch: Partial<CoreSettings>): Promise<void>;
   /** Asks the Mac again. */
   retry?(): Promise<void>;

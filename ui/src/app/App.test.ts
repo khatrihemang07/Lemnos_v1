@@ -240,9 +240,14 @@ describe('Phone', () => {
 describe('a profile whose models are not known', () => {
   const bare = async (phone = false) => {
     const all = FakeClient.prototype.profiles;
-    vi.spyOn(FakeClient.prototype, 'profiles').mockImplementation(async function (this: FakeClient) {
+    vi.spyOn(FakeClient.prototype, 'profiles').mockImplementation(async function (
+      this: FakeClient,
+    ) {
       const list = await all.call(this);
-      return [...list, { id: 'local', name: 'My server', harness: 'codex' as const, models: [] }];
+      return [
+        ...list,
+        { id: 'local', name: 'My server', harness: 'codex' as const, models: [], isDefault: false },
+      ];
     });
     return open('quiet', phone);
   };

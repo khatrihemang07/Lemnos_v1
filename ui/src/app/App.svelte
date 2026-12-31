@@ -96,7 +96,7 @@
   function measure() {
     if (isPhone) return;
     const m = Math.max(24, Math.min(72, innerWidth * 0.04));
-    rail = shell.nav === 'rail' && railFits(innerWidth, prefs.settings.textSize ?? 'default');
+    rail = shell.nav === 'rail' && railFits(innerWidth, prefs.settings.textSize);
     narrow = tight(innerWidth, rail);
     shell.wide = Math.min(1520, innerWidth - (rail ? 168 : 0) - 2 * m) >= 1240;
   }

@@ -50,6 +50,23 @@ describe('Home', () => {
     await press('Escape');
     await vi.waitFor(() => expect(row()).toBe('Sort the recipe folder'));
   });
+  it('brings the selected row into view on coming back, and in the chat list', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.matches('.row.sel, .item[aria-current=true]') ? this.textContent! : '');
+    };
+    await open();
+    screen.getByRole('textbox', { name: 'Find or ask anything' }).focus();
+    await press('ArrowDown');
+    await press('Enter');
+    await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy());
+    const title = document.querySelector('.item[aria-current=true] b')!.textContent!;
+    await vi.waitFor(() => expect(seen.some((t) => t.includes(title))).toBe(true));
+    seen.length = 0;
+    await press('Escape');
+    await vi.waitFor(() => expect(seen.some((t) => t.includes(title))).toBe(true));
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
   it('asks with what is typed and stays on Home', async () => {
     const user = userEvent.setup();
     const client = await open('quiet');

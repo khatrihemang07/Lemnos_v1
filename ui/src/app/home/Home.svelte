@@ -1,7 +1,7 @@
 <!-- Home on the Mac: one sentence, one line to find or ask, one list. -->
 <script lang="ts">
   import { modelName } from '../lib/models';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { canCarryOn, taker } from '../lib/actions';
   import type { ChatRow } from '../lib/contract';
   import { useShell } from '../lib/shell.svelte';
@@ -22,6 +22,12 @@
   const working = $derived(selected?.chat && (selected.chat.state === 'working' || selected.chat.state === 'queued') ? selected.chat.id : null);
   $effect(() => {
     if (shell.sel && shell.store.loaded && !selected) shell.sel = null;
+  });
+  // Where the selected row is in the list: opening a chat may move it to another group.
+  const selectedAt = $derived(rows.findIndex((x) => x.id === shell.sel));
+  $effect(() => {
+    void [shell.sel, selectedAt];
+    void tick().then(() => list?.querySelector('.row.sel')?.scrollIntoView?.({ block: 'nearest' }));
   });
   // The opened row of a working chat shows what was asked and how far it is.
   $effect(() => {
@@ -177,7 +183,7 @@
   .row.work .s { color: var(--l2); }
   .e { color: var(--l3); font-size: 14px; text-align: right; }
   .row.gap { margin-top: 16px; }
-  .row.sel { background: var(--lit); padding-top: 16px; padding-bottom: 16px; }
+  .row.sel { scroll-margin-block: 16px var(--bottom); background: var(--lit); padding-top: 16px; padding-bottom: 16px; }
   .more { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 24px; padding-top: 8px; animation: un 180ms ease-out; cursor: default; }
   @keyframes un { from { opacity: 0; transform: translateY(-4px); } }
   .more p { flex: 1; color: var(--l2); font-size: 14px; line-height: 24px; max-width: 70ch; display: block; overflow-wrap: anywhere; }

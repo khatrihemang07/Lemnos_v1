@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The module and query that answer with the runs, newest first.
@@ -158,9 +158,65 @@ impl Run {
     }
 }
 
-/// What this device has seen since it began to watch. Held in memory only, so that nothing
-/// which ended while Lemnos was not running is told of afterwards.
-#[derive(Debug, Default)]
+/// The most titles one notice for several runs names.
+const FEW: usize = 5;
+
+/// When and where a look is taken.
+#[derive(Debug, Clone, Copy)]
+pub struct Moment<'a> {
+    /// The device's time of day, in minutes after midnight.
+    pub minute: u16,
+    /// The device's time of day at a moment in Unix milliseconds.
+    pub minute_of: fn(i64) -> u16,
+    /// Runs that ended before this, by the engine's clock, are too old to tell of.
+    pub not_before: i64,
+    /// The chat now on the screen.
+    pub open: Option<&'a str>,
+}
+
+/// What goes on the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Posting {
+    /// The chat to open; none for a notice of several.
+    pub chat: Option<String>,
+    /// The first line.
+    pub title: String,
+    /// The rest.
+    pub text: String,
+}
+
+impl From<Notice> for Posting {
+    fn from(notice: Notice) -> Self {
+        Self {
+            chat: Some(notice.chat),
+            title: notice.title,
+            text: notice.words.text().to_owned(),
+        }
+    }
+}
+
+/// One posting for what a look found, newest first as it was found.
+pub fn together(mut notices: Vec<Notice>) -> Option<Posting> {
+    if notices.len() < 2 {
+        return notices.pop().map(Posting::from);
+    }
+    let lines: Vec<String> = notices
+        .iter()
+        .take(FEW)
+        .map(|notice| format!("{}: {}", notice.title, notice.words.text()))
+        .collect();
+    Some(Posting {
+        chat: None,
+        title: format!("{} chats have news", notices.len()),
+        text: lines.join("\n"),
+    })
+}
+
+/// What a device has seen since it began to watch. A phone keeps it, so that after being ended
+/// by the system it can tell what it missed; the Mac does not, and so tells nothing that ended
+/// while Lemnos was not running.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Rules {
     /// The latest end there was at the first look, by the engine's clock.
     old: Option<i64>,
@@ -168,20 +224,34 @@ pub struct Rules {
     working: HashSet<String>,
     /// Ended runs already settled, told or dropped.
     settled: HashSet<String>,
+    /// The latest end seen so far.
+    heard: i64,
+    /// The runs of the last look.
+    #[serde(skip)]
+    page: Vec<String>,
 }
 
 impl Rules {
-    /// Takes one look at the runs and answers with what to tell now. What is not told now,
-    /// for a switch, quiet hours or the chat being on screen, is never told.
-    ///
-    /// `minute` is the device's time of day; `open` is the chat now on its screen.
-    pub fn observe(
-        &mut self,
-        page: &Value,
-        settings: &Settings,
-        minute: u16,
-        open: Option<&str>,
-    ) -> Vec<Notice> {
+    /// What to keep so that a later start goes on from here.
+    #[must_use]
+    pub fn kept(&self) -> Self {
+        Self {
+            old: self.old.map(|old| old.max(self.heard)),
+            working: self.working.clone(),
+            settled: self
+                .page
+                .iter()
+                .filter(|id| self.settled.contains(*id))
+                .cloned()
+                .collect(),
+            heard: self.heard,
+            page: self.page.clone(),
+        }
+    }
+
+    /// Takes one look at the runs and answers with what to tell now, newest first. What is not
+    /// told now, for a switch, quiet hours, age or the chat being on screen, is never told.
+    pub fn observe(&mut self, page: &Value, settings: &Settings, now: &Moment) -> Vec<Notice> {
         let Some(rows) = page["runs"].as_array() else {
             return Vec::new();
         };
@@ -194,6 +264,7 @@ impl Rules {
             self.old = Some(runs.iter().filter_map(|run| run.ended).max().unwrap_or(0));
         }
         let old = self.old.unwrap_or_default();
+        self.page = runs.iter().map(|run| run.id.clone()).collect();
         let mut told = Vec::new();
         for run in runs {
             if run.outcome == "working" {
@@ -203,6 +274,7 @@ impl Rules {
             let Some(ended) = run.ended else {
                 continue;
             };
+            self.heard = self.heard.max(ended);
             let watched = self.working.remove(&run.id);
             let words = run.words();
             if !self.settled.insert(run.id) || first || (!watched && ended < old) {
@@ -211,7 +283,9 @@ impl Rules {
             let Some(words) = words.filter(|words| settings.wants(*words)) else {
                 continue;
             };
-            if settings.quiet_at(minute) || open == Some(run.chat.as_str()) {
+            // Neither shown in quiet hours nor held over from them.
+            let quiet = settings.quiet_at(now.minute) || settings.quiet_at((now.minute_of)(ended));
+            if quiet || ended < now.not_before || now.open == Some(run.chat.as_str()) {
                 continue;
             }
             told.push(Notice {

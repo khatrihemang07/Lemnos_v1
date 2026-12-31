@@ -2,14 +2,14 @@
 // The centre's delegate is an Objective-C class of our own, which Rust counts as unsafe.
 #![allow(unsafe_code)]
 
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 use block2::{DynBlock, RcBlock};
 use lemnos_notices::{Notice, Words};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
-use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
+use objc2::{AllocAnyThread, define_class, msg_send};
 use objc2_foundation::{NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
@@ -28,11 +28,13 @@ fn centre() -> Option<Retained<UNUserNotificationCenter>> {
         .map(|_| UNUserNotificationCenter::currentNotificationCenter())
 }
 
+/// The app, once it is there; a click may come first.
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
 define_class!(
     // SAFETY: NSObject has no rules for subclasses, and this one has no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "LemnosNoticeDelegate"]
-    #[ivars = AppHandle]
     struct Delegate;
 
     // SAFETY: it adds nothing to the protocol.
@@ -62,24 +64,31 @@ define_class!(
             done: &DynBlock<dyn Fn()>,
         ) {
             let chat = response.notification().request().identifier().to_string();
-            super::show(self.ivars());
-            notices::tapped(Some(self.ivars()), chat);
+            let app = APP.get();
+            if let Some(app) = app {
+                super::show(app);
+            }
+            notices::tapped(app, chat);
             done.call(());
         }
     }
 );
 
-/// Hears clicks from now on.
-pub fn start(app: &AppHandle) {
+/// Hears clicks from now on. Said before the app has launched.
+pub fn hear_clicks() {
     let Some(centre) = centre() else {
         return;
     };
-    let this = Delegate::alloc().set_ivars(app.clone());
     // SAFETY: NSObject's `init`.
-    let delegate: Retained<Delegate> = unsafe { msg_send![super(this), init] };
+    let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(), init] };
     centre.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     // The centre holds it weakly, and it is wanted as long as the program runs.
     std::mem::forget(delegate);
+}
+
+/// The app is there: a click now brings its window.
+pub fn answer_clicks(app: &AppHandle) {
+    let _ = APP.set(app.clone());
 }
 
 /// Where the person's permission stands.
@@ -102,19 +111,6 @@ pub fn permission() -> Permission {
     }
 }
 
-/// Asks, if the system has not yet, and then does `then` if it is allowed.
-fn allowed(centre: &UNUserNotificationCenter, then: impl Fn() + 'static) {
-    let answer = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
-        if granted.as_bool() {
-            then();
-        }
-    });
-    centre.requestAuthorizationWithOptions_completionHandler(
-        UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-        &answer,
-    );
-}
-
 /// Asks the person for permission, and tells the interface once they have answered.
 pub fn ask(app: &AppHandle) {
     let Some(centre) = centre() else {
@@ -132,29 +128,22 @@ pub fn ask(app: &AppHandle) {
     );
 }
 
-/// Shows one notice, asking for permission first if this is the first. A chat's newer notice
-/// takes the place of its older one.
+/// Shows one notice; the system drops it unless the person has allowed notices. A chat's newer
+/// notice takes the place of its older one.
 pub fn post(notice: &Notice, sound: bool) {
     let Some(centre) = centre() else {
         return;
     };
-    let chat = notice.chat.clone();
-    let title = notice.title.clone();
-    let words = notice.words.text();
-    let sound = sound && notice.words == Words::Done;
-    allowed(&centre, move || {
-        let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(&title));
-        content.setBody(&NSString::from_str(words));
-        if sound {
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-        }
-        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&chat),
-            &content,
-            None,
-        );
-        UNUserNotificationCenter::currentNotificationCenter()
-            .addNotificationRequest_withCompletionHandler(&request, None);
-    });
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(&notice.title));
+    content.setBody(&NSString::from_str(notice.words.text()));
+    if sound && notice.words == Words::Done {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSString::from_str(&notice.chat),
+        &content,
+        None,
+    );
+    centre.addNotificationRequest_withCompletionHandler(&request, None);
 }

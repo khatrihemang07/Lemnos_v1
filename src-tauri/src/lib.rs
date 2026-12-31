@@ -118,16 +118,16 @@ async fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
         })?
 }
 
-/// Whether the system lets this device show notices. With `ask`, asks the person if the system
-/// has not asked yet; the answer is then told as `notices-changed`.
+/// Where this device's notices stand; with `on`, sets whether it is to tell, asking the person
+/// for permission when turned on.
 #[tauri::command]
-async fn notices(app: tauri::AppHandle, ask: bool) -> Result<notices::Status, AppError> {
-    tauri::async_runtime::spawn_blocking(move || notices::status(&app, ask))
+async fn notices(app: tauri::AppHandle, on: Option<bool>) -> Result<notices::Status, AppError> {
+    tauri::async_runtime::spawn_blocking(move || notices::status(&app, on))
         .await
         .map_err(|e| AppError {
             details: Some(e.to_string()),
             ..AppError::new(ErrorCode::Internal, "Something went wrong.")
-        })
+        })?
 }
 
 /// The chat now on the screen, or none; it is not told of while it can be seen.
@@ -157,6 +157,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "android")]
     identity::check(identity::package_of(&data_dir), SANDBOX)?;
 
+    notices::keep_in(&data_dir);
     let engine = Arc::new(host::engine(data_dir).map_err(|e| e.message)?);
     app.manage(Arc::clone(&engine));
 
@@ -274,6 +275,10 @@ pub fn run() {
         eprintln!("fatal: {e}");
         std::process::exit(1);
     }
+
+    // Before the app has launched, or the click that launches it is lost.
+    #[cfg(desktop)]
+    desktop::notify::hear_clicks();
 
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
         call,

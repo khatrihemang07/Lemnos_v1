@@ -1,12 +1,17 @@
 //! What the Mac and the phone share about notices: what the interface can ask and say, and the
 //! pace of the watching. The rules are in `lemnos-notices`.
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use chrono::Timelike;
-use lemnos_core::Changes;
+#[cfg(desktop)]
+use lemnos_core::Engine;
+use lemnos_core::{AppError, Changes};
+#[cfg(desktop)]
+use lemnos_notices::{Moment, Notice, Rules, Settings};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -30,10 +35,39 @@ pub enum Permission {
 /// What Settings shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Status {
+    /// Whether this device is to tell. Its own choice, off at first.
+    pub on: bool,
     /// Whether notices are allowed.
     pub permission: Permission,
     /// Whether the system restricts Lemnos in the background, so that notices may not come.
     pub restricted: bool,
+}
+
+/// Where this device keeps its own choice.
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+const CHOICE: &str = "notices.json";
+
+/// The device's data folder, said once at the start.
+pub fn keep_in(folder: &Path) {
+    let _ = FOLDER.set(folder.to_owned());
+}
+
+/// What this device chose, as kept in `folder`: off unless it says otherwise.
+pub fn chosen(folder: &Path) -> bool {
+    std::fs::read(folder.join(CHOICE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|kept| kept["on"] == true)
+}
+
+/// Keeps this device's choice.
+pub fn choose(folder: &Path, on: bool) -> std::io::Result<()> {
+    std::fs::write(folder.join(CHOICE), format!("{{\"on\":{on}}}"))
+}
+
+/// Whether this device is to tell.
+pub fn on() -> bool {
+    FOLDER.get().is_some_and(|folder| chosen(folder))
 }
 
 struct Screen {
@@ -75,16 +109,31 @@ pub fn tapped(app: Option<&AppHandle>, chat: String) {
     }
 }
 
-/// Whether the system allows notices here, asking for that first if told to.
-pub fn status(app: &AppHandle, ask: bool) -> Status {
+/// Sets this device's choice if one is given, and answers with where notices stand. Turning
+/// them on asks the system for permission if it has not been asked; that answer is told as
+/// `notices-changed`.
+pub fn status(app: &AppHandle, set: Option<bool>) -> Result<Status, AppError> {
+    if let Some(on) = set {
+        FOLDER
+            .get()
+            .ok_or_else(|| std::io::Error::other("there is no data folder yet"))
+            .and_then(|folder| choose(folder, on))
+            .map_err(|e| AppError::io("The choice could not be saved.", e))?;
+    }
+    let ask = set == Some(true);
     #[cfg(desktop)]
-    return crate::desktop::notify::status(app, ask);
+    let (permission, restricted) = (crate::desktop::notify::permission(app, ask), false);
     #[cfg(target_os = "android")]
-    {
+    let (permission, restricted) = {
         // Android tells of the answer through the activity.
         let _ = app;
-        crate::phone::android::notice_status(ask)
-    }
+        crate::phone::android::permission_and_restriction(ask)
+    };
+    Ok(Status {
+        on: on(),
+        permission,
+        restricted,
+    })
 }
 
 /// Whether what changed can have ended a run or changed a notice setting.
@@ -94,10 +143,35 @@ pub fn bears_on(changes: &Changes) -> bool {
         .is_none_or(|modules| modules.iter().any(|m| m == lemnos_notices::MODULE))
 }
 
+fn minutes_of_day(time: &impl Timelike) -> u16 {
+    u16::try_from(time.hour() * 60 + time.minute()).unwrap_or_default()
+}
+
 /// The minute of the day here, for quiet hours.
 pub fn minute_now() -> u16 {
-    let now = chrono::Local::now();
-    u16::try_from(now.hour() * 60 + now.minute()).unwrap_or_default()
+    minutes_of_day(&chrono::Local::now())
+}
+
+/// The minute of the day here at a moment in Unix milliseconds.
+pub fn minute_of(at: i64) -> u16 {
+    chrono::DateTime::from_timestamp_millis(at)
+        .map(|utc| minutes_of_day(&utc.with_timezone(&chrono::Local)))
+        .unwrap_or_default()
+}
+
+/// One look of the Mac at its own engine. Nothing until the chat module can answer.
+#[cfg(desktop)]
+pub fn look_at(
+    engine: &Engine,
+    rules: &mut Rules,
+    now: &Moment,
+) -> Option<(Vec<Notice>, Settings)> {
+    let page = engine
+        .query(lemnos_notices::MODULE, "activity", serde_json::json!({}))
+        .ok()?;
+    let core = serde_json::to_value(engine.settings()).unwrap_or_default();
+    let settings = Settings::read(&core);
+    Some((rules.observe(&page, &settings, now), settings))
 }
 
 /// Looks once for each burst of pokes, then rests as long as the look asks, so that a stream of
@@ -108,3 +182,6 @@ pub fn watch(pokes: &Receiver<()>, mut look: impl FnMut() -> Duration) {
         std::thread::sleep(look());
     }
 }
+
+#[cfg(all(test, desktop))]
+mod tests;

@@ -5,16 +5,17 @@
 // JNI finds these functions by their names, which Rust counts as unsafe to promise.
 #![allow(unsafe_code)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use lemnos_core::{AppError, Engine, ErrorCode};
 use lemnos_link::{Companion, Pace, Vault};
+use lemnos_notices::Posting;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -22,10 +23,10 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use super::notices::{Android, Watch};
+use super::notices::{Android, Now, Watch};
 use super::{EngineLink, Phone};
 use crate::host_api::Host;
-use crate::notices::{self, Permission, Status};
+use crate::notices::{self, Permission};
 
 struct Kotlin(PluginHandle<Wry>);
 
@@ -132,12 +133,13 @@ fn companion(data_dir: &Path, vault: Keys) -> Arc<Companion> {
             Pace::default(),
         ));
         companion.foreground(early().front);
-        watch_runs(&companion);
+        notices::keep_in(data_dir);
+        watch_runs(&companion, data_dir.to_owned());
         companion
     }))
 }
 
-fn poke() {
+pub fn poke() {
     if let Some(poke) = POKE.get() {
         // Fails only if the watching has stopped.
         let _ = poke.send(());
@@ -145,7 +147,7 @@ fn poke() {
 }
 
 /// Watches the Mac's runs for as long as the process lives.
-fn watch_runs(companion: &Arc<Companion>) {
+fn watch_runs(companion: &Arc<Companion>, data_dir: PathBuf) {
     let (send, pokes) = mpsc::channel();
     let _ = POKE.set(send);
     companion.on_change(|changes| {
@@ -161,18 +163,21 @@ fn watch_runs(companion: &Arc<Companion>) {
     });
     let link = Arc::clone(companion);
     std::thread::spawn(move || {
-        let mut watch = Watch::default();
+        let mut watch = Watch::open(data_dir);
         notices::watch(&pokes, move || {
             let front = early().front;
             let open = notices::now_shown().filter(|_| front);
             let android = Device(Arc::clone(&link));
-            watch.look(
-                &link,
-                &android,
-                front,
-                open.as_deref(),
-                notices::minute_now(),
-            );
+            let at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+            let now = Now {
+                at,
+                minute: notices::minute_now(),
+                minute_of: notices::minute_of,
+                open: open.as_deref(),
+            };
+            watch.look(&link, &android, notices::on(), &now);
             if front { PACE.0 } else { PACE.1 }
         });
     });
@@ -211,17 +216,16 @@ fn ask_permission() {
     tell_kotlin(|env, notices| env.call_method(notices, "ask", "()V", &[]).map(|_| ()));
 }
 
-/// Whether the system allows notices, asking first if told to and it has not been asked.
-pub fn notice_status(ask: bool) -> Status {
+/// Whether the system allows notices, asking first if told to and it has not been asked; and
+/// whether it restricts Lemnos in the background.
+pub fn permission_and_restriction(ask: bool) -> (Permission, bool) {
     if ask && permission() == Permission::Prompt {
         ask_permission();
     }
+    poke();
     let restricted =
         tell_kotlin(|env, notices| env.call_method(notices, "restricted", "()Z", &[])?.z());
-    Status {
-        permission: permission(),
-        restricted: restricted.unwrap_or(false),
-    }
+    (permission(), restricted.unwrap_or(false))
 }
 
 /// Android, as the watching sees it.
@@ -230,10 +234,6 @@ struct Device(Arc<Companion>);
 impl Android for Device {
     fn permission(&self) -> Permission {
         permission()
-    }
-
-    fn ask(&self) {
-        ask_permission();
     }
 
     fn keep(&self, on: bool) {
@@ -246,13 +246,14 @@ impl Android for Device {
         });
     }
 
-    fn post(&self, notice: &lemnos_notices::Notice) {
+    fn post(&self, posting: &Posting) {
         tell_kotlin(|env, notices| {
-            let chat = env.new_string(&notice.chat)?;
-            let title = env.new_string(&notice.title)?;
-            let words = env.new_string(notice.words.text())?;
+            // No chat is sent as an empty one.
+            let chat = env.new_string(posting.chat.as_deref().unwrap_or_default())?;
+            let title = env.new_string(&posting.title)?;
+            let text = env.new_string(&posting.text)?;
             let sign = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V";
-            let parts = [&chat, &title, &words].map(|part| JValue::Object(part));
+            let parts = [&chat, &title, &text].map(|part| JValue::Object(part));
             env.call_method(notices, "post", sign, &parts).map(|_| ())
         });
     }

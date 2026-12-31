@@ -1,51 +1,78 @@
-//! The phone's notices: while paired and wanted, it keeps Lemnos listening to the Mac and tells
-//! what the Mac's runs come to.
+//! The phone's notices: while paired, chosen and wanted, it keeps Lemnos listening to the Mac
+//! and tells what the Mac's runs come to, also those that ended while Android had ended Lemnos.
 
-use lemnos_notices::{Notice, Rules, Settings};
+use std::path::PathBuf;
+
+use lemnos_notices::{Moment, Posting, Rules, Settings, together};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::EngineLink;
 use crate::notices::Permission;
 
+/// What has been heard, kept from one start of the process to the next.
+const HEARD: &str = "notices-heard.json";
+/// How far back a run may have ended and still be told of, in milliseconds.
+const HOURS: i64 = 6 * 60 * 60 * 1000;
+
 /// What the watching asks of Android.
 pub trait Android {
     /// Where the permission to show notices stands.
     fn permission(&self) -> Permission;
-    /// Asks the person for it.
-    fn ask(&self);
     /// Starts or stops listening from behind.
     fn keep(&self, on: bool);
     /// Shows a notice.
-    fn post(&self, notice: &Notice);
+    fn post(&self, posting: &Posting);
+}
+
+/// The phone as it is at one look.
+pub struct Now<'a> {
+    /// Unix milliseconds.
+    pub at: i64,
+    /// The time of day, in minutes after midnight.
+    pub minute: u16,
+    /// The time of day at a moment.
+    pub minute_of: fn(i64) -> u16,
+    /// The chat on screen while Lemnos is in front.
+    pub open: Option<&'a str>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Heard {
+    engine: Option<String>,
+    rules: Rules,
 }
 
 /// What the phone has seen of one Mac.
-#[derive(Default)]
 pub struct Watch {
-    rules: Rules,
-    engine: Option<String>,
+    file: PathBuf,
+    heard: Heard,
 }
 
 impl Watch {
-    /// One look. `open` is the chat on screen while Lemnos is in front.
-    pub fn look(
-        &mut self,
-        link: &impl EngineLink,
-        android: &dyn Android,
-        front: bool,
-        open: Option<&str>,
-        minute: u16,
-    ) {
+    /// Goes on from what was heard before, if anything was.
+    pub fn open(folder: PathBuf) -> Self {
+        let file = folder.join(HEARD);
+        let heard = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Self { file, heard }
+    }
+
+    /// Nothing that ends from here on until the next look is missed, only never told.
+    fn forget(&mut self, android: &dyn Android) {
+        android.keep(false);
+        self.heard = Heard::default();
+        let _ = std::fs::remove_file(&self.file);
+    }
+
+    /// One look. `on` is this phone's own choice to listen.
+    pub fn look(&mut self, link: &impl EngineLink, android: &dyn Android, on: bool, now: &Now) {
         let status = link.status();
-        if self.engine != status.engine_name {
-            *self = Self {
-                rules: Rules::default(),
-                engine: status.engine_name,
-            };
-        }
-        if !status.paired {
-            self.rules = Rules::default();
-            android.keep(false);
+        if !status.paired || !on {
+            self.forget(android);
             return;
         }
         // The Mac's, as last read while it is away.
@@ -54,158 +81,44 @@ impl Watch {
                 .map(|saved| saved.value)
         });
         let settings = Settings::read(&core.unwrap_or_default());
-        let mut permission = android.permission();
-        if settings.any() && front && permission == Permission::Prompt {
-            android.ask();
-            permission = android.permission();
+        match android.permission() {
+            Permission::Granted if settings.any() => android.keep(true),
+            // Android has not said yet.
+            Permission::Unavailable => return,
+            _ => {
+                self.forget(android);
+                return;
+            }
         }
-        let wanted = settings.any() && permission == Permission::Granted;
-        android.keep(wanted);
-        if !wanted {
-            // What ends while notices are off is not told when they come back.
-            self.rules = Rules::default();
-            return;
+        if self.heard.engine != status.engine_name {
+            self.heard = Heard {
+                engine: status.engine_name,
+                rules: Rules::default(),
+            };
         }
         let Ok(page) = link.call("module_query", lemnos_notices::question()) else {
             return;
         };
-        for notice in self.rules.observe(&page, &settings, minute, open) {
-            android.post(&notice);
+        let moment = Moment {
+            minute: now.minute,
+            minute_of: now.minute_of,
+            not_before: now.at - HOURS,
+            open: now.open,
+        };
+        let found = self.heard.rules.observe(&page, &settings, &moment);
+        // Kept before it is shown: ended in between, the phone says it once at most.
+        let kept = Heard {
+            engine: self.heard.engine.clone(),
+            rules: self.heard.rules.kept(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&kept) {
+            let _ = std::fs::write(&self.file, bytes);
+        }
+        if let Some(posting) = together(found) {
+            android.post(&posting);
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::{Cell, RefCell};
-    use std::sync::Mutex;
-
-    use lemnos_core::AppError;
-    use lemnos_link::{CompanionStatus, Saved};
-    use serde_json::json;
-
-    use super::*;
-
-    struct Mac {
-        paired: bool,
-        settings: Value,
-        runs: Mutex<Value>,
-    }
-
-    impl Mac {
-        fn new(settings: Value) -> Self {
-            Self {
-                paired: true,
-                settings,
-                runs: Mutex::new(json!({ "runs": [] })),
-            }
-        }
-
-        fn ends(&self, chat: &str) {
-            *self.runs.lock().unwrap() = json!({ "runs": [
-                { "id": chat, "chat": chat, "title": "Invented", "outcome": "done", "ended": 5 }
-            ] });
-        }
-    }
-
-    impl EngineLink for Mac {
-        fn status(&self) -> CompanionStatus {
-            CompanionStatus {
-                paired: self.paired,
-                engine_name: self.paired.then(|| "Example Mac".into()),
-                reachable: true,
-                removed: false,
-            }
-        }
-        fn call(&self, method: &str, _: Value) -> Result<Value, AppError> {
-            Ok(if method == "settings_get" {
-                self.settings.clone()
-            } else {
-                self.runs.lock().unwrap().clone()
-            })
-        }
-        fn saved(&self, _: &str, _: Value) -> Option<Saved> {
-            None
-        }
-        fn pair_link(&self, _: &str) -> Result<CompanionStatus, AppError> {
-            Ok(self.status())
-        }
-        fn pair_code(&self, _: &str, _: &str) -> Result<CompanionStatus, AppError> {
-            Ok(self.status())
-        }
-        fn unpair(&self) {}
-    }
-
-    struct Phone {
-        permission: Cell<Permission>,
-        asked: Cell<u32>,
-        listening: Cell<bool>,
-        posted: RefCell<Vec<String>>,
-    }
-
-    impl Phone {
-        fn new(permission: Permission) -> Self {
-            Self {
-                permission: Cell::new(permission),
-                asked: Cell::new(0),
-                listening: Cell::new(false),
-                posted: RefCell::default(),
-            }
-        }
-    }
-
-    impl Android for Phone {
-        fn permission(&self) -> Permission {
-            self.permission.get()
-        }
-        fn ask(&self) {
-            self.asked.set(self.asked.get() + 1);
-        }
-        fn keep(&self, on: bool) {
-            self.listening.set(on);
-        }
-        fn post(&self, notice: &Notice) {
-            self.posted.borrow_mut().push(notice.chat.clone());
-        }
-    }
-
-    #[test]
-    fn a_paired_phone_listens_and_tells_what_ends() {
-        let (mac, phone) = (Mac::new(json!({})), Phone::new(Permission::Granted));
-        let mut watch = Watch::default();
-        watch.look(&mac, &phone, false, None, 600);
-        assert!(phone.listening.get());
-        mac.ends("a");
-        watch.look(&mac, &phone, false, None, 600);
-        watch.look(&mac, &phone, false, None, 600);
-        assert_eq!(*phone.posted.borrow(), ["a"]);
-    }
-
-    #[test]
-    fn it_stops_listening_when_unpaired_or_with_notices_off() {
-        let off = json!({ "notifyDone": false, "notifyNeeds": false, "notifyFailed": false });
-        for mac in [
-            Mac::new(off),
-            Mac {
-                paired: false,
-                ..Mac::new(json!({}))
-            },
-        ] {
-            let phone = Phone::new(Permission::Granted);
-            phone.listening.set(true);
-            Watch::default().look(&mac, &phone, true, None, 600);
-            assert!(!phone.listening.get());
-        }
-    }
-
-    #[test]
-    fn permission_is_asked_for_only_in_front_and_nothing_runs_without_it() {
-        let (mac, phone) = (Mac::new(json!({})), Phone::new(Permission::Prompt));
-        let mut watch = Watch::default();
-        watch.look(&mac, &phone, false, None, 600);
-        assert_eq!(phone.asked.get(), 0);
-        watch.look(&mac, &phone, true, None, 600);
-        assert_eq!(phone.asked.get(), 1);
-        assert!(!phone.listening.get());
-    }
-}
+mod tests;

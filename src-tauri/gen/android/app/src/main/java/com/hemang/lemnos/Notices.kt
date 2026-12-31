@@ -155,15 +155,19 @@ object Notices {
     )
   }
 
-  /** One notice for each chat: a newer one takes the older one's place. */
+  /**
+   * One notice for each chat: a newer one takes the older one's place. An empty chat is a notice
+   * of several, which opens Lemnos.
+   */
   fun post(chat: String, title: String, words: String) {
     channels()
     val notice = NotificationCompat.Builder(app, CHATS)
       .setSmallIcon(R.drawable.ic_notice)
       .setContentTitle(title)
       .setContentText(words)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(words))
       .setCategory(NotificationCompat.CATEGORY_STATUS)
-      .setContentIntent(open(app, chat))
+      .setContentIntent(open(app, chat.ifEmpty { null }))
       .setAutoCancel(true)
       .build()
     try {

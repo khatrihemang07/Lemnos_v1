@@ -5,13 +5,12 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use lemnos_core::Engine;
-use lemnos_notices::{Rules, Settings};
-use serde_json::json;
+use lemnos_notices::{Moment, Rules};
 use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "macos")]
 use super::mac_notices as system;
-use crate::notices::{self, Permission, Status};
+use crate::notices::{self, Permission};
 
 /// Between two looks.
 const PACE: Duration = Duration::from_secs(1);
@@ -24,7 +23,8 @@ mod system {
 
     use crate::notices::Permission;
 
-    pub fn start(_app: &AppHandle) {}
+    pub fn hear_clicks() {}
+    pub fn answer_clicks(_app: &AppHandle) {}
     pub fn permission() -> Permission {
         Permission::Unavailable
     }
@@ -32,16 +32,18 @@ mod system {
     pub fn post(_notice: &Notice, _sound: bool) {}
 }
 
+/// Takes clicks on notices from here on, also the one that started the app.
+pub fn hear_clicks() {
+    system::hear_clicks();
+}
+
 /// Whether the system allows notices, asking first if told to and it has not been asked.
-pub fn status(app: &AppHandle, ask: bool) -> Status {
+pub fn permission(app: &AppHandle, ask: bool) -> Permission {
     let permission = system::permission();
     if ask && permission == Permission::Prompt {
         system::ask(app);
     }
-    Status {
-        permission,
-        restricted: false,
-    }
+    permission
 }
 
 /// Whether the person can see the window: there, not minimised and in front.
@@ -55,7 +57,7 @@ fn seen(app: &AppHandle) -> bool {
 
 /// Starts watching. Each poke means something may have ended.
 pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Sender<()> {
-    system::start(app);
+    system::answer_clicks(app);
     let (poke, pokes) = mpsc::channel();
     // The first look: what had ended by now is old.
     let _ = poke.send(());
@@ -63,13 +65,19 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Sender<()> {
     std::thread::spawn(move || {
         let mut rules = Rules::default();
         notices::watch(&pokes, move || {
-            // Refused until the chat module can answer, and then nothing is told.
-            if let Ok(page) = engine.query(lemnos_notices::MODULE, "activity", json!({})) {
-                let core = serde_json::to_value(engine.settings()).unwrap_or_default();
-                let settings = Settings::read(&core);
-                let open = notices::now_shown().filter(|_| seen(&app));
-                let minute = notices::minute_now();
-                for notice in rules.observe(&page, &settings, minute, open.as_deref()) {
+            let shown = notices::now_shown().filter(|_| seen(&app));
+            let now = Moment {
+                minute: notices::minute_now(),
+                minute_of: notices::minute_of,
+                // The Mac hears of an end as it happens.
+                not_before: 0,
+                open: shown.as_deref(),
+            };
+            // Looked at also while off, so that turning on tells nothing from before.
+            if let Some((found, settings)) = notices::look_at(&engine, &mut rules, &now)
+                && notices::on()
+            {
+                for notice in found.into_iter().rev() {
                     system::post(&notice, settings.sound);
                 }
             }

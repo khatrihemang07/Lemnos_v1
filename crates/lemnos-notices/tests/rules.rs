@@ -1,10 +1,24 @@
 //! What is told, and what is not. All data is invented.
 #![allow(clippy::unwrap_used)]
 
-use lemnos_notices::{Rules, Settings, Words};
+use lemnos_notices::{Moment, Notice, Rules, Settings, Words, together};
 use serde_json::{Value, json};
 
 const NOON: u16 = 12 * 60;
+
+/// Ends in these tests are small numbers, taken to have been at noon.
+fn at(minute: u16) -> Moment<'static> {
+    Moment {
+        minute,
+        minute_of: |_| NOON,
+        not_before: 0,
+        open: None,
+    }
+}
+
+fn look(rules: &mut Rules, runs: &[Value], settings: &Settings, now: &Moment) -> Vec<Notice> {
+    rules.observe(&page(runs), settings, now)
+}
 
 fn run(id: &str, chat: &str, outcome: &str, ended: Option<i64>) -> Value {
     json!({ "id": id, "chat": chat, "title": format!("About {chat}"), "ask": "secret words",
@@ -18,16 +32,12 @@ fn page(runs: &[Value]) -> Value {
 /// Rules that have had their first look, at these runs.
 fn watching(runs: &[Value]) -> Rules {
     let mut rules = Rules::default();
-    assert!(
-        rules
-            .observe(&page(runs), &Settings::default(), NOON, None)
-            .is_empty()
-    );
+    assert!(look(&mut rules, runs, &Settings::default(), &at(NOON)).is_empty());
     rules
 }
 
 fn words(rules: &mut Rules, runs: &[Value], settings: &Settings) -> Vec<Words> {
-    let told = rules.observe(&page(runs), settings, NOON, None);
+    let told = look(rules, runs, settings, &at(NOON));
     told.into_iter().map(|notice| notice.words).collect()
 }
 
@@ -56,12 +66,8 @@ fn each_way_a_run_ends_has_its_words() {
 #[test]
 fn a_notice_holds_the_title_and_the_state_and_nothing_of_the_work() {
     let mut rules = watching(&[]);
-    let told = rules.observe(
-        &page(&[run("1", "a", "failed", Some(5))]),
-        &Settings::default(),
-        NOON,
-        None,
-    );
+    let runs = [run("1", "a", "failed", Some(5))];
+    let told = look(&mut rules, &runs, &Settings::default(), &at(NOON));
     assert_eq!(
         (told[0].chat.as_str(), told[0].title.as_str()),
         ("a", "About a")
@@ -130,20 +136,20 @@ fn each_kind_has_its_switch_and_a_dropped_notice_stays_dropped() {
 #[test]
 fn the_chat_on_screen_is_not_told_of() {
     let mut rules = watching(&[]);
-    let runs = page(&[
+    let runs = [
         run("1", "a", "done", Some(10)),
         run("2", "b", "done", Some(11)),
-    ]);
-    let told = rules.observe(&runs, &Settings::default(), NOON, Some("a"));
+    ];
+    let looking = Moment {
+        open: Some("a"),
+        ..at(NOON)
+    };
+    let told = look(&mut rules, &runs, &Settings::default(), &looking);
     assert_eq!(
         told.iter().map(|n| n.chat.as_str()).collect::<Vec<_>>(),
         ["b"]
     );
-    assert!(
-        rules
-            .observe(&runs, &Settings::default(), NOON, None)
-            .is_empty()
-    );
+    assert!(words(&mut rules, &runs, &Settings::default()).is_empty());
 }
 
 #[test]
@@ -188,4 +194,65 @@ fn settings_not_yet_there_are_the_usual_ones() {
     assert!(usual.any());
     let off = json!({ "notifyDone": false, "notifyNeeds": false, "notifyFailed": false });
     assert!(!Settings::read(&off).any());
+}
+
+/// Rules as a phone has them after the system ended it and started it again.
+fn again(rules: &Rules) -> Rules {
+    serde_json::from_value(serde_json::to_value(rules.kept()).unwrap()).unwrap()
+}
+
+#[test]
+fn rules_kept_over_a_restart_tell_what_ended_since_and_nothing_older() {
+    let before = [
+        run("1", "a", "done", Some(10)),
+        run("2", "b", "working", None),
+    ];
+    let mut rules = again(&watching(&before));
+    let after = [
+        run("3", "c", "failed", Some(30)),
+        run("2", "b", "done", Some(20)),
+        run("1", "a", "done", Some(10)),
+        run("0", "z", "done", Some(5)),
+    ];
+    assert_eq!(
+        words(&mut rules, &after, &Settings::default()),
+        [Words::Failed, Words::Done]
+    );
+    assert!(words(&mut again(&rules), &after, &Settings::default()).is_empty());
+}
+
+#[test]
+fn what_is_too_old_or_ended_in_quiet_hours_is_dropped() {
+    let night = Settings::read(&json!({ "quietHours": true }));
+    let runs = [run("1", "a", "done", Some(10))];
+    let late = Moment {
+        not_before: 11,
+        ..at(NOON)
+    };
+    assert!(look(&mut watching(&[]), &runs, &Settings::default(), &late).is_empty());
+    let held = Moment {
+        minute_of: |_| 23 * 60,
+        ..at(NOON)
+    };
+    assert!(look(&mut watching(&[]), &runs, &night, &held).is_empty());
+}
+
+#[test]
+fn several_at_once_are_one_notice_naming_the_last_few() {
+    let mut rules = watching(&[]);
+    let runs: Vec<Value> = (0..7)
+        .map(|n| run(&n.to_string(), &format!("c{n}"), "done", Some(20 - n)))
+        .collect();
+    let told = look(&mut rules, &runs, &Settings::default(), &at(NOON));
+    let one = together(told[..1].to_vec()).unwrap();
+    assert_eq!(
+        (one.chat.as_deref(), one.text.as_str()),
+        (Some("c0"), "Done")
+    );
+    let several = together(told).unwrap();
+    assert_eq!(several.chat, None);
+    assert_eq!(several.title, "7 chats have news");
+    assert_eq!(several.text.lines().count(), 5);
+    assert!(several.text.starts_with("About c0: Done"));
+    assert_eq!(together(Vec::new()), None);
 }

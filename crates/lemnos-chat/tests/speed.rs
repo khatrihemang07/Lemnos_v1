@@ -73,6 +73,20 @@ fn fill(world: &World) {
     }
 }
 
+/// Where the bytes of the database are.
+fn sizes(world: &World) {
+    let db = rusqlite::Connection::open(world.dir.path().join("data/chat.db")).unwrap();
+    for (what, sql) in [
+        ("index", "SELECT sum(length(block)) FROM search_data"),
+        ("step reports", "SELECT sum(length(report)) FROM step"),
+        ("pages in use", "SELECT (page_count - freelist_count) * page_size
+             FROM pragma_page_count, pragma_freelist_count, pragma_page_size"),
+    ] {
+        let bytes: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
+        println!("{what:>16} {} MB", bytes >> 20);
+    }
+}
+
 fn timed<T>(what: &str, slow: &mut Vec<String>, mut ask: impl FnMut() -> T) -> T {
     let mut best = Duration::MAX;
     let mut answer = None;
@@ -102,6 +116,7 @@ fn a_long_history_is_answered_quickly_and_delays_no_step() {
             .len()
             >> 20
     );
+    sizes(&world);
     let library = world.library.as_ref().unwrap();
     let mut slow = Vec::new();
     let ask = |filter, search: Option<&str>| {

@@ -91,11 +91,11 @@
     if (box && !end) box.scrollTop = box.scrollHeight - from;
   }
   let top = 0;
+  // Only a scroll upwards leaves the end: told of late, our own to the end may find that a note
+  // below has taken room since.
+  const follows = () => atEnd() || (end && box!.scrollTop >= top);
   function scrolled() {
-    // Only a scroll upwards leaves the end: told of late, our own to the end may find that a
-    // note below has taken room since.
-    if (atEnd()) end = true;
-    else if (box!.scrollTop < top) end = false;
+    end = follows();
     top = box!.scrollTop;
     lookUp();
     void further();
@@ -109,7 +109,8 @@
   $effect.pre(() => {
     void list;
     void [chat?.asks?.id, chat?.running, chat?.state];
-    if (box && shown === id && !end) end = atEnd();
+    // Also a scroll not yet told of.
+    if (box && shown === id) end = untrack(follows);
   });
   $effect(() => {
     void list;

@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use lemnos_core::{
-    AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop, AiTool,
-    AiUsage, AppError,
+    AiAbout, AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop,
+    AiTool, AiUsage, AppError,
 };
 
 use crate::Config;
@@ -276,10 +276,32 @@ pub(crate) fn read_token(file: &str, home: &Path) -> Result<String, String> {
     Ok(token.to_owned())
 }
 
+/// A path as typed: full, or starting with `~/`.
+pub(crate) fn expand(typed: &str, home: &Path) -> Option<PathBuf> {
+    match typed.strip_prefix('~') {
+        Some("") => Some(home.to_owned()),
+        Some(rest) if rest.starts_with('/') => Some(home.join(rest.trim_start_matches('/'))),
+        _ => Path::new(typed).is_absolute().then(|| typed.into()),
+    }
+}
+
+/// Points a tool at another account's settings folder, so that nothing inherited chooses another.
+fn use_folder(env: &mut Vec<(OsString, OsString)>, tool: AiTool, folder: &Path) {
+    let (variable, beats): (&str, &[&str]) = match tool {
+        AiTool::Codex => ("CODEX_HOME", &["CODEX_API_KEY", "OPENAI_API_KEY"]),
+        _ => ("CLAUDE_CONFIG_DIR", &BEATS_A_TOKEN),
+    };
+    env.retain(|(name, _)| {
+        name != variable && name != "CLAUDE_CODE_OAUTH_TOKEN" && !beats.iter().any(|b| name == b)
+    });
+    env.push((variable.into(), folder.into()));
+}
+
 pub(crate) struct Call<'a> {
     pub tool: AiTool,
     pub model: Option<String>,
     pub token_file: Option<&'a str>,
+    pub config_folder: Option<&'a str>,
     pub request: &'a AiRequest,
     pub stop: &'a AiStop,
 }
@@ -478,6 +500,12 @@ fn asked(
     if tool == AiTool::Claude && request.bounds.is_some() {
         env.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
     }
+    if let Some(typed) = call.config_folder {
+        let account = expand(typed, &config.home)
+            .filter(|f| f.is_dir())
+            .ok_or_else(|| fail(Failure::Folder))?;
+        use_folder(&mut env, tool, &account);
+    }
     let token_file = call.token_file.filter(|_| tool == AiTool::Claude);
     if let Some(file) = token_file {
         let token =
@@ -638,6 +666,94 @@ impl Lines for All {
     }
 }
 
+/// What a command of the tool's own printed, if it left well.
+fn printed(
+    config: &Config,
+    env: &[(OsString, OsString)],
+    program: PathBuf,
+    args: &[&str],
+) -> Option<String> {
+    let spec = Spec {
+        program,
+        args: args.iter().map(Into::into).collect(),
+        env,
+        folder: Some(config.home.clone()).filter(|home| home.is_dir()),
+        input: String::new(),
+    };
+    let deadline = Instant::now() + config.probe_timeout;
+    let grace = config.kill_grace.min(Duration::from_millis(500));
+    let finished = process::run(spec, All::default(), deadline, &AiStop::default(), grace).ok()?;
+    matches!(finished.ended, Ended::Exited(Some(0))).then_some(finished.out.0)
+}
+
+/// Codex's catalogue, without the models it keeps out of its own list.
+fn codex_models(printed: &str) -> Vec<String> {
+    let catalogue = transcript::json(printed).unwrap_or_default();
+    catalogue["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|model| model["visibility"] == "list")
+        .filter_map(|model| model["slug"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Command Code lists a model a line, its name and then what it is, apart by two spaces or more.
+fn command_code_models(printed: &str) -> Vec<String> {
+    printed
+        .lines()
+        .filter_map(|line| line.split_once("  "))
+        .filter(|(name, about)| {
+            !name.is_empty()
+                && !name.contains(char::is_whitespace)
+                && !name.starts_with('-')
+                && !about.trim().is_empty()
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+/// Who the tool says is signed in, and the models it lists. Claude alone says the first, in its
+/// status; no credential is read. A token file's account it cannot name.
+pub(crate) fn about(
+    config: &Config,
+    path: &[PathBuf],
+    tool: AiTool,
+    token: bool,
+    folder: Option<&str>,
+) -> AiAbout {
+    let mut about = AiAbout::default();
+    let Some(program) = find(path, tool) else {
+        return about;
+    };
+    let mut env = environment(config, path);
+    if let Some(typed) = folder {
+        match expand(typed, &config.home).filter(|f| f.is_dir()) {
+            Some(folder) => use_folder(&mut env, tool, &folder),
+            None => return about,
+        }
+    }
+    match tool {
+        AiTool::Claude if !token => {
+            about.account = printed(config, &env, program, &["auth", "status"])
+                .and_then(|p| transcript::json(&p))
+                .and_then(|status| status["email"].as_str().map(str::to_owned));
+        }
+        AiTool::Claude => {}
+        AiTool::Codex => {
+            about.models = printed(config, &env, program, &["debug", "models"])
+                .map(|p| codex_models(&p))
+                .unwrap_or_default();
+        }
+        AiTool::CommandCode => {
+            about.models = printed(config, &env, program, &["--list-models"])
+                .map(|p| command_code_models(&p))
+                .unwrap_or_default();
+        }
+    }
+    about
+}
+
 /// Whether a tool is signed in, from its status command; none when it cannot tell. What the
 /// command prints names the account, so it goes no further than this.
 fn signed_in(config: &Config, path: &[PathBuf], tool: AiTool, program: PathBuf) -> Option<bool> {
@@ -703,4 +819,17 @@ pub(crate) fn found(config: &Config, path: &[PathBuf]) -> Vec<AiFound> {
             })
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_models_the_tools_list_are_read() {
+        let codex = r#"{"models":[{"slug":"sample-a","visibility":"list"},{"slug":"sample-b","visibility":"hide"}]}"#;
+        assert_eq!(codex_models(codex), ["sample-a"]);
+        let listed = "Available models  ·  2 models\n\nOpen Source\n\nsample/one      fast\nsample-two  slow (default)\n";
+        assert_eq!(command_code_models(listed), ["sample/one", "sample-two"]);
+    }
 }

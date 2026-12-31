@@ -5,8 +5,9 @@
   import { modelName } from '../lib/models';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
+  import Skills from '../frame/Skills.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, headerState } from '../lib/words';
+  import { clean, clock, headerState } from '../lib/words';
   import { grow } from './grow';
   import Talk from './Talk.svelte';
   import Unsent from './Unsent.svelte';
@@ -31,7 +32,8 @@
     const area = e.currentTarget as HTMLTextAreaElement;
     const at = /(^|\s)@$/.test(area.value);
     if (at) area.value = area.value.slice(0, -1);
-    const value = area.value;
+    const value = clean(area.value);
+    if (value !== area.value) area.value = value;
     shell.store.draft(id, value);
     if (at) {
       box?.blur();
@@ -65,6 +67,7 @@
     {/if}
     <div class="box">
       <textarea bind:this={box} rows="1" aria-label="Message" value={text} disabled={shell.away} placeholder={shell.away ? 'Your Mac is away' : running ? 'Write the next message' : 'Message'} oninput={typed}></textarea>
+      <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft(id, t)} />
       <button class="ainame" data-who="chat" aria-label="{who.name}, {modelName(who.model)}" disabled={shell.away} onclick={(e) => shell.pickProfile('chat', e.currentTarget)}><span>{who.name}</span><small>{modelName(who.model)}</small></button>
       <button class="send" disabled={shell.away || (gone && !stopping)} aria-label={stopping ? 'Stop' : 'Send'} onpointerdown={(e) => e.preventDefault()} onclick={press}>
         {#if stopping}<i></i>{:else}<Icon name="send" />{/if}
@@ -85,6 +88,9 @@
   .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; font-size: 14px; color: var(--l2); }
   .saved { font-size: 13px; color: var(--l3); padding-bottom: 8px; }
   .box { display: flex; align-items: flex-end; border-radius: 24px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--edge); }
+  /* That the AI has not got a skill is said on a line of its own, above the box's. */
+  .box { flex-wrap: wrap; }
+  .box :global(.missing) { order: -1; flex: 0 0 100%; margin: 0; padding: 12px 8px 4px 16px; }
   textarea { flex: 1; display: block; resize: none; height: 48px; max-height: 144px; padding: calc((48px - 1.5rem) / 2) 8px calc((48px - 1.5rem) / 2) 16px; font-size: 16px; line-height: 24px; color: var(--l1); }
   .ainame { flex: none; max-width: 112px; height: 48px; padding: 0 8px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; font-size: 13px; line-height: 16px; color: var(--l3); }
   .ainame span, .ainame small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

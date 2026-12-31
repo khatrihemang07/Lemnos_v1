@@ -84,6 +84,7 @@
     onpick(value);
     await tick();
     box?.focus();
+    focused = !!box && document.activeElement === box;
     box?.setSelectionRange(value.length, value.length);
   }
   function pick(name: string) {
@@ -122,7 +123,7 @@
 {/if}
 {#if open}
   <div class="skills" class:touch={shell.phone} bind:this={el} {style}>
-    <div class="rows" role="listbox" aria-label="Skills">
+    <div class="rows" role="listbox" aria-label="Skills" style="--name: {Math.min(32, Math.max(0, ...list.map((s) => s.name.length)))}ch">
       {#each list as s, n (s.name)}
         <button class="skill" role="option" tabindex="-1" aria-selected={n === i} onpointerdown={(e) => e.preventDefault()} onclick={() => pick(s.name)}>
           <b>{s.name}</b><span>{s.description}</span>
@@ -137,12 +138,12 @@
   .skills { position: fixed; z-index: 11; display: flex; flex-direction: column; background: var(--raised); border-radius: var(--r2); box-shadow: var(--shadow), 0 0 0 1px var(--edge); padding: 6px; }
   .rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .skill { display: flex; align-items: baseline; gap: 16px; width: 100%; min-height: 36px; padding: 6px 12px; border-radius: 9px; text-align: left; color: var(--l1); }
-  .skill b { flex: none; max-width: 50%; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skill b { flex: none; width: var(--name); max-width: 45%; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .skill span { min-width: 0; font-size: 13px; color: var(--l3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .skill[aria-selected='true'] { background: var(--lamp-soft); }
   @media (hover: hover) and (pointer: fine) { .skill:hover { background: var(--lit); } .skill[aria-selected='true']:hover { background: var(--lamp-soft); } }
   .touch .skill { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-height: 56px; }
-  .touch .skill b { max-width: 100%; font-size: 16px; }
+  .touch .skill b { width: auto; max-width: 100%; font-size: 16px; }
   .foot { flex: none; margin: 0; padding: 8px 12px 4px; font-size: 13px; color: var(--l3); }
   .slash { flex: none; width: 48px; height: 48px; border-radius: 24px; background: var(--plane); box-shadow: inset 0 0 0 1px var(--edge); font-size: 20px; color: var(--l2); }
   .missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; font-size: 13px; color: var(--need); }

@@ -6,8 +6,9 @@
   import { findLast } from '../lib/last';
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
+  import Skills from '../frame/Skills.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, COLOR, counting, profileName, headerState, status } from '../lib/words';
+  import { clean, clock, COLOR, counting, profileName, headerState, shortFolder, status } from '../lib/words';
   import Did from './Did.svelte';
   import Side from './Side.svelte';
   import Talk from './Talk.svelte';
@@ -52,7 +53,8 @@
     const area = e.currentTarget as HTMLTextAreaElement;
     const at = /(^|\s)@$/.test(area.value);
     if (at) area.value = area.value.slice(0, -1);
-    const value = area.value;
+    const value = clean(area.value);
+    if (value !== area.value) area.value = value;
     shell.store.draft(key, value);
     if (at) shell.pickProfile('chat', box!.closest('.box')!);
   }
@@ -83,7 +85,7 @@
             <button class="btn" onclick={() => { shell.example(e); box?.focus(); }}>{e}</button>
           {/each}
           <button class="btn folder" data-folder aria-haspopup="menu" onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); shell.show(shell.folderItems(), r.left, r.bottom + 4); }}>
-            <span class="sub">Folder</span> {shell.folder} <Icon name="down" />
+            <span class="sub">Folder</span> {shortFolder(shell.folder)} <Icon name="down" />
           </button>
         </div>
       {/snippet}
@@ -111,6 +113,7 @@
           <button class="btn main" disabled={shell.away || gone || !text.trim()} onclick={send}>{running ? 'Send next' : 'Send'} <span class="k">Return</span></button>
         </div>
       </div>
+      <Skills where="chat" {box} {text} onpick={(t) => shell.store.draft(key, t)} />
     </div>
   </section>
   {#if over}<div class="scrim" role="presentation" onclick={() => shell.toggleDid()}></div>{/if}

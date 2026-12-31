@@ -1,0 +1,499 @@
+// Where the user is and what is open. Every screen acts through this, so the Mac and the phone
+// do the same things.
+
+import { getContext, setContext } from 'svelte';
+import type { CoreSettings } from '../settings/engine';
+import { chatItems, taker } from './actions';
+import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
+import { haptic } from './host';
+import { named } from './models';
+import { Store } from './store.svelte';
+
+export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';
+export const PLACES: [Place, string][] = [
+  ['home', 'Home'],
+  ['chat', 'Chat'],
+  ['activity', 'Activity'],
+  ['analysis', 'Analysis'],
+  ['settings', 'Settings'],
+];
+
+type Choice = { profile: string; model: string };
+export type Menu = { items: MenuItem[]; x: number; y: number; title: string };
+export type Ask = {
+  title: string;
+  confirm: string;
+  value?: string;
+  text?: string;
+  danger?: boolean;
+  run(value: string): void;
+};
+export type Toast = { text: string; undo?: () => void };
+
+/** The choices the frame follows, and what only the session can do. */
+export type Prefs = {
+  readonly settings: Pick<CoreSettings, 'theme' | 'navigation' | 'askBeforeStop' | 'openFirst'>;
+  set(patch: Partial<CoreSettings>): Promise<void>;
+  /** Asks the Mac again. */
+  retry?(): Promise<void>;
+  /** A phone with its own samples is offered a Mac. */
+  connect?: () => void;
+  /** Something the session wants said, once. */
+  readonly notice?: { text: string; long: boolean } | null;
+};
+export type Picker = { where: 'home' | 'chat'; row: number; anchor: DOMRect };
+
+const get = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const put = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The choice then only lasts until a restart.
+  }
+};
+
+export class Shell {
+  store: Store;
+  place = $state<Place>('home');
+  /** The open chat; null is a new one. */
+  openId = $state<string | null>(null);
+  /** The selected row on Home. */
+  sel = $state<string | null>(null);
+  find = $state('');
+  chosen = $state<Record<string, Choice>>({});
+  folder = $state('~/Lemnos');
+  nolist = $state(false);
+  /** The phone's new chat page. */
+  composing = $state(false);
+  /** The section Settings opens on, when something led there. */
+  section = $state<'ai' | undefined>();
+  /** Where the phone's open chat goes back to. */
+  from: Place = 'chat';
+  nodid = $state(get('lemnos-nodid') === '1');
+  menu = $state<Menu | null>(null);
+  ask = $state<Ask | null>(null);
+  toast = $state<Toast | null>(null);
+  palette = $state(false);
+  picker = $state<Picker | null>(null);
+  /** The run whose steps are shown in the column or a sheet. */
+  did = $state<string | null>(null);
+  didSheet = $state(false);
+  archive = $state(false);
+  wide = $state(false);
+  #toast: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    client: Client,
+    readonly phone: boolean,
+    readonly prefs: Prefs,
+  ) {
+    this.store = new Store(client);
+    this.store.outbox.onsent = (entry, answer) => {
+      haptic('done');
+      this.say('Sent.');
+      if (entry.name === 'send' && !entry.input.chat) void this.#began(answer as string);
+    };
+    this.store.outbox.onrefused = (entry, why) => {
+      if (entry.input.text) this.#back('chat', entry.input.chat ?? 'new', entry.input.text);
+      this.say(`Not sent. ${why}`, undefined, true);
+    };
+  }
+
+  get nav(): 'dock' | 'rail' {
+    return this.prefs.settings.navigation;
+  }
+
+  /** A browser keeps Command and a number for its tabs, so Option is offered there. */
+  get goKey(): string {
+    return this.store.device.kind === 'browser' ? '⌥' : '⌘';
+  }
+
+  get away(): boolean {
+    return this.store.device.away;
+  }
+
+  get chat(): ChatRow | undefined {
+    return this.store.row(this.openId);
+  }
+
+  go(place: Place, section?: 'ai'): void {
+    this.close();
+    this.section = section;
+    this.composing = false;
+    // The phone's Chat tab is the list; its chats open over it.
+    if (this.phone) this.openId = null;
+    if (place === 'chat' && this.openId && !this.chat) this.openId = null;
+    this.place = place;
+    if (place === 'chat' && !this.phone && this.openId) this.#seen(this.openId);
+  }
+
+  open(id: string): void {
+    this.close();
+    if (!(this.phone && this.place === 'chat' && this.openId)) this.from = this.place;
+    this.composing = false;
+    this.openId = id;
+    this.sel = id;
+    this.did = null;
+    this.place = 'chat';
+    void this.store.watch(id);
+    this.#seen(id);
+  }
+
+  /** A new chat. */
+  fresh(): void {
+    this.close();
+    if (this.phone) {
+      this.from = this.place;
+      this.composing = true;
+    }
+    this.openId = null;
+    this.did = null;
+    this.folder = '~/Lemnos';
+    this.place = 'chat';
+  }
+
+  #seen(id: string): void {
+    if (this.store.row(id)?.unread && !this.away) void this.run('read', { chat: id, on: true });
+  }
+
+  close(): void {
+    this.menu = this.ask = this.picker = null;
+    this.palette = this.didSheet = false;
+  }
+
+  say(text: string, undo?: () => void, long = false): void {
+    this.toast = { text, undo };
+    clearTimeout(this.#toast);
+    this.#toast = setTimeout(
+      () => {
+        this.toast = null;
+      },
+      long ? 35_000 : undo ? 5000 : 2500,
+    );
+  }
+
+  /** An act whose failure is told to the user. Answers undefined when refused, or unknown. */
+  async run<N extends keyof Acts>(
+    name: N,
+    input: Acts[N]['input'],
+  ): Promise<Acts[N]['answer'] | undefined> {
+    try {
+      if (name === 'carryOn' || name === 'giveTo') {
+        const sent = await this.store.send(name, input as never);
+        return sent.done ? (sent.answer as Acts[N]['answer']) : undefined;
+      }
+      return await this.store.act(name, input);
+    } catch (e) {
+      this.say(e instanceof Error ? e.message : String(e));
+      return undefined;
+    }
+  }
+
+  get defaultProfile(): Profile | undefined {
+    return this.store.profiles.find((p) => p.isDefault) ?? this.store.profiles[0];
+  }
+
+  /** Who answers next: in Home's line, or in the open (or new) chat. */
+  who(where: 'home' | 'chat'): { id: string; name: string; model: string } {
+    const key = where === 'home' ? 'home' : (this.openId ?? 'new');
+    const chat = where === 'chat' ? this.chat : undefined;
+    const choice = this.chosen[key];
+    const id = choice?.profile ?? chat?.profile ?? this.defaultProfile?.id ?? '';
+    const profile = this.store.profiles.find((p) => p.id === id);
+    return {
+      id,
+      name: profile?.name ?? id,
+      model: choice?.model ?? chat?.model ?? profile?.models[0] ?? '',
+    };
+  }
+
+  choose(key: string, profile: string, model: string): void {
+    this.chosen[key] = { profile, model };
+  }
+
+  /**
+   * Sends from Home's line (which begins a chat) or from a chat's box. The words leave the box at
+   * once and come back only where it is known that nothing was sent. Answers the chat's id.
+   */
+  async send(where: 'home' | 'chat', raw: string): Promise<string | undefined> {
+    const text = raw.trim();
+    if (!text) return;
+    if (this.away || navigator.onLine === false) {
+      this.say('Your Mac cannot be reached.');
+      return;
+    }
+    const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
+    const who = this.who(where);
+    const folder = where === 'chat' && !chat ? this.folder : undefined;
+    const key = chat ?? 'new';
+    if (where === 'chat') this.store.draft(key, '');
+    else {
+      this.find = '';
+      this.sel = null;
+    }
+    let sent: Awaited<ReturnType<Store['send']>>;
+    try {
+      sent = await this.store.send('send', {
+        chat,
+        text,
+        profile: who.id || undefined,
+        model: who.model || undefined,
+        folder,
+      });
+    } catch (e) {
+      this.#back(where, key, raw);
+      this.say(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (!sent.done) return;
+    const id = sent.answer as string;
+    haptic('done');
+    if (where === 'home') this.say(`Sent to ${who.name}`);
+    else if (!chat) await this.#began(id);
+    return id;
+  }
+
+  /** The words go back to where they were typed, before anything typed since. */
+  #back(where: 'home' | 'chat', key: string, text: string): void {
+    const join = (now: string) => (now ? `${text}\n${now}` : text);
+    if (where === 'home') this.find = join(this.find);
+    else this.store.draft(key, join(this.store.drafts[key] ?? ''));
+  }
+
+  /** A first message has made its chat: it is opened where the new one is on screen. */
+  async #began(id: string): Promise<void> {
+    delete this.chosen.new;
+    if (this.openId || this.place !== 'chat') return;
+    this.composing = false;
+    this.openId = id;
+    this.sel = id;
+    await this.store.watch(id);
+  }
+
+  async give(id: string): Promise<void> {
+    const row = this.store.row(id);
+    const to = row && taker(row, this.store.profiles);
+    if (!to) return;
+    const model = to.models[0];
+    delete this.chosen[id];
+    const sent = await this.run('giveTo', { chat: id, profile: to.id, model });
+    if (!this.store.outbox.list.some((e) => e.input.chat === id) && sent === undefined)
+      this.say(`${to.name} has it now.`);
+  }
+
+  stop(id: string): void {
+    this.#sure('Stop this chat?', 'What was done so far is kept.', 'Stop', async () => {
+      if (
+        (await this.run('stop', { chat: id })) === undefined &&
+        this.store.row(id)?.state === 'working'
+      )
+        return;
+      haptic('done');
+      this.say('Stopped. What was done is kept.');
+    });
+  }
+
+  stopAll(): void {
+    this.#sure('Stop everything?', 'Every chat that is working or waiting stops.', 'Stop all', () =>
+      this.run('stopAll', {}),
+    );
+  }
+
+  /** Asks first, where the user wants to be asked before stopping. */
+  #sure(title: string, text: string, confirm: string, run: () => unknown): void {
+    if (!this.prefs.settings.askBeforeStop) void run();
+    else this.ask = { title, text, confirm, run: () => void run() };
+  }
+
+  wait(id: string): void {
+    const row = this.store.row(id);
+    if (row?.state === 'waiting') void this.run('cancelWait', { chat: id });
+    else if (row?.state === 'limited' && row.resetsAt) void this.run('wait', { chat: id });
+  }
+
+  copy(text: string, said = 'Copied'): void {
+    navigator.clipboard?.writeText(text).then(
+      () => this.say(said),
+      () => this.say('Could not copy'),
+    );
+  }
+
+  items(row: ChatRow, shown = this.place === 'chat' && this.openId === row.id): MenuItem[] {
+    return chatItems(
+      row,
+      { away: this.away, profiles: this.store.profiles, shown },
+      {
+        open: (id) => this.open(id),
+        full: this.phone
+          ? undefined
+          : (id) => {
+              this.nolist = true;
+              this.open(id);
+            },
+        act: async (name, input) => {
+          if (name === 'stop') return this.stop((input as Acts['stop']['input']).chat);
+          await this.run(name, input);
+          if (name === 'archive') {
+            const { chat, on } = input as Acts['archive']['input'];
+            if (on && this.openId === chat) this.openId = null;
+            if (this.sel === chat) this.sel = null;
+            this.say(
+              on ? 'Archived' : 'Unarchived',
+              () => void this.run('archive', { chat, on: !on }),
+            );
+          } else if (name === 'giveTo') {
+            const { chat, profile } = input as Acts['giveTo']['input'];
+            delete this.chosen[chat];
+            const to = this.store.profiles.find((p) => p.id === profile)?.name ?? profile;
+            this.say(`${to} has it now.`);
+          }
+        },
+        rename: (c) => {
+          this.ask = {
+            title: 'Rename chat',
+            confirm: 'Rename',
+            value: c.title,
+            run: (title) => void this.run('rename', { chat: c.id, title }),
+          };
+        },
+        copy: (text) => this.copy(text),
+        remove: (c) => {
+          this.ask = {
+            title: 'Delete this chat?',
+            text: `"${c.title}" and everything in it goes for good.`,
+            confirm: 'Delete',
+            danger: true,
+            run: () => {
+              if (this.openId === c.id) this.openId = null;
+              void this.run('delete', { chat: c.id });
+            },
+          };
+        },
+      },
+    );
+  }
+
+  /** A context menu: the system's on the Mac app, the drawn one in a browser, a sheet on a phone. */
+  show(items: MenuItem[], x: number, y: number, title = ''): void {
+    if (!this.phone && this.store.client.contextMenu)
+      this.store.client.contextMenu(items, { x, y });
+    else this.menu = { items, x, y, title };
+  }
+
+  /** Choosing the AI: the list beside the line on the Mac, a sheet on a phone. */
+  pickProfile(where: 'home' | 'chat', anchor: Element): void {
+    if (this.phone) {
+      this.menu = { items: this.profileItems(where), x: 0, y: 0, title: 'Profile and model' };
+    } else
+      this.picker = this.picker ? null : { where, row: -1, anchor: anchor.getBoundingClientRect() };
+  }
+
+  profileItems(where: 'home' | 'chat'): MenuItem[] {
+    const now = this.who(where);
+    const key = where === 'home' ? 'home' : (this.openId ?? 'new');
+    return this.store.profiles.map((p) => ({
+      label: p.name,
+      check: p.id === now.id,
+      sub: named(p.models).map(({ id: model, name, full }) => ({
+        label: full ?? name,
+        check: p.id === now.id && model === now.model,
+        run: () => this.choose(key, p.id, model),
+      })),
+    }));
+  }
+
+  folderItems(): MenuItem[] {
+    const set = (folder: string) => {
+      this.folder = folder;
+    };
+    return [
+      ...this.store.folders.map((f) => ({ label: f, check: f === this.folder, run: () => set(f) })),
+      '-',
+      {
+        label: 'Choose a folder…',
+        run: () => {
+          const pick = this.store.client.pickFolder;
+          if (pick)
+            void pick.call(this.store.client).then((f) => {
+              if (f) set(f);
+            });
+          else
+            this.ask = {
+              title: 'Work folder on your Mac',
+              confirm: 'Use this folder',
+              value: this.folder,
+              run: (f) => set(f.trim() || this.folder),
+            };
+        },
+      },
+    ];
+  }
+
+  toggleList(): void {
+    if (this.place === 'chat' && !this.phone) this.nolist = !this.nolist;
+  }
+  toggleDid(): void {
+    this.nodid = !this.nodid;
+    put('lemnos-nodid', this.nodid ? '1' : '');
+  }
+  theme(): 'dark' | 'light' {
+    return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  }
+  toggleTheme(): void {
+    void this.prefs
+      .set({ theme: this.theme() === 'dark' ? 'light' : 'dark' })
+      .catch((e) => this.say(e instanceof Error ? e.message : String(e)));
+  }
+
+  /* ---------- back ---------- */
+
+  get canGoBack(): boolean {
+    return (
+      this.place !== 'home' ||
+      !!(this.menu || this.ask || this.picker || this.palette || this.didSheet || this.composing)
+    );
+  }
+
+  /**
+   * The system's Back: closes what is on top, then goes Home. False means there is nothing left
+   * to close and the app may be left.
+   */
+  handleBack(): boolean {
+    if (this.ask) this.ask = null;
+    else if (this.menu) this.menu = null;
+    else if (this.picker) this.picker = null;
+    else if (this.palette) this.palette = false;
+    else if (this.didSheet) this.didSheet = false;
+    else if (backInside()) return true;
+    else if (this.composing || (this.phone && this.place === 'chat' && this.openId)) {
+      this.composing = false;
+      this.openId = null;
+      this.place = this.from;
+    } else if (this.place !== 'home') this.go('home');
+    else return false;
+    return true;
+  }
+}
+
+/** A screen's own layer: its sheet or menu takes Escape, an inner page has its Back button. */
+function backInside(): boolean {
+  const layer = document.querySelector<HTMLElement>('.module [role=dialog], .module [role=menu]');
+  if (layer) {
+    const at = layer.contains(document.activeElement) ? document.activeElement! : layer;
+    at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return true;
+  }
+  const back = document.querySelector<HTMLElement>('.module [data-k="back"]');
+  back?.click();
+  return !!back;
+}
+
+const KEY = Symbol('shell');
+export const provideShell = (shell: Shell) => setContext(KEY, shell);
+export const useShell = () => getContext<Shell>(KEY);

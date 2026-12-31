@@ -1,22 +1,20 @@
-import '@fontsource-variable/figtree';
-import './lib/design/index.css';
 import { mount } from 'svelte';
+import { paintRemembered } from './app/lib/look';
+import { macNative } from './app/lib/native';
+import Root from './app/Root.svelte';
 import { createClient } from './lib/client/client';
 import { defaultTransport } from './lib/client/default';
-import { real } from './modules/real';
-import App from './shell/App.svelte';
-import { paintRememberedTheme } from './shell/theme';
 
-paintRememberedTheme();
+paintRemembered();
 
 async function start() {
-  // The samples' screens are not even built into production.
-  const registry = __SANDBOX__ ? (await import('./modules')).registry : real;
   const transport = defaultTransport();
-  mount(App, {
-    target: document.getElementById('root')!,
-    props: { client: createClient(transport), registry, host: transport.host ?? false },
-  });
+  const client = createClient(transport);
+  const host = transport.host ?? false;
+  // A menu and a folder dialog of the system's own are the Mac app's.
+  const native =
+    host && (await client.device().catch(() => null))?.platform === 'macos' ? macNative() : {};
+  mount(Root, { target: document.getElementById('root')!, props: { client, host, native } });
 }
 
 void start();

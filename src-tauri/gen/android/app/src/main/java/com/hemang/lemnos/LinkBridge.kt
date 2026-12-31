@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 
 /**
  * The Kotlin end of the companion link's lifecycle: tells the Rust library when Lemnos is in front
@@ -23,7 +25,8 @@ object LinkBridge {
 
   @JvmStatic private external fun nativeNetworkChanged()
 
-  private val watching = Owned<Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>>()
+  private val watching =
+    Owned<Pair<ConnectivityManager, List<ConnectivityManager.NetworkCallback>>>()
   private val networks = NetworkChanges()
 
   fun foreground(front: Boolean) {
@@ -52,13 +55,23 @@ object LinkBridge {
         report(networks.lost(network.networkHandle))
       }
     }
+    // Under a VPN, such as Tailscale, the phone's network stays "the same" when Wi-Fi goes: the
+    // networks below it say so at once. A request like this leaves the VPN itself out.
+    val below = object : ConnectivityManager.NetworkCallback() {
+      override fun onLost(network: Network) = report(true)
+    }
     try {
       connectivity.registerDefaultNetworkCallback(watcher)
+      connectivity.registerNetworkCallback(
+        NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+        below
+      )
     } catch (e: RuntimeException) {
-      // Without it the link still retries by itself.
+      // Without them the link still retries by itself.
+      remove(connectivity to listOf(watcher, below))
       return
     }
-    watching.put(context, connectivity to watcher)?.let(::remove)
+    watching.put(context, connectivity to listOf(watcher, below))?.let(::remove)
   }
 
   /** Stops watching, if [context] is the activity that started it. */
@@ -69,11 +82,15 @@ object LinkBridge {
     networks.clear()
   }
 
-  private fun remove(registered: Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>) {
-    try {
-      registered.first.unregisterNetworkCallback(registered.second)
-    } catch (e: IllegalArgumentException) {
-      // Already gone.
+  private fun remove(
+    registered: Pair<ConnectivityManager, List<ConnectivityManager.NetworkCallback>>
+  ) {
+    for (watcher in registered.second) {
+      try {
+        registered.first.unregisterNetworkCallback(watcher)
+      } catch (e: IllegalArgumentException) {
+        // Already gone, or never registered.
+      }
     }
   }
 }

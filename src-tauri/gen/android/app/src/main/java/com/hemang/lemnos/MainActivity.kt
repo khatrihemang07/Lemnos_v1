@@ -85,13 +85,16 @@ class MainActivity : TauriActivity() {
     )
   }
 
-  private fun pageColour(dark: Boolean) = Color.parseColor(if (dark) "#1b1b19" else "#fdfdfb")
+  private fun pageColour(dark: Boolean) = Color.parseColor(if (dark) "#15110f" else "#f1ede7")
 
   private fun styleBars(dark: Boolean) {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     // "Light" bars have dark icons.
     controller.isAppearanceLightStatusBars = !dark
     controller.isAppearanceLightNavigationBars = !dark
+    // Three-button navigation would otherwise lay its own tint over the page, which draws under
+    // it: the bottom bar's colour shows there, or the page's where there is no bar.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

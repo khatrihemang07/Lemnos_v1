@@ -1,0 +1,293 @@
+// What the screens know of the engine. It asks again after each change, and for a chat it
+// already holds it asks only for what is newer than its `rev`.
+
+import { busy } from './actions';
+import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
+import { earlier, merge } from './conversation';
+import { type Kept, type Kind, Outbox } from './outbox.svelte';
+
+/** How often a phone reads a working chat whole, to have a fresh copy if the Mac goes. */
+const WHOLE_EVERY = 20_000;
+const DRAFTS = 'lemnos-drafts';
+const read = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFTS) || '{}');
+  } catch {
+    return {};
+  }
+};
+/** A browser saves nothing of a chat: what is typed there lives as long as the page. */
+const inMemory = new WeakMap<object, Record<string, string>>();
+const saves = (client: Client) =>
+  !(client.device().kind === 'browser' && client.device().companion);
+const waiting = new WeakMap<object, { list?: Kept[] }>();
+const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export class Store {
+  rows = $state<ChatRow[]>([]);
+  archived = $state<ChatRow[]>([]);
+  views = $state<Record<string, ChatView>>({});
+  profiles = $state<Profile[]>([]);
+  folders = $state<string[]>([]);
+  /** The profiles have been read, so that none means there is none. */
+  profilesRead = $state(false);
+  drafts = $state<Record<string, string>>({});
+  device = $state<Device>({ kind: 'mac', away: false });
+  now = $state(Date.now());
+  loaded = $state(false);
+  /** Why the chats could not be read; '' when they could. */
+  error = $state('');
+
+  #watched: string[] = [];
+  /** The engine has answered, so what is held is newer than any saved copy. */
+  #heard = false;
+  /** Chats that could not be read, and why. */
+  unread = $state<Record<string, string>>({});
+  /** When each chat was last read whole. */
+  #whole: Record<string, number> = {};
+  #running: Promise<void> | undefined;
+  #again = false;
+
+  /** What was sent from a phone or browser and is not yet confirmed. */
+  outbox: Outbox;
+
+  constructor(readonly client: Client) {
+    this.device = client.device();
+    this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
+    let memory = waiting.get(client);
+    if (!memory) {
+      memory = {};
+      waiting.set(client, memory);
+    }
+    this.outbox = new Outbox(client, saves(client), memory);
+  }
+
+  /**
+   * Sends what starts work. A phone or browser keeps it until the Mac has confirmed it: a lost
+   * answer is then asked for again, never sent a second time.
+   */
+  async send<N extends Kind>(
+    name: N,
+    input: Acts[N]['input'],
+  ): Promise<{ done: true; answer: Acts[N]['answer'] } | { done: false }> {
+    if (!this.client.device().companion) return { done: true, answer: await this.act(name, input) };
+    const result = await this.outbox.send(name, input as Kept['input']);
+    await this.refresh();
+    return result as { done: true; answer: Acts[N]['answer'] } | { done: false };
+  }
+
+  /** Returns the way to stop. */
+  start(): Promise<void> & { stop: () => void } {
+    const off = this.client.onChange(() => void this.refresh());
+    const timer = setInterval(() => {
+      this.now = this.#time();
+    }, 1000);
+    // Leaving the app is the moment to keep what a working chat holds.
+    const away = () => {
+      if (document.visibilityState !== 'hidden' || !this.client.device().companion) return;
+      this.#whole = {};
+      void this.refresh();
+    };
+    document.addEventListener('visibilitychange', away);
+    return Object.assign(this.refresh(), {
+      stop: () => {
+        document.removeEventListener('visibilitychange', away);
+        off();
+        clearInterval(timer);
+      },
+    });
+  }
+
+  /** Keeps a chat's view up to date; the last few stay held. */
+  watch(id: string): Promise<void> {
+    this.#watched = [id, ...this.#watched.filter((x) => x !== id)].slice(0, 4);
+    return this.refresh();
+  }
+
+  refresh(): Promise<void> {
+    if (this.#running) {
+      this.#again = true;
+      return this.#running;
+    }
+    this.#running = (async () => {
+      do {
+        this.#again = false;
+        await this.#load();
+      } while (this.#again);
+      this.#running = undefined;
+    })();
+    return this.#running;
+  }
+
+  /** While the Mac is away time stands: where it got to here, or where the copy was saved. */
+  #time(): number {
+    const { away, savedAt } = this.client.device();
+    if (!away) return Date.now();
+    return this.#heard ? this.now : (savedAt ?? this.now);
+  }
+
+  idle(): Promise<void> {
+    return this.#running ?? Promise.resolve();
+  }
+
+  async #load(): Promise<void> {
+    const { client } = this;
+    this.device = client.device();
+    this.now = this.#time();
+    try {
+      const kept = this.device.away && !this.device.checking && this.#heard;
+      const rows = kept ? [...this.rows, ...this.archived] : await this.#lists();
+      for (const id of [...this.#watched]) {
+        if (![...rows, ...this.archived].some((r) => r.id === id)) {
+          delete this.views[id];
+          this.#watched = this.#watched.filter((x) => x !== id);
+          continue;
+        }
+        try {
+          await this.#view(
+            id,
+            rows.find((r) => r.id === id),
+          );
+          delete this.unread[id];
+        } catch (e) {
+          // One chat that cannot be read leaves the rest as they are.
+          this.unread[id] = words(e);
+        }
+      }
+      if (!this.device.away) {
+        this.#heard = true;
+        // Back with the Mac: ask again for what was not confirmed, under the same numbers.
+        if (this.outbox.list.some((e) => e.state === 'unconfirmed')) void this.#replay();
+      }
+      this.error = '';
+    } catch (e) {
+      // While the Mac is asked, a copy that cannot be vouched for is not yet anything to say.
+      if (client.device().checking) return;
+      this.error = words(e);
+    }
+    this.loaded = true;
+  }
+
+  #paging: Record<string, Promise<void> | undefined> = {};
+
+  /** Reads one page of a chat's earlier steps. */
+  older(id: string): Promise<void> {
+    this.#paging[id] ??= (async () => {
+      const before = this.views[id]?.older ? this.views[id]?.steps[0]?.id : undefined;
+      if (!before) return;
+      try {
+        const page = await this.client.query('chat', { id, before });
+        const held = this.views[id];
+        if (held) this.views[id] = earlier(held, page);
+      } catch {
+        // Asked again at the next scroll or opening.
+      }
+    })().finally(() => {
+      this.#paging[id] = undefined;
+    });
+    return this.#paging[id];
+  }
+
+  /** Reads earlier pages until all of a run's steps are held. */
+  async fill(id: string, run: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const held = this.views[id];
+      const wanted = held?.runs.find((r) => r.id === run)?.steps ?? 0;
+      if (!held?.older || held.steps.filter((s) => s.run === run).length >= wanted) return;
+      const before = held.steps.length;
+      await this.older(id);
+      if (this.views[id]?.steps.length === before) return;
+    }
+  }
+
+  /** A step whose words were cut, read whole. */
+  async whole(id: string, step: string): Promise<void> {
+    try {
+      const full = await this.client.query('step', { id: step });
+      const held = this.views[id];
+      if (held)
+        this.views[id] = { ...held, steps: held.steps.map((s) => (s.id === step ? full : s)) };
+    } catch {
+      // The cut words stay, and say they are cut.
+    }
+  }
+
+  /** The list must be read; the rest keeps what it had where it cannot be. */
+  async #lists(): Promise<ChatRow[]> {
+    const { client } = this;
+    const [list, archived, profiles, folders] = await Promise.allSettled([
+      client.query('list', {}),
+      client.query('list', { archived: true }),
+      client.profiles(),
+      client.query('folders', {}),
+    ]);
+    if (list.status === 'rejected') throw list.reason;
+    const rows = list.value;
+    const old = archived.status === 'fulfilled' ? archived.value : this.archived;
+    this.rows = rows.filter((r) => !r.archived);
+    this.archived = old.filter((r) => r.archived);
+    if (profiles.status === 'fulfilled') {
+      this.profiles = profiles.value;
+      this.profilesRead = true;
+    }
+    if (folders.status === 'fulfilled') this.folders = folders.value;
+    return rows;
+  }
+
+  async #view(id: string, row: ChatRow | undefined): Promise<void> {
+    const { client } = this;
+    const held = this.views[id];
+    // A phone keeps only whole answers: it reads one whole again once a run has ended, now and
+    // then while one goes on, and when the app is left.
+    const companion = client.device().companion;
+    const stale = Date.now() - (this.#whole[id] ?? 0) >= WHOLE_EVERY;
+    const again = companion && !!held && !!row && (busy(row) ? stale : busy(held.chat));
+    const after = held && !again ? held.rev : undefined;
+    let next = await client.query('chat', after === undefined ? { id } : { id, after });
+    if (after === undefined) this.#whole[id] = Date.now();
+    let now = held ? merge(held, next, after === undefined) : next;
+    // What did not fit in one answer is asked for at once.
+    for (let i = 0; next.more && i < 50; i++) {
+      next = await client.query('chat', { id, after: next.rev });
+      now = merge(now, next);
+    }
+    this.views[id] = now;
+  }
+
+  #replaying = false;
+  async #replay(): Promise<void> {
+    if (this.#replaying) return;
+    this.#replaying = true;
+    try {
+      await this.outbox.replay();
+    } finally {
+      this.#replaying = false;
+    }
+  }
+
+  async act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']> {
+    const answer = await this.client.act(name, input);
+    await this.refresh();
+    return answer;
+  }
+
+  row(id: string | null | undefined): ChatRow | undefined {
+    return id
+      ? (this.rows.find((r) => r.id === id) ?? this.archived.find((r) => r.id === id))
+      : undefined;
+  }
+
+  draft(key: string, text: string): void {
+    if (text) this.drafts[key] = text;
+    else delete this.drafts[key];
+    if (!saves(this.client)) {
+      inMemory.set(this.client, { ...this.drafts });
+      return;
+    }
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify(this.drafts));
+    } catch {
+      // A full or closed store only loses the draft after a restart.
+    }
+  }
+}

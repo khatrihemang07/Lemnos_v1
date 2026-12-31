@@ -15,6 +15,7 @@ use crate::held::Held;
 
 #[cfg(target_os = "macos")]
 mod lights;
+pub mod pick;
 #[cfg(all(target_os = "macos", feature = "sandbox"))]
 mod screen;
 mod window;
@@ -113,7 +114,15 @@ pub fn configure(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                 }
             }
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                if let Some(chosen) = id
+                    .strip_prefix(pick::PREFIX)
+                    .and_then(|n| n.parse::<u32>().ok())
+                    && let Err(e) = app.emit(pick::CHOSEN, chosen)
+                {
+                    eprintln!("could not tell the interface what was chosen: {e}");
+                }
+            }
         })
 }
 

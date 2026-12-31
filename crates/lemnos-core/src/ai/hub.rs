@@ -6,13 +6,17 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 
+use super::known::{self, Known, KnownFile};
 use super::record::{Asked, Ended, Record};
 use super::runner::{AiAccess, AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
+use super::store::Book;
 use super::types::{AiAbout, AiStatus, AiTarget};
+use crate::engine::lock;
 use crate::settings::Store;
 use crate::slot::Listener;
 use crate::{AppError, ErrorCode, Touched};
@@ -35,6 +39,7 @@ pub(crate) struct Hub {
     pub(crate) store: Arc<Mutex<Store>>,
     pub(crate) record: Record,
     listener: Arc<Listener>,
+    file: KnownFile,
     pub(crate) runs: Mutex<Runs>,
     moved: Condvar,
     /// One change to the connections at a time, so a key and its settings stay together. The only
@@ -53,8 +58,11 @@ pub(crate) struct Runs {
     /// The modules that are running now.
     sessions: HashMap<&'static str, u64>,
     status: HashMap<String, Status>,
-    /// What was learned of each connection, or is being: with the generation it was asked at.
-    about: HashMap<String, (u64, AiAbout)>,
+    /// What is known of each connection.
+    known: Known,
+    /// Those asked since this launch, or since they changed, with the generation they were
+    /// asked at.
+    asked: HashMap<String, u64>,
     /// Connections whose address and key are changing.
     held: HashSet<String>,
     pub(crate) closed: bool,
@@ -123,38 +131,36 @@ impl Runs {
     /// Refuses while a connection's address and key are changing, so that neither address is ever
     /// asked with the other's key.
     /// What is known of a connection, and, the first time, the generation to ask it at.
-    pub(crate) fn about(&mut self, connection: &str) -> (AiAbout, Option<u64>) {
-        if let Some((_, about)) = self.about.get(connection) {
-            return (about.clone(), None);
+    pub(crate) fn about(&mut self, connection: &str, service: &str) -> (AiAbout, Option<u64>) {
+        let known = self.known.about(connection, service);
+        if self.asked.contains_key(connection) {
+            return (known, None);
         }
         let generation = self.number();
-        self.about
-            .insert(connection.into(), (generation, AiAbout::default()));
-        (AiAbout::default(), Some(generation))
+        self.asked.insert(connection.into(), generation);
+        (known, Some(generation))
     }
 
     /// What is known of a connection, asking nothing.
-    pub(crate) fn peek_about(&mut self, connection: &str) -> Vec<String> {
-        self.about
-            .get(connection)
-            .map(|(_, about)| about.models.clone())
-            .unwrap_or_default()
+    pub(crate) fn peek_about(&self, connection: &str, service: &str) -> Vec<String> {
+        self.known.about(connection, service).models
     }
 
-    /// Asked again next time.
+    /// Asked again next time; what is known stays until then.
     pub(crate) fn forget_about(&mut self, connection: &str) {
-        self.about.remove(connection);
+        self.asked.remove(connection);
     }
 
     /// Keeps what was learned, unless the connection changed since. Whether there is news.
-    pub(crate) fn learned(&mut self, connection: &str, generation: u64, about: AiAbout) -> bool {
-        match self.about.get_mut(connection) {
-            Some(known) if known.0 == generation && known.1 != about => {
-                known.1 = about;
-                true
-            }
-            _ => false,
-        }
+    pub(crate) fn learned(
+        &mut self,
+        connection: &str,
+        generation: u64,
+        service: String,
+        about: AiAbout,
+    ) -> bool {
+        self.asked.get(connection) == Some(&generation)
+            && self.known.learn(connection, service, about)
     }
 
     pub(crate) fn settled(&self, connection: &str) -> Result<(), AppError> {
@@ -202,14 +208,37 @@ impl Hub {
     /// Asks, on a thread of its own, who a connection is signed in as and what it offers.
     pub(crate) fn learn(self: &Arc<Self>, connection: String, target: AiTarget, generation: u64) {
         let hub = self.clone();
-        // Without a thread it stays unknown until the connection changes.
+        // Without a thread it stays as it was until the connection changes.
         let _ = thread::Builder::new().spawn(move || {
             let about = hub.runner.about(&connection, &target);
-            let news = hub.runs().learned(&connection, generation, about);
-            if news && let Some(listener) = hub.listener.get() {
-                listener(Touched::Everything);
+            let service = known::service(&target);
+            let news = hub.runs().learned(&connection, generation, service, about);
+            if news {
+                {
+                    let _writing = hub.file.writing.lock();
+                    let known = hub.runs().known.text();
+                    hub.file.write(&known);
+                }
+                if let Some(listener) = hub.listener.get() {
+                    listener(Touched::Everything);
+                }
             }
         });
+    }
+
+    /// Asks every connection that has not been asked since this launch.
+    pub(crate) fn look_up(self: &Arc<Self>) {
+        let connections: Vec<_> = Book::read(&lock(&self.store))
+            .connections
+            .iter()
+            .map(|c| (c.id.clone(), c.target.clone()))
+            .collect();
+        for (id, target) in connections {
+            let (_, ask) = self.runs().about(&id, &known::service(&target));
+            if let Some(generation) = ask {
+                self.learn(id, target, generation);
+            }
+        }
     }
 
     pub(crate) fn new(
@@ -217,13 +246,20 @@ impl Hub {
         store: Arc<Mutex<Store>>,
         record: Record,
         listener: Arc<Listener>,
+        models: PathBuf,
     ) -> Self {
+        let file = KnownFile::new(models);
+        let runs = Runs {
+            known: file.read(),
+            ..Runs::default()
+        };
         Self {
             runner,
             store,
             record,
             listener,
-            runs: Mutex::default(),
+            file,
+            runs: Mutex::new(runs),
             moved: Condvar::new(),
             edits: Mutex::new(()),
         }

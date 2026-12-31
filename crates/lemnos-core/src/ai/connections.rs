@@ -1,13 +1,14 @@
 //! What Settings does with AI connections. The `ai_*` methods of the API.
 
 use std::hash::{BuildHasher, RandomState};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime};
 
 use toml::Table;
 
 use super::hub::{Hub, Job};
+use super::known;
 use super::record::{Period, TEST};
 use super::runner::{AiAccess, AiRequest, AiStop};
 use super::store::{self, Book};
@@ -93,7 +94,7 @@ const fn tool_name(tool: AiTool) -> &'static str {
 /// One connection for each tool found, each with this computer's own sign-in, unless there are
 /// connections already. Claude is the default if it is there, else the first. Finding none is
 /// not remembered, so that a later launch looks again.
-fn add_found(hub: &Hub) {
+fn add_found(hub: &Arc<Hub>) {
     let found = hub.runner.found();
     let _edit = hub.edits.lock().unwrap_or_else(PoisonError::into_inner);
     let mut store = lock(&hub.store);
@@ -130,6 +131,7 @@ fn add_found(hub: &Hub) {
     drop(store);
     if saved.is_ok() && !added.is_empty() {
         hub.signal();
+        hub.look_up();
     }
 }
 
@@ -186,7 +188,7 @@ impl Engine {
         };
         for c in &mut connections {
             c.has_key = address(&c.target).is_some() && self.ai.runner.has_key(&c.id);
-            let (about, ask) = self.ai.runs().about(&c.id);
+            let (about, ask) = self.ai.runs().about(&c.id, &known::service(&c.target));
             if let Some(generation) = ask {
                 self.ai.learn(c.id.clone(), c.target.clone(), generation);
             }
@@ -197,6 +199,14 @@ impl Engine {
             tools: self.ai.runner.tools(),
             connections,
             modules,
+        }
+    }
+
+    /// Asks each connection, on threads of their own, what it offers now. At launch, so that
+    /// the models are there before anyone opens Settings.
+    pub(crate) fn ai_learn(&self) {
+        if self.require_engine().is_ok() {
+            self.ai.look_up();
         }
     }
 

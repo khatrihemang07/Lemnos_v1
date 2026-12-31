@@ -1,0 +1,34 @@
+// The dev page (/dev.html), served by `vite` alone: the whole interface on the pretend engine.
+// ?mode=home|chat|quiet|away|empty|error|states &theme=dark|light &nav=rail &phone &pair=web|android
+import { mount } from 'svelte';
+import { createClient } from '../../lib/client/client';
+import { paintRemembered } from '../lib/look';
+import Root from '../Root.svelte';
+import type { Mode } from './fake';
+import { fakeTransport } from './transport';
+
+const q = new URLSearchParams(location.search);
+paintRemembered();
+const phone = q.has('phone') || matchMedia('(max-width: 699px)').matches;
+const pair = q.get('pair');
+const fake = fakeTransport({
+  mode: (q.get('mode') as Mode) ?? 'home',
+  device: pair
+    ? { platform: pair as 'web', role: 'none', canPair: true }
+    : phone
+      ? { platform: 'android', role: 'companion', engineName: 'Sam’s MacBook' }
+      : {},
+  settings: {
+    theme: (q.get('theme') as 'light') ?? 'dark',
+    navigation: (q.get('nav') as 'rail') ?? 'dock',
+  },
+});
+if (q.get('mode') === 'away') fake.state.silent = false;
+// ?models=40 gives Command Code a long list.
+fake.state.models = Number(q.get('models') ?? 0);
+fake.chats.play();
+Object.assign(window, { fake });
+mount(Root, {
+  target: document.getElementById('root')!,
+  props: { client: createClient(fake.transport) },
+});

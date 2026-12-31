@@ -183,6 +183,15 @@ fn not_paired(removed: bool) -> AppError {
     )
 }
 
+/// A request number the engine takes.
+fn number(value: &Value) -> Result<String, AppError> {
+    value
+        .as_str()
+        .filter(|n| !n.is_empty() && n.len() <= 64 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_owned)
+        .ok_or_else(|| AppError::validation("The request was not understood."))
+}
+
 fn unreachable() -> AppError {
     AppError::new(ErrorCode::Unreachable, "Your Mac cannot be reached.")
 }
@@ -435,13 +444,19 @@ impl Inner {
         }
     }
 
-    async fn ask_engine(&self, method: String, params: Value) -> Result<Value, AppError> {
+    async fn ask_engine(&self, method: String, mut params: Value) -> Result<Value, AppError> {
         let first = self.reach()?;
         let changing = !READS.contains(&method.as_str());
-        let request = if changing {
-            Some(hex(&random::<16>().ok_or_else(stopped)?))
-        } else {
-            None
+        // An act may bring its own number: the interface keeps it, with what was typed, to ask
+        // again after this has given up, so that it is never run twice.
+        let own = match params.as_object_mut().filter(|_| method == "module_act") {
+            Some(params) => params.remove("request"),
+            None => None,
+        };
+        let request = match own {
+            Some(own) => Some(number(&own)?),
+            None if changing => Some(hex(&random::<16>().ok_or_else(stopped)?)),
+            None => None,
         };
         let body = serde_json::to_vec(&Call {
             request,

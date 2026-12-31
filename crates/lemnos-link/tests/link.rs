@@ -171,6 +171,45 @@ fn a_change_that_cannot_be_confirmed_says_so() {
     assert_eq!(added(&mac), 1);
 }
 
+/// An act as the interface asks for it again: under the number it chose the first time.
+fn numbered(text: &str, request: &str) -> Value {
+    let mut params = act("add", text);
+    params["request"] = json!(request);
+    params
+}
+
+#[test]
+fn a_number_the_interface_keeps_is_run_once_however_often_and_late_it_is_asked() {
+    let mac = Mac::new();
+    let mut brief = pace();
+    brief.retry_for = Duration::from_millis(300);
+    let (phone, proxy) = through_a_proxy(&mac, brief);
+    phone.list().unwrap();
+    proxy.cut_replies();
+    proxy.refuse(true);
+    let number = "0123456789abcdef0123456789abcdef";
+    let lost = phone
+        .call("module_act", numbered("milk", number))
+        .unwrap_err();
+    assert_eq!(lost.code, ErrorCode::Unconfirmed);
+    proxy.mend();
+    proxy.refuse(false);
+    // The app is closed and opened again in between.
+    let again = Phone::opened(phone.close());
+    again.wait_reachable();
+    let answer = again.call("module_act", numbered("milk", number)).unwrap();
+    assert_eq!(answer["message"], "Note added.");
+    assert_eq!(added(&mac), 1);
+    // Another number is another change.
+    let other = "fedcba9876543210fedcba9876543210";
+    again.call("module_act", numbered("milk", other)).unwrap();
+    assert_eq!(added(&mac), 2);
+    let refused = again
+        .call("module_act", numbered("milk", "not hex"))
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Validation);
+}
+
 #[test]
 fn dead_kept_connections_are_dropped_on_resume_and_on_a_new_network() {
     let mac = Mac::new();

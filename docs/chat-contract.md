@@ -55,6 +55,8 @@ type Usage = { input: number; cacheRead: number; cacheWrite: number; output: num
 | `folders` | `{}` | recent work folders, `string[]`, `~/Lemnos` first |
 | `profiles` | `{}` | `{ id, name, harness, models: string[], isDefault }[]` |
 
+`profiles.models` is what each connection last listed: looked up at every launch, kept on the Mac so that it is there at once, and followed by the change signal when it differs. A tool that is slow or fails leaves the list as it was.
+
 ```ts
 type ChatState = 'idle' | 'queued' | 'working' | 'limited' | 'waiting' | 'failed' | 'stopped' | 'interrupted'
 type ChatRow = { id: string; title: string; state: ChatState; unread: boolean; pinned: boolean; archived: boolean

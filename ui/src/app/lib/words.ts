@@ -1,0 +1,118 @@
+// Every state and time in plain words.
+import type { ChatRow, ChatState, Harness, Profile } from './contract';
+
+export const HARNESS: Record<Harness, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  commandCode: 'Command Code',
+  address: 'Own AI',
+};
+export const COLOR: Record<Harness, string> = {
+  claude: 'var(--claude)',
+  codex: 'var(--codex)',
+  commandCode: 'var(--command)',
+  address: 'var(--address)',
+};
+
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s`;
+  return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+}
+
+export const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+export function when(at: number, now: number): string {
+  if (now - at < 60_000) return 'Now';
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight - at) / 86_400_000);
+  if (at >= midnight) return clock(at);
+  if (days <= 1) return 'Yesterday';
+  const date = new Date(at);
+  return days < 7
+    ? date.toLocaleDateString('en-GB', { weekday: 'long' })
+    : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+export type Tone = 'need' | 'good' | 'work' | '';
+export type Status = { text: string; tone: Tone };
+
+const STATE: Record<Exclude<ChatState, 'idle' | 'working' | 'waiting'>, Status> = {
+  queued: { text: 'Waiting for a free place', tone: '' },
+  limited: { text: 'Paused, needs another AI', tone: 'need' },
+  failed: { text: 'Did not finish', tone: 'need' },
+  stopped: { text: 'Stopped', tone: '' },
+  interrupted: { text: 'Interrupted', tone: 'need' },
+};
+
+/** `away`: what is held may have moved on, so nothing is said to be going on now. */
+export function status(chat: ChatRow, away = false): Status {
+  if (away && chat.state === 'working') return { text: 'Was working', tone: '' };
+  if (away && chat.state === 'queued') return { text: 'Was waiting for a free place', tone: '' };
+  if (chat.state === 'working') return { text: chat.step || 'Working', tone: 'work' };
+  if (chat.state === 'waiting')
+    return {
+      text: chat.resetsAt ? `Waiting until ${clock(chat.resetsAt)}` : 'Waiting for the limit',
+      tone: '',
+    };
+  if (chat.state !== 'idle') return STATE[chat.state];
+  return chat.unread ? { text: 'Ready to read', tone: 'good' } : { text: 'Done', tone: '' };
+}
+
+/** The short word after the AI in a chat's header. */
+export function headerState(chat: ChatRow, away = false): string {
+  if (away && (chat.state === 'working' || chat.state === 'queued')) return status(chat, true).text;
+  if (chat.state === 'working') return 'Working';
+  if (chat.state === 'idle') return chat.unread ? 'New result' : 'Done';
+  if (chat.state === 'limited') return 'Needs you';
+  return status(chat).text;
+}
+
+export type Groups = { needs: ChatRow[]; working: ChatRow[]; rest: ChatRow[] };
+
+export function groups(rows: ChatRow[]): Groups {
+  const sorted = rows
+    .filter((r) => !r.archived)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const working = sorted.filter((r) => r.state === 'working' || r.state === 'queued');
+  const needs = sorted.filter(
+    (r) =>
+      !working.includes(r) &&
+      (r.unread || ['limited', 'waiting', 'failed', 'interrupted'].includes(r.state)),
+  );
+  return { needs, working, rest: sorted.filter((r) => !working.includes(r) && !needs.includes(r)) };
+}
+
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+const count = (n: number): string => NUMBERS[n] ?? String(n);
+
+export function headline(
+  rows: ChatRow[],
+  away: boolean,
+  short = false,
+): { lead: string; need: string; calm: string } {
+  if (away) return { lead: 'Your Mac is away.', need: '', calm: '' };
+  const g = groups(rows);
+  const working = g.working.filter((r) => r.state === 'working').length;
+  const needs = g.needs.length;
+  const say = short ? String : count;
+  return {
+    lead: working ? `${say(working)} working.` : short ? 'All quiet.' : 'Nothing is running.',
+    need: needs ? `${say(needs)} ${needs > 1 ? 'need' : 'needs'} you.` : '',
+    calm: needs || short ? '' : 'Nothing needs you.',
+  };
+}
+
+export const plain = (text: string): string =>
+  text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*`]|^#+ |^- /gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const firstSentence = (text: string): string => plain(text).split(/(?<=[.?!])\s/)[0] ?? '';
+
+export const profileName = (profiles: Profile[], id: string): string =>
+  profiles.find((p) => p.id === id)?.name ?? id;

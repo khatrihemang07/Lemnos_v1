@@ -77,10 +77,9 @@ describe('profiles', () => {
       path: 'Say where the folder is.',
     });
   });
-  it('wants an address and a key for your own', () => {
+  it('wants an address for your own, and no key', () => {
     expect(profileProblems({ ...form, harness: 'address' }, [])).toEqual({
       url: 'Start with https:// or http://',
-      key: 'Paste the key.',
     });
   });
   it('says which account is used', () => {

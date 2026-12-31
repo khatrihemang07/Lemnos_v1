@@ -105,7 +105,6 @@ export function profileProblems(f: ProfileForm, taken: string[]): ProfileErrors 
   if (name) errors.name = name;
   if (f.harness === 'address') {
     if (!/^https?:\/\/[^\s/]+/i.test(f.url.trim())) errors.url = 'Start with https:// or http://';
-    if (!f.key.trim()) errors.key = 'Paste the key.';
   } else if (f.harness === 'claude' && f.account !== 'own' && !f.path.trim()) {
     errors.path = `Say where the ${f.account === 'token' ? 'file' : 'folder'} is.`;
   }

@@ -133,7 +133,7 @@
                   token_file: second && f.account === 'token' ? f.path.trim() : null,
                   config_folder: second && f.account === 'folder' ? f.path.trim() : null,
                 },
-          key: f.harness === 'address' ? f.key.trim() : null,
+          key: f.harness === 'address' ? f.key.trim() || null : null,
         },
       });
       // The key leaves memory with the form.
@@ -203,8 +203,8 @@
     {@render field('name', 'Name', f.harness === 'address' ? 'My server' : 'Claude school')}
     {#if f.harness === 'address'}
       {@render field('url', 'Address', 'https://example.com/v1', 'url')}
-      {@render field('key', 'Key', 'Paste the key', 'password')}
-      <p class="se-help">The key stays on this Mac. It only answers: it cannot change files or run commands.</p>
+      {@render field('key', 'Key (optional)', 'Only if the server asks for one', 'password')}
+      <p class="se-help">A key stays on this Mac. It only answers: it cannot change files or run commands.</p>
     {:else if f.harness === 'claude'}
       {@render radios('account', 'Account', 'se-seg se-wrap', [['own', "This Mac's sign-in"], ['token', 'Token file'], ['folder', 'Config folder']], f.account, (v) => (f.account = v as ProfileForm['account']))}
       {#if f.account === 'token'}

@@ -139,6 +139,18 @@ describe('Settings', () => {
     expect(screen.getByRole('dialog', { name: 'Rename profile' })).toBeTruthy();
   });
 
+  it('adds an address that wants no key', async () => {
+    const { calls } = await open();
+    await go('AI');
+    await go('Add your own address');
+    await type(/^Name/, 'Local');
+    await type(/^Address/, 'http://127.0.0.1:8080/v1');
+    expect(screen.getByLabelText('Key (optional)')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    await waitFor(() => expect(sent(calls, 'ai_connection_save')).toHaveLength(1));
+    expect(sent(calls, 'ai_connection_save')[0]).toMatchObject({ draft: { key: null } });
+  });
+
   it('says a removed key is deleted', async () => {
     const { ask, container } = await open();
     await go('AI');

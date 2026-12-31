@@ -251,6 +251,11 @@ fn analysis_sums_given_estimated_and_missing_costs_by_local_day() {
     assert_eq!(week.days[5].day, "2026-03-09");
     assert_eq!(week.days[5].by_harness[&Harness::Claude], 1.0);
     assert_eq!(week.days[6].by_harness[&Harness::Claude], 0.5);
+    let today = &week.days[6];
+    assert_eq!(today.runs_by[&Harness::Claude], 1);
+    assert_eq!(today.runs_by[&Harness::CommandCode], 1);
+    assert_eq!(today.unpriced_by.get(&Harness::Claude), None);
+    assert_eq!(today.unpriced_by[&Harness::CommandCode], 1);
     assert_eq!(week.usd, Some(1.75));
     assert_eq!(week.previous_usd, Some(4.0));
     assert!(week.estimated);

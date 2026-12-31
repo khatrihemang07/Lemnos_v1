@@ -71,7 +71,8 @@ type RunRow = { id: string; chat: string; title: string; ask: string; profile: s
 type RunView = { run: RunRow; answer: string; rev: number; steps: Step[]; older: boolean; more: boolean }
 type ActivityFilter = 'all' | 'files' | 'commands' | 'web' | 'trouble'
 type Analysis = { usd?: number; previousUsd?: number; estimated: boolean; unpriced: number
-  days: { day: string; runs: number; byHarness: Partial<Record<Harness, number>> }[]
+  days: { day: string; runs: number; byHarness: Partial<Record<Harness, number>>
+    runsBy: Partial<Record<Harness, number>>; unpricedBy: Partial<Record<Harness, number>> }[]
   harnesses: { harness: Harness; runs: number; finished: number; medianMs?: number; usdPerRun?: number }[]
   failures: { reason: string; runs: number; last: string; byHarness: Partial<Record<Harness, number>> }[]; longest: RunRow[] }
 ```
@@ -100,7 +101,7 @@ In these answers a message over 16 KiB is its beginning and end, and `cut: true`
 
 What is deleted or trimmed also leaves the disk, a piece at a time.
 
-`Analysis.days[].byHarness` is US dollars; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
+`Analysis.days[].byHarness` is US dollars, of the runs that gave a cost; `runsBy` counts that day's runs and `unpricedBy` those with none; `failures[].byHarness` counts runs, and `failures[].last` is the id of the newest such run. `activity` counts runs, under the search, and `before` is the `began` of the last run held.
 
 At first launch the engine makes one profile for each harness installed (named Claude, Codex, Command Code, each with this Mac's sign-in; Claude is the default if present, else the first), in the background, so `profiles` may be empty for a few seconds and the change signal follows. It is done once: a removed profile does not come back. The Sandbox keeps its invented ones.
 

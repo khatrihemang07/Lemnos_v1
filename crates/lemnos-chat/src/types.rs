@@ -344,7 +344,7 @@ pub struct Analysis {
 }
 
 /// One local day and its cost by harness.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct Day {
@@ -354,6 +354,10 @@ pub struct Day {
     pub by_harness: BTreeMap<Harness, f64>,
     /// `runs`.
     pub runs: u32,
+    /// The day's runs by harness.
+    pub runs_by: BTreeMap<Harness, u32>,
+    /// Those of them that gave no cost.
+    pub unpriced_by: BTreeMap<Harness, u32>,
 }
 
 /// One harness compared.

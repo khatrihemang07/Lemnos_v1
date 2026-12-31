@@ -89,6 +89,8 @@ pub struct ChatRow {
     pub reason: Option<String>,
     /// Whether the chat's tool is open.
     pub open: bool,
+    /// How many commands the tool started still run; none is said while the chat is at work.
+    pub running: u32,
     /// What it asks. The state stays working; the chat needs the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<Ask>,

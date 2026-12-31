@@ -240,6 +240,30 @@ fn open_tools_are_shown_closed_and_do_not_count_in_the_queue() {
 }
 
 #[test]
+fn commands_left_running_are_counted_at_rest_and_end_with_the_tool() {
+    let world = World::new();
+    let chat = world.start("Water the invented garden");
+    let running = |world: &World| world.lib().chat(&chat, None).unwrap().chat.running;
+    *world.runner.running.lock().unwrap() = vec![(chat.clone(), 2)];
+    world.runner.keeps(&[&chat]);
+    assert_eq!(running(&world), 0, "its steps say so while it works");
+    world.lib().stop(&chat).unwrap();
+    assert_eq!(world.state(&chat), ChatState::Stopped);
+    assert_eq!(running(&world), 2);
+
+    // One ends by itself: the chat is told of.
+    world.changes.lock().unwrap().clear();
+    *world.runner.running.lock().unwrap() = vec![(chat.clone(), 1)];
+    world.runner.keeps(&[&chat]);
+    until("the change", || !world.changes.lock().unwrap().is_empty());
+    assert_eq!(running(&world), 1);
+
+    world.lib().act("close", json!({ "chat": chat })).unwrap();
+    assert_eq!(running(&world), 0);
+    assert_eq!(world.state(&chat), ChatState::Stopped);
+}
+
+#[test]
 fn quitting_closes_every_tool() {
     let world = World::new();
     let chat = world.start("a");

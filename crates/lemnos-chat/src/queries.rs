@@ -166,6 +166,12 @@ fn chat_row(db: &Connection, now: &Snapshot, record: ChatRecord) -> rusqlite::Re
             .reason
             .filter(|_| !matches!(chat_state, ChatState::Working | ChatState::Queued)),
         open: now.open.contains(&record.id),
+        running: now
+            .running
+            .get(&record.id)
+            .copied()
+            .filter(|_| !working)
+            .unwrap_or(0),
         asks,
         id: record.id,
         title: record.title,

@@ -465,6 +465,11 @@ export class Shell {
     if (await this.run('close', { chat: id })) this.say('Closed.');
   }
 
+  /** Ends what a stopped chat's AI left running: it goes with its tool, which the next message opens again. */
+  async endLeft(id: string): Promise<void> {
+    if (await this.run('close', { chat: id })) this.say('Ended.');
+  }
+
   wait(id: string): void {
     const row = this.store.row(id);
     if (row?.state === 'waiting') void this.run('cancelWait', { chat: id });

@@ -53,9 +53,9 @@
   let news = $state(false);
   let last = '';
   const still = () => document.documentElement.dataset.motion === 'reduce' || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  function glide(top: number) {
-    if (typeof box!.scrollTo === 'function') box!.scrollTo({ top, behavior: still() ? 'auto' : 'smooth' });
-    else box!.scrollTop = top;
+  function glide(to: number) {
+    if (typeof box!.scrollTo === 'function') box!.scrollTo({ top: to, behavior: still() ? 'auto' : 'smooth' });
+    else box!.scrollTop = to;
   }
   $effect(() => {
     const message = view?.messages.at(-1);
@@ -90,8 +90,13 @@
     await tick();
     if (box && !end) box.scrollTop = box.scrollHeight - from;
   }
+  let top = 0;
   function scrolled() {
-    end = atEnd();
+    // Only a scroll upwards leaves the end: told of late, our own to the end may find that a
+    // note below has taken room since.
+    if (atEnd()) end = true;
+    else if (box!.scrollTop < top) end = false;
+    top = box!.scrollTop;
     lookUp();
     void further();
     if (shown) {
@@ -103,12 +108,12 @@
   // Before the page changes, note whether we follow the end; after it, follow or restore.
   $effect.pre(() => {
     void list;
-    void chat?.asks?.id;
-    if (box && shown === id) end = atEnd();
+    void [chat?.asks?.id, chat?.running, chat?.state];
+    if (box && shown === id && !end) end = atEnd();
   });
   $effect(() => {
     void list;
-    void chat?.asks?.id;
+    void [chat?.asks?.id, chat?.running, chat?.state];
     if (!box || (id && !view)) return;
     if (shown !== id) {
       shown = id;
@@ -170,6 +175,12 @@
           held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}
+      {#if chat.state === 'stopped' && chat.running && !shell.away}
+        <p class="left" role="status">
+          {chat.running === 1 ? '1 command is' : `${chat.running} commands are`} still running
+          <button class="btn" onclick={() => shell.endLeft(chat.id)}>{chat.running === 1 ? 'End it' : 'End them'}</button>
+        </p>
+      {/if}
       {#if chat.asks}
         {#key chat.asks.id}<Question {chat} asks={chat.asks} />{/key}
       {/if}
@@ -195,6 +206,8 @@
   .latest:active { background: color-mix(in srgb, var(--lamp) 28%, var(--raised)); }
   .latest.news::after { content: ''; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp); }
   :global(.lm.phone) .latest { width: 48px; height: 48px; right: 20px; bottom: 4px; }
+  .left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 13px; color: var(--l3); }
+  :global(.lm.phone) .left { margin: 16px 0; }
   .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }

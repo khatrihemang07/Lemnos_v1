@@ -38,6 +38,10 @@ impl Runner for Chats {
         self.tools.open()
     }
 
+    fn running(&self) -> Vec<(String, u32)> {
+        self.tools.running()
+    }
+
     fn close(&self, chat: &str) {
         self.tools.close(chat);
     }

@@ -100,6 +100,8 @@ pub(crate) struct Snapshot {
     pub(crate) default_folder: PathBuf,
     /// The chats whose tool is open.
     pub(crate) open: HashSet<String>,
+    /// How many commands each of those left running.
+    pub(crate) running: HashMap<String, u32>,
 }
 
 /// Giving space back, a piece at a time so that no report waits long.
@@ -124,6 +126,8 @@ pub(crate) struct State {
     closed: bool,
     /// The chats whose tool was open at the last look.
     open: HashSet<String>,
+    /// How many commands each had running then.
+    running: HashMap<String, u32>,
     /// Finished runs, by chat, that left processes running: only Stop, deleting and quitting end
     /// those.
     left: Vec<(String, Arc<dyn RunHandle>)>,
@@ -754,6 +758,7 @@ impl Core {
                 active: HashMap::new(),
                 closed: false,
                 open: HashSet::new(),
+                running: HashMap::new(),
                 left: Vec::new(),
                 trimmed_at: None,
                 trim_from: None,
@@ -782,6 +787,7 @@ impl Core {
         let reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         let db = reader.unchecked_transaction()?;
         let open: HashSet<String> = self.runner.open().into_iter().collect();
+        let running: HashMap<String, u32> = self.runner.running().into_iter().collect();
         let now = {
             let state = self.state();
             // The first read fixes what all the others see.
@@ -795,6 +801,7 @@ impl Core {
                     .collect(),
                 default_folder: state.config.default_folder.clone(),
                 open,
+                running,
             }
         };
         ask(&db, &now)
@@ -907,6 +914,7 @@ impl Core {
     fn tools_changed(&self) -> Result<()> {
         let _noting = self.noting.lock().unwrap_or_else(PoisonError::into_inner);
         let open: HashSet<String> = self.runner.open().into_iter().collect();
+        let running: HashMap<String, u32> = self.runner.running().into_iter().collect();
         let processes = self.runner.open_processes();
         let mut state = self.state();
         if state.closed {
@@ -925,7 +933,15 @@ impl Core {
         for chat in state.open.symmetric_difference(&open) {
             self.bell.ring(chat, true);
         }
+        // A chat at work shows its steps instead.
+        for chat in state.running.keys().chain(running.keys()) {
+            let same = state.running.get(chat) == running.get(chat);
+            if !same && open.contains(chat) && !state.working(chat) {
+                self.bell.ring(chat, true);
+            }
+        }
         state.open = open;
+        state.running = running;
         Ok(())
     }
 

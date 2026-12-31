@@ -62,6 +62,11 @@ pub trait Runner: Send + Sync {
         Vec::new()
     }
 
+    /// The chats whose open tool has commands of its own still running, and how many.
+    fn running(&self) -> Vec<(String, u32)> {
+        Vec::new()
+    }
+
     /// Closes a chat's tool, with every process it started. Nothing is done while a turn that
     /// was not asked to stop is under way, so that a late close cannot end a newer turn.
     /// Returns at once.
@@ -70,8 +75,8 @@ pub trait Runner: Send + Sync {
     /// Closes every open tool and returns when they are gone, for quitting.
     fn close_all(&self) {}
 
-    /// Calls `changed` whenever [`Self::open`] or [`Self::open_processes`] answers differently.
-    /// It is called on a runner's thread and may ask either.
+    /// Calls `changed` whenever [`Self::open`], [`Self::running`] or [`Self::open_processes`]
+    /// answers differently. It is called on a runner's thread and may ask any of them.
     fn watch_open(&self, _changed: Box<dyn Fn() + Send + Sync>) {}
 
     /// Offers each turn a tool begins by itself. `offered` answers where its events go, or
@@ -223,6 +228,10 @@ impl Runner for Harnesses {
 
     fn open(&self) -> Vec<String> {
         self.shelf.open()
+    }
+
+    fn running(&self) -> Vec<(String, u32)> {
+        self.shelf.running()
     }
 
     fn close(&self, chat: &str) {

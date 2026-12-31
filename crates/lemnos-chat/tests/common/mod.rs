@@ -98,6 +98,8 @@ pub struct FakeRunner {
     /// The chats whose tool is open, those closed, and what each open tool runs.
     pub opened: Mutex<Vec<String>>,
     pub closed: Mutex<Vec<String>>,
+    /// How many commands those open left running.
+    pub running: Mutex<Vec<(String, u32)>>,
     pub tools: Mutex<Vec<Vec<ProcessId>>>,
     watcher: Mutex<Option<Arc<dyn Fn() + std::marker::Send + Sync>>>,
     own: Mutex<Option<Offered>>,
@@ -162,9 +164,14 @@ impl Runner for FakeRunner {
         self.opened.lock().unwrap().clone()
     }
 
+    fn running(&self) -> Vec<(String, u32)> {
+        self.running.lock().unwrap().clone()
+    }
+
     fn close(&self, chat: &str) {
         self.closed.lock().unwrap().push(chat.into());
         self.opened.lock().unwrap().retain(|c| c != chat);
+        self.running.lock().unwrap().retain(|(c, _)| c != chat);
     }
 
     fn close_all(&self) {

@@ -115,6 +115,8 @@ struct Seat {
     turn: Arc<Turn>,
     /// Something it started still runs.
     busy: bool,
+    /// How many commands it started still run.
+    commands: u32,
     idle_since: Instant,
 }
 
@@ -184,6 +186,17 @@ impl Shelf {
         tools
             .filter(|t| lock(&t.state).seat.is_some())
             .map(|t| t.chat.clone())
+            .collect()
+    }
+
+    pub(crate) fn running(&self) -> Vec<(String, u32)> {
+        let registry = lock(&self.registry);
+        let tools = registry.tools.iter();
+        tools
+            .filter_map(|t| {
+                let commands = lock(&t.state).seat.as_ref()?.commands;
+                (commands > 0).then(|| (t.chat.clone(), commands))
+            })
             .collect()
     }
 
@@ -368,6 +381,7 @@ impl Shelf {
             unasked: false,
             turn: Arc::clone(&job.turn),
             busy: false,
+            commands: 0,
             idle_since: Instant::now(),
         };
         let tool = Arc::new(Tool {

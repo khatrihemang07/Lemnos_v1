@@ -22,6 +22,27 @@ async function open(mode: Mode = 'home', phone = false) {
 const press = (key: string, more: KeyboardEventInit = {}) =>
   fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more });
 
+describe('What a stopped AI left running', () => {
+  for (const phone of [false, true])
+    it(`is said quietly and ended with one button, ${phone ? 'on a phone' : 'on the Mac'}`, async () => {
+      const client = new FakeClient('quiet', phone ? 'android' : 'browser');
+      const id = (await client.act('send', {
+        text: 'Wait a while',
+        profile: 'command',
+      })) as string;
+      await client.act('stop', { chat: id });
+      const act = vi.spyOn(client, 'act');
+      render(App, { props: { client, phone } });
+      await userEvent.click((await screen.findAllByText('Wait a while'))[0]!);
+      if (!phone) await press('Enter');
+      expect(await screen.findByText(/1 command is still running/)).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'End it' }));
+      expect(act).toHaveBeenCalledWith('close', { chat: id });
+      await vi.waitFor(() => expect(screen.queryByText(/still running/)).toBeNull());
+      expect(screen.getAllByRole('button', { name: 'Carry on' }).length).toBeGreaterThan(0);
+    });
+});
+
 describe('Home', () => {
   it('says what is going on and shows every place but Settings without an engine', async () => {
     await open();

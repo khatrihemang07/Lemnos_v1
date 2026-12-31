@@ -27,4 +27,7 @@ if (!('inert' in HTMLElement.prototype)) {
   });
 }
 // What one test leaves behind is not the next one's.
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});

@@ -29,7 +29,9 @@
   <fieldset class={cls}>
     <legend class="se-sr">{name}</legend>
     {#each options as [v, text] (v)}
-      <label><input type="radio" name="se-{id}" value={v} checked={v === value} onchange={() => onchange(v)} onclick={() => (open = false)} /><span>{text}</span></label>
+      <!-- The sheet goes when the choice has arrived: a browser updates the page between a
+        radio's `click` and its `change`, and a radio already gone never says the second. -->
+      <label><input type="radio" name="se-{id}" value={v} checked={v === value} onchange={() => { onchange(v); open = false; }} onclick={() => v === value && (open = false)} /><span>{text}</span></label>
     {/each}
   </fieldset>
 {/snippet}

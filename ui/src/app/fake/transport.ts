@@ -13,6 +13,8 @@ export type Options = {
   device?: Partial<DeviceInfo>;
   host?: boolean;
   settings?: Partial<CoreSettings>;
+  /** Only one device is paired. */
+  only?: boolean;
 };
 
 /** Settings' invented connections under the names the invented chats use. */
@@ -89,8 +91,8 @@ export function fakeTransport(options: Options = {}) {
   const ownLook = (method: string, params: unknown) =>
     method === 'settings_set' &&
     device.role === 'companion' &&
-    Object.keys((params as { patch: object }).patch).every(
-      (k) => k === 'theme' || k === 'textSize',
+    Object.keys((params as { patch: object }).patch).every((k) =>
+      ['theme', 'textSize', 'reduceMotion'].includes(k),
     );
   const tell = (modules: string[] | null = null) => {
     for (const l of listeners) l(modules);
@@ -150,6 +152,12 @@ export function fakeTransport(options: Options = {}) {
       const outcome = { message: typeof said === 'string' ? said : '', undo: null };
       if (request) made.set(request, outcome);
       return outcome;
+    }
+    if (method.startsWith('device') && options.only) {
+      const view = (await engine.call(method as 'devices_list', params as never)) as {
+        devices: unknown[];
+      };
+      return { ...view, devices: view.devices.slice(0, 1) };
     }
     const id = (p as { id?: string }).id;
     const out = await engine.call(

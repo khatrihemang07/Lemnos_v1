@@ -233,7 +233,7 @@ impl Hub {
         self.runs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn signal(&self) {
+    pub(super) fn signal(&self) {
         if let Some(listener) = self.listener.get() {
             // A connection's standing is shown beside every module.
             listener(Touched::Everything);

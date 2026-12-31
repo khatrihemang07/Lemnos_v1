@@ -359,3 +359,65 @@ fn retention_follows_the_settings_and_storage_is_counted() {
         assert!(Instant::now() < end, "{kept}");
     }
 }
+
+#[test]
+fn the_default_folder_can_be_named_before_it_exists_and_after_it_is_deleted() {
+    let world = World::new();
+    let first = world.query("folders", json!({}))[0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!Path::new(&first).exists());
+    let chat = world.act("send", json!({"text": "Hello", "folder": first}));
+    assert!(Path::new(&first).is_dir());
+    assert_eq!(world.runner.run(0).request.folder, first);
+    world.runner.run(0).done("Hi.");
+
+    for (at, typed) in [format!("{first}/"), "~/Lemnos".into(), "~/Lemnos/".into()]
+        .into_iter()
+        .enumerate()
+    {
+        std::fs::remove_dir_all(&first).unwrap();
+        world.act("send", json!({"text": "Again", "folder": typed}));
+        assert!(Path::new(&first).is_dir(), "{typed}");
+        assert_eq!(world.runner.run(at + 1).request.folder, first, "{typed}");
+        world.runner.run(at + 1).done("Hi.");
+    }
+
+    // Deleted later, it is made again for a chat that uses it.
+    std::fs::remove_dir_all(&first).unwrap();
+    world.act("send", json!({"chat": chat, "text": "Still there?"}));
+    assert!(Path::new(&first).is_dir());
+    assert_eq!(world.runner.count(), 5);
+}
+
+#[test]
+fn another_folder_that_is_gone_fails_the_run_and_keeps_the_message() {
+    let world = World::new();
+    let work = world.dir.path().join("home/ledger");
+    let typed = json!({"text": "Hello", "folder": "~/ledger"});
+    let refused = json!({"module": "chat", "name": "send", "input": typed});
+    let error = world.call("module_act", refused).unwrap_err();
+    assert_eq!(error.message, "That folder is not there.");
+
+    std::fs::create_dir(&work).unwrap();
+    let chat = world.act("send", typed);
+    world.runner.run(0).done("Hi.");
+    std::fs::remove_dir(&work).unwrap();
+    world.act("send", json!({"chat": chat, "text": "And now?"}));
+    assert_eq!(world.runner.count(), 1);
+    assert!(!work.exists());
+    let row = world.row(&chat);
+    assert_eq!(row["state"], "failed");
+    let reason = format!("The folder {} is not there.", work.display());
+    assert_eq!(row["reason"], reason.as_str());
+    let view = world.query("chat", json!({"id": chat}));
+    assert_eq!(
+        view["messages"].as_array().unwrap().last().unwrap()["state"],
+        "sent"
+    );
+
+    std::fs::create_dir(&work).unwrap();
+    world.act("carryOn", json!({"chat": chat}));
+    assert!(world.runner.run(1).request.prompt.ends_with("And now?"));
+}

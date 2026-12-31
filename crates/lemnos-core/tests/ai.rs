@@ -42,6 +42,8 @@ struct FakeAi {
     refuse_keys: AtomicBool,
     /// Called once, just after a key is saved and before the settings are.
     on_key: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// What is installed, when not the usual Codex alone.
+    tools: Vec<AiTool>,
 }
 
 impl AiRunner for FakeAi {
@@ -50,10 +52,13 @@ impl AiRunner for FakeAi {
     }
 
     fn found(&self) -> Vec<AiFound> {
-        vec![AiFound {
-            tool: AiTool::Codex,
-            signed_in: Some(true),
-        }]
+        self.tools
+            .iter()
+            .map(|&tool| AiFound {
+                tool,
+                signed_in: Some(true),
+            })
+            .collect()
     }
 
     fn check(&self, target: &AiTarget) -> Result<AiTarget, AppError> {
@@ -279,6 +284,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
             started: Mutex::new(started),
             refuse_keys: AtomicBool::new(false),
             on_key: Mutex::default(),
+            tools: vec![AiTool::Codex],
         })
     };
     let (answered, answers) = channel();
@@ -1834,4 +1840,86 @@ fn claude_does_light_work_with_its_small_model_unless_told_otherwise() {
     draft["light_model"] = json!("sonnet");
     w.save(draft);
     assert_eq!(w.model_asked("sort").as_deref(), Some("sonnet"));
+}
+
+/// An engine whose AI finds `tools` installed.
+fn open_with_tools(dir: &std::path::Path, tools: &[AiTool]) -> Engine {
+    let (started, _) = channel();
+    let ai = Arc::new(FakeAi {
+        keys: Mutex::default(),
+        started: Mutex::new(started),
+        refuse_keys: AtomicBool::new(false),
+        on_key: Mutex::default(),
+        tools: tools.to_vec(),
+    });
+    Engine::with_ai(dir, Vec::new(), device(&[]), ai).unwrap()
+}
+
+/// Looks, and waits for the looking to end.
+fn find_profiles(engine: &Engine) {
+    if let Some(looking) = engine.ai_find_profiles() {
+        looking.join().unwrap();
+    }
+}
+
+fn names(engine: &Engine) -> Vec<(String, bool)> {
+    let view = engine.ai_view();
+    view.connections
+        .into_iter()
+        .map(|c| (c.name, c.is_default))
+        .collect()
+}
+
+fn named(name: &str, default: bool) -> (String, bool) {
+    (name.into(), default)
+}
+
+#[test]
+fn each_installed_tool_gets_a_profile_once_and_claude_is_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = [AiTool::Codex, AiTool::Claude, AiTool::CommandCode];
+    let engine = open_with_tools(dir.path(), &all);
+    find_profiles(&engine);
+    assert_eq!(
+        names(&engine),
+        [
+            named("Codex", false),
+            named("Claude", true),
+            named("Command Code", false)
+        ]
+    );
+    let view = engine.ai_view();
+    assert_eq!(
+        view.connections[1].target,
+        AiTarget::Tool {
+            tool: AiTool::Claude,
+            model: None,
+            token_file: None,
+            config_folder: None,
+        }
+    );
+    // One the user removes never comes back, and nothing is doubled.
+    engine
+        .ai_connection_remove(&Caller::here(&engine), &view.connections[0].id)
+        .unwrap();
+    find_profiles(&engine);
+    drop(engine);
+    let engine = open_with_tools(dir.path(), &all);
+    find_profiles(&engine);
+    assert_eq!(names(&engine).len(), 2);
+}
+
+#[test]
+fn without_claude_the_first_found_is_the_default_and_finding_nothing_looks_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open_with_tools(dir.path(), &[]);
+    find_profiles(&engine);
+    assert!(names(&engine).is_empty());
+    drop(engine);
+    let engine = open_with_tools(dir.path(), &[AiTool::Codex, AiTool::CommandCode]);
+    find_profiles(&engine);
+    assert_eq!(
+        names(&engine),
+        [named("Codex", true), named("Command Code", false)]
+    );
 }

@@ -105,12 +105,14 @@
 </div>
 
 <style>
-  .question { display: flex; flex-direction: column; gap: 24px; max-width: 80ch; }
+  .question { display: flex; flex-direction: column; gap: 24px; }
   .header { font-size: 13px; line-height: 20px; color: var(--l4); }
-  .asked { color: var(--l1); font-weight: 600; margin-bottom: 4px; }
-  /* The highlight grows outwards, so that the words keep the answer's left edge. */
-  .option, .own { display: flex; width: calc(100% + 24px); margin: 0 -12px; padding: 8px 12px; border-radius: var(--r1); }
-  .option { position: relative; align-items: flex-start; gap: 12px; min-height: 40px; line-height: 24px; color: var(--l2); }
+  .asked { color: var(--l1); margin-bottom: 4px; }
+  /* The highlight grows outwards, so that the words keep the answer's left edge. A field has its
+     border at the message box's edges. */
+  .option, .own { display: flex; padding: 8px 12px; border-radius: var(--r1); }
+  .own { width: 100%; }
+  .option { width: calc(100% + 24px); margin: 0 -12px; position: relative; align-items: flex-start; gap: 12px; min-height: 40px; line-height: 24px; color: var(--l2); }
   @media (hover: hover) and (pointer: fine) { .option:not(:disabled):hover { background: var(--plane); } }
   .option[aria-checked='true'] { background: var(--lit); color: var(--l1); }
   .mark { flex: none; width: 16px; height: 16px; margin-top: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--l4); }

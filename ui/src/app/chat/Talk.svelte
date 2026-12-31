@@ -110,6 +110,23 @@
     } else if (end) box.scrollTop = box.scrollHeight;
     lookUp();
   });
+  // A question is read from its beginning, also when it is taller than the view.
+  let questioned = '';
+  $effect(() => {
+    void list;
+    const key = chat?.asks ? `${id} ${chat.asks.id}` : '';
+    if (!key || key === questioned || !box || !view) return;
+    const question = box.querySelector('.question');
+    if (!question) return;
+    questioned = key;
+    if (!atEnd()) return;
+    // Below the line that holds your message.
+    const over = question.getBoundingClientRect().top - box.getBoundingClientRect().top - 38;
+    if (over >= 0) return;
+    box.scrollTop += over;
+    end = atEnd();
+    lookUp();
+  });
   $effect(() => {
     if (!inner || typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(() => end && box && id && (box.scrollTop = box.scrollHeight));

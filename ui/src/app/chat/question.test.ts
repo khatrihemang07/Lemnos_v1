@@ -116,3 +116,22 @@ describe('an open tool', () => {
     await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Open' })).toBeNull());
   });
 });
+
+describe('a question taller than the view', () => {
+  it('is shown from its beginning', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      // The view starts at 0, the question 500 px above its end.
+      const top = this.classList.contains('question')
+        ? 500 - this.closest('.talk')!.scrollTop
+        : 0;
+      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
+    });
+    await open();
+    await vi.waitFor(() => expect(document.querySelector('.talk')!.scrollTop).toBe(462));
+    for (const spy of [height, client, rect]) spy.mockRestore();
+  });
+});

@@ -41,7 +41,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 - **Home**: one sentence, one line to find or ask, one list: needs you, working, done. Three things a row: task, state in words, time. Click or Return opens the chat, Escape comes back to the same row.
 - **Chat**: your words in a bubble, long answers as open text. Live step with seconds, Stop beside the message box.
-- **Activity**: what really happened first, then files, every step (thinking folded), facts. One Filter button.
+- **Activity**: only what the AI reported. Blocked and failed steps first when there are any, then the files it named, every step (thinking folded), facts. One Filter button. It never says that no files changed.
 - **Analysis**: headings are answers. Cost, which AI, what went wrong. No plan limits.
 - **Settings**: sections that show their state. AI lists profiles.
 - **Modules**: a floating dock, or a labelled rail by choice; a bottom bar on Android.

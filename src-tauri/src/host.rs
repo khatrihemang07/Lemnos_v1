@@ -1,10 +1,16 @@
 //! Builds the engine for this device and this build.
 
-use std::path::{Path, PathBuf};
+#[cfg(not(feature = "sandbox"))]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(not(feature = "sandbox"))]
 use std::sync::Arc;
 
+#[cfg(not(feature = "sandbox"))]
 use lemnos_ai::Runner;
-use lemnos_core::{AiRunner, AppError, Engine, Platform};
+#[cfg(not(feature = "sandbox"))]
+use lemnos_core::AiRunner;
+use lemnos_core::{AppError, Engine, Platform};
 
 /// From tauri.conf.json, by build.rs.
 const VERSION: &str = env!("LEMNOS_VERSION");
@@ -28,6 +34,8 @@ fn device_name() -> String {
 }
 
 /// Reaches AI from this device: a phone has endpoints only. Keys are kept in the data folder.
+/// Not in the Sandbox, where all AI is made up.
+#[cfg(not(feature = "sandbox"))]
 fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
     let keys = data_dir.join("ai").join("keys");
     Arc::new(if cfg!(target_os = "android") {
@@ -41,15 +49,7 @@ fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
 /// started: see [`start`].
 #[cfg(feature = "sandbox")]
 pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
-    let ai = ai(&data_dir);
-    lemnos_sandbox::open(
-        data_dir,
-        PLATFORM,
-        VERSION,
-        &device_name(),
-        ai,
-        lemnos_sandbox::Chats::Invented,
-    )
+    lemnos_sandbox::invented(data_dir, PLATFORM, VERSION, &device_name())
 }
 
 /// Starts the modules and returns when they have.
@@ -64,6 +64,12 @@ pub fn start(engine: &Engine) {
 /// started: see [`start`].
 #[cfg(not(feature = "sandbox"))]
 pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
+    let ai = ai(&data_dir);
+    engine_with(data_dir, ai)
+}
+
+#[cfg(not(feature = "sandbox"))]
+fn engine_with(data_dir: PathBuf, ai: Arc<dyn AiRunner>) -> Result<Engine, AppError> {
     use lemnos_core::{Device, Now};
 
     let device = Device {
@@ -82,7 +88,6 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
             }
         }),
     };
-    let ai = ai(&data_dir);
     let engine = Engine::open_with_ai(data_dir, modules(), device, ai)?;
     // Chat is what Lemnos is for; a phone has no modules to turn on.
     #[cfg(not(target_os = "android"))]
@@ -111,4 +116,58 @@ fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
         .map(PathBuf::from)
         .unwrap_or_default();
     vec![Box::new(lemnos_chat_module::ChatModule::new(runner, home))]
+}
+
+// A production build must start whatever it finds, with a runner that runs no tools as much as
+// with one that does.
+#[cfg(all(test, not(feature = "sandbox")))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::fs;
+
+    use lemnos_ai::Runner;
+
+    use super::*;
+
+    fn starts(data: &Path) -> Engine {
+        let ai = Arc::new(Runner::endpoints_only(data.join("keys")));
+        let engine = engine_with(data.to_owned(), ai).unwrap();
+        engine.start_modules();
+        engine
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_said_and_do_not_stop_it() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("settings.toml")).unwrap();
+        let engine = starts(dir.path());
+        assert!(engine.info().notice.unwrap().contains("settings"));
+        assert!(engine.query("chat", "list", serde_json::json!({})).is_ok());
+    }
+
+    #[test]
+    fn settings_from_a_newer_lemnos_or_a_data_folder_that_cannot_be_written_do_not_stop_it() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("settings.toml"), "version = 99\n").unwrap();
+        assert!(starts(dir.path()).info().notice.is_some());
+        let file = dir.path().join("in-the-way");
+        fs::write(&file, "").unwrap();
+        assert!(starts(&file).info().notice.is_some());
+    }
+
+    #[test]
+    fn a_tool_profile_on_a_device_without_tools_does_not_stop_it() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("settings.toml"),
+            "version = 1\n[ai]\ndefault = \"a\"\n[[ai.connections]]\nid = \"a\"\nname = \"Claude\"\nkind = \"tool\"\ntool = \"claude\"\n",
+        )
+        .unwrap();
+        assert!(
+            starts(dir.path())
+                .query("chat", "list", serde_json::json!({}))
+                .is_ok()
+        );
+    }
 }

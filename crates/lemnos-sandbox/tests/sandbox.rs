@@ -248,3 +248,38 @@ fn there_is_invented_ai_use_for_the_usage_page() {
         all["total"]
     );
 }
+
+/// Every model and account on show after the connections have been asked about.
+fn settled(engine: &Engine) -> Value {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let view = call(engine, "ai_view", Value::Null);
+        let accounts = view["connections"].as_array().unwrap();
+        let asked = accounts.iter().filter(|c| c["account"].is_string()).count() == 2;
+        if asked || Instant::now() > until {
+            return view;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_apps_sandbox_shows_only_invented_ai_also_where_tools_cannot_run() {
+    for platform in [Platform::Macos, Platform::Android] {
+        let dir = tempfile::tempdir().unwrap();
+        // As an earlier build left it, with what real tools said.
+        std::fs::write(dir.path().join("ai-models.json"), "real-model").unwrap();
+        let engine = lemnos_sandbox::invented(dir.path(), platform, "0.1.0", "Test").unwrap();
+        lemnos_sandbox::start(&engine).unwrap();
+        let view = settled(&engine);
+        let of = |name: &str| {
+            let all = view["connections"].as_array().unwrap();
+            all.iter().find(|c| c["name"] == name).unwrap().clone()
+        };
+        assert_eq!(of("Claude")["account"], "sam@example.com");
+        assert_eq!(of("Claude")["models"].as_array().unwrap().len(), 18);
+        assert_eq!(of("Command Code")["models"], json!([]));
+        let kept = std::fs::read_to_string(dir.path().join("ai-models.json")).unwrap_or_default();
+        assert!(!kept.contains("real-model"));
+    }
+}

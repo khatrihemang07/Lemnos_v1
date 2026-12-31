@@ -284,3 +284,42 @@ describe('Settings', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 });
+
+describe('Mac access', () => {
+  const show = (kind: 'mac' | 'android' | 'browser') => {
+    const { client } = fakeClient();
+    const access = {
+      status: vi.fn(async () => ({
+        fullDisk: false,
+        accessibility: true,
+        screenRecording: false,
+      })),
+      open: vi.fn(async () => {}),
+      onChanged: () => () => {},
+    };
+    render(Settings, {
+      client: Object.assign(client, { access, device: () => ({ kind, away: false }) }),
+      engine: fakeEngine({}).engine,
+      phone: kind === 'android',
+      start: 'data',
+    });
+    return access;
+  };
+
+  it('shows what is on, and opens the list of what is off', async () => {
+    const access = show('mac');
+    await screen.findByRole('heading', { name: 'Mac access' });
+    expect(screen.queryByRole('button', { name: 'Open settings for Accessibility' })).toBeNull();
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Open settings for Screen Recording' }),
+    );
+    expect(access.open).toHaveBeenCalledWith('screenRecording');
+  });
+
+  it.each(['android', 'browser'] as const)('is not there on %s', async (kind) => {
+    const access = show(kind);
+    await screen.findByText('What is stored');
+    expect(screen.queryByText('Mac access')).toBeNull();
+    expect(access.status).not.toHaveBeenCalled();
+  });
+});

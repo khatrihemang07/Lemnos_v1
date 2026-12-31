@@ -9,6 +9,12 @@ import {
 } from './logic';
 
 describe('find a setting', () => {
+  it('offers Mac access only in the Mac app', () => {
+    expect(findSettings('full disk', false, 'mac').map((h) => h.row)).toEqual(['macAccess']);
+    expect(findSettings('full disk', false, 'browser')).toEqual([]);
+    expect(findSettings('full disk', true, 'android')).toEqual([]);
+  });
+
   it('finds by name and by other words', () => {
     expect(findSettings('dark', false).map((h) => h.row)).toEqual(['theme']);
     expect(findSettings('quiet', false).map((h) => h.row)).toEqual(['quiet']);

@@ -188,7 +188,12 @@ pub fn ask_exemption(_app: &AppHandle) -> Result<(), AppError> {
 /// Opens the system's own page for Lemnos's notices, or for what it may do in the background.
 #[cfg(target_os = "macos")]
 pub fn open_settings(app: &AppHandle, _background: bool) -> Result<(), AppError> {
-    let page = mac_settings_page(&app.config().identifier);
+    open_page(&mac_settings_page(&app.config().identifier))
+}
+
+/// Opens one page of System Settings.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_page(page: &str) -> Result<(), AppError> {
     let opened = std::process::Command::new("/usr/bin/open")
         .arg(page)
         .status();

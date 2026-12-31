@@ -3,7 +3,9 @@ import { accountLine, countdown, findSettings, profileProblems, summaryOf } from
 
 describe('find a setting', () => {
   it('finds by name and by other words', () => {
-    expect(findSettings('quiet', false).map((h) => h.row)).toEqual(['quiet']);
+    expect(findSettings('dark', false).map((h) => h.row)).toEqual(['theme']);
+    // Notifications are not offered yet.
+    expect(findSettings('quiet', false)).toEqual([]);
     expect(findSettings('erase', false)[0]).toMatchObject({ section: 'data', row: 'wipe' });
     expect(findSettings('', false)).toEqual([]);
   });

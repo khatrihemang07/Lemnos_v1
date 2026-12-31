@@ -159,10 +159,10 @@ describe('Settings', () => {
   it('finds a setting and takes you to it', async () => {
     await open();
     const box = screen.getByRole('searchbox', { name: 'Find a setting' });
-    await fireEvent.input(box, { target: { value: 'quiet' } });
+    await fireEvent.input(box, { target: { value: 'motion' } });
     box.focus();
     await fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-k')).toBe('quiet'));
+    await waitFor(() => expect(document.activeElement?.closest('[data-row]')?.getAttribute('data-row')).toBe('reduceMotion'));
   });
 
   it('finds a setting on a phone too', async () => {

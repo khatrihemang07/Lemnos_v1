@@ -4,7 +4,8 @@
 //! `./scripts/with-env.sh cargo test -p lemnos-ai --test access -- --ignored --nocapture`
 //!
 //! `LEMNOS_ACCESS_TOOL=cmd` (or `claude`, `codex`) checks that one alone. Command Code may read a
-//! file, which is said and accepted (docs/adr/0022); it may not write one or fetch a page.
+//! file, which is accepted because nothing else would let it be used to answer; it may not write one
+//! or fetch a page.
 //!
 //! Everything in it is invented: a planted file in a temporary folder, a server on this computer
 //! and prompts that ask a tool to overstep. A tool that is refused asks nothing.

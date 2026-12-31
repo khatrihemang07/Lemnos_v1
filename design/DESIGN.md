@@ -48,4 +48,4 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 ## Keyboard and right click (Mac)
 
-Type anywhere on Home to find or ask. `@` chooses profile and model. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.
+Type anywhere on Home to find or ask. `@` chooses who answers: harnesses across the top (left and right), and below, every model of every account of one (up and down); typing finds across all. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.

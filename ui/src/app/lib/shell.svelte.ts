@@ -487,12 +487,9 @@ export class Shell {
     else this.menu = { items, x, y, title };
   }
 
-  /** Choosing the AI: the list beside the line on the Mac, a sheet on a phone. */
+  /** Choosing the AI and its model: beside the line on the Mac, a sheet on a phone. */
   pickProfile(where: 'home' | 'chat', anchor: Element): void {
-    if (this.phone) {
-      this.menu = { items: this.profileItems(where), x: 0, y: 0, title: 'Profile and model' };
-    } else
-      this.picker = this.picker ? null : { where, row: -1, anchor: anchor.getBoundingClientRect() };
+    this.picker = this.picker ? null : { where, row: -1, anchor: anchor.getBoundingClientRect() };
   }
 
   profileItems(where: 'home' | 'chat'): MenuItem[] {

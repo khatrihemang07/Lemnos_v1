@@ -2,6 +2,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
 import pkg from './package.json' with { type: 'json' };
+import { textInRem } from './scripts/text-in-rem';
 
 export default defineConfig(({ command, mode }) => {
   // The dev server, the tests and `--mode sandbox` are the Sandbox; a plain build is production.
@@ -10,6 +11,7 @@ export default defineConfig(({ command, mode }) => {
     define: { __SANDBOX__: JSON.stringify(sandbox), __VERSION__: JSON.stringify(pkg.version) },
     plugins: [svelte(), svelteTesting()],
     clearScreen: false,
+    css: { postcss: { plugins: [textInRem] } },
     server: {
       host: '127.0.0.1',
       port: 47931,

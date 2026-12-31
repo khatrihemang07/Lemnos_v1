@@ -22,6 +22,8 @@ pub struct DeviceInfo {
     pub removed: bool,
     /// Whether this device can be paired with an engine.
     pub can_pair: bool,
+    /// When a companion last heard from its engine, in Unix milliseconds.
+    pub heard_at: Option<u64>,
 }
 
 /// One device's side of the commands. Every method may block.

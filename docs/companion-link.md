@@ -45,7 +45,7 @@ The browser listener binds 127.0.0.1 and runs only while browser access is on. R
 
 ## Saved copy
 
-A companion keeps the latest answers to reads (`engine_info`, `modules_list`, `settings_get`, `home`, `module_query`), one AES-256-GCM file each, with the key in the Android Keystore. A copy is marked current while the open change stream says the engine still holds what it held then. It is read only, and erased on removal and unpairing. A browser keeps none.
+A companion keeps the latest answers to reads (`engine_info`, `modules_list`, `settings_get`, `home`, `module_query`), one AES-256-GCM file each, with the key in the Android Keystore. A copy is marked current while the open change stream says the engine still holds what it held then. A copy that is not marked current is still shown, at a cold start too, under the time it was read. That time moves on with every word the change stream says (`heardAt` of the device): until then what had been read was still so. It is read only, and erased on removal and unpairing. A browser keeps none.
 
 ## Device methods
 

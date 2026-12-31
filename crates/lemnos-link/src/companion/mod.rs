@@ -122,6 +122,8 @@ struct State {
     reachable: bool,
     /// What the engine holds, as the open change stream last said; nothing while there is none.
     heard: Option<Heard>,
+    /// When the change stream last said anything, in Unix milliseconds; kept once it has ended.
+    heard_at: Option<u64>,
     /// Moves on each pairing, unpairing and removal, so that late answers are dropped.
     pairing: u64,
 }
@@ -349,6 +351,7 @@ impl Inner {
         state.tls = None;
         state.reachable = false;
         state.heard = None;
+        state.heard_at = None;
         self.copies.erase();
         let _ = std::fs::remove_file(self.dir.join(KEY_FILE));
         if state.kept.save(&self.dir).is_err() {
@@ -637,6 +640,7 @@ impl Inner {
             return Ended::NeverOpened;
         }
         self.hear(reach.pairing, conn::state_of(&response).map(Heard::opened));
+        self.alive(reach.pairing);
         self.reached(reach.pairing, true);
         // Anything may have changed while nothing was followed.
         self.tell();
@@ -647,6 +651,7 @@ impl Inner {
             let Ok(data) = frame.into_data() else {
                 continue;
             };
+            self.alive(reach.pairing);
             text.extend_from_slice(&data);
             while let Some(end) = text.iter().position(|&b| b == b'\n') {
                 match text.drain(..=end).as_slice() {
@@ -679,6 +684,14 @@ impl Inner {
         let mut state = self.state();
         if state.pairing == pairing {
             state.heard = heard;
+        }
+    }
+
+    /// Notes that the stream has just said something.
+    fn alive(&self, pairing: u64) {
+        let mut state = self.state();
+        if state.pairing == pairing {
+            state.heard_at = Some(now_millis());
         }
     }
 
@@ -784,6 +797,7 @@ impl Companion {
                 tls,
                 reachable: false,
                 heard: None,
+                heard_at: None,
                 pairing: 0,
             }),
             wake: watch::channel(Wake {
@@ -903,6 +917,12 @@ impl Companion {
     pub fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
         let (inner, method) = (self.inner.clone(), method.to_owned());
         self.wait(async move { inner.call(method, params).await })?
+    }
+
+    /// When the engine was last heard from on the open stream: until then, what had been read
+    /// was still so. In Unix milliseconds.
+    pub fn heard_at(&self) -> Option<u64> {
+        self.inner.state().heard_at
     }
 
     /// The last answer to the same call, if one was kept.

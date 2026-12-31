@@ -6,7 +6,7 @@
   let { chat, messages = [] }: { chat?: string; messages?: Message[] } = $props();
   const shell = useShell();
   const list = $derived(
-    shell.store.outbox.list.filter(
+    [...shell.store.outbox.sent, ...shell.store.outbox.list].filter(
       // The Mac's own message may arrive before the answer to the send does.
       (e) => e.input.chat === chat && !messages.some((m) => m.from === 'user' && m.text === e.input.text && m.at >= e.at - 5000),
     ),
@@ -17,7 +17,7 @@
 {#each list as e (e.request)}
   <div class="pending">
     {#if e.input.text}<div class="you">{e.input.text}</div>{/if}
-    <p role="status">{ACT[e.name]}{e.state === 'sending' && !shell.away ? 'Sending' : 'Not confirmed yet'}</p>
+    <p role="status">{ACT[e.name]}{e.state === 'sent' ? 'Sent' : e.state === 'sending' && !shell.away ? 'Sending' : 'Not confirmed yet'}</p>
   </div>
 {/each}
 

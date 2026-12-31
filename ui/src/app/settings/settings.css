@@ -361,18 +361,10 @@
   background: var(--pv-lamp);
 }
 .se-sample {
+  font-size: 15px;
   padding: 8px 16px 12px;
   color: var(--l1);
   line-height: 1.5;
-}
-.se-size-s {
-  font-size: 13px;
-}
-.se-size-m {
-  font-size: 15px;
-}
-.se-size-l {
-  font-size: 19px;
 }
 .se-ai {
   padding: 16px;
@@ -826,14 +818,9 @@ kbd {
 .se-mac .se-sample {
   padding: 8px 0 16px;
 }
-.se-mac .se-size-s {
-  font-size: 13px;
-}
-.se-mac .se-size-m {
+
+.se-mac .se-sample {
   font-size: 16px;
-}
-.se-mac .se-size-l {
-  font-size: 20px;
 }
 .se-mac .se-seg span {
   padding: 4px 12px;

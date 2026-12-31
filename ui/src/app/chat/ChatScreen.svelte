@@ -9,6 +9,7 @@
   import Did from './Did.svelte';
   import Side from './Side.svelte';
   import Talk from './Talk.svelte';
+  import Unsent from './Unsent.svelte';
   import { grow } from './grow';
   import { EXAMPLES } from './examples';
 
@@ -77,6 +78,7 @@
       {/snippet}
     </Talk>
     <div class="foot">
+      <Unsent box={shell.openId ?? 'new'} />
       {#if !end && shell.openId}<button class="btn latest" onclick={() => talk?.latest()}>Latest</button>{/if}
       <div class="box">
         {#if shell.away}

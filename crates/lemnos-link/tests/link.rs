@@ -118,6 +118,23 @@ fn a_stream_that_dies_without_closing_is_given_up_and_remade() {
 }
 
 #[test]
+fn when_the_mac_was_last_heard_from_moves_with_the_stream_and_stays_once_it_dies() {
+    let mac = Mac::new();
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    phone.wait("a first word", |c| c.heard_at().is_some());
+    // Nothing changes: the stream's own comments are what is heard.
+    let first = phone.companion.heard_at().unwrap();
+    phone.wait("a later word", |c| {
+        c.heard_at().is_some_and(|at| at > first)
+    });
+    proxy.black_hole();
+    phone.wait("silence", |c| !c.status().reachable);
+    let last = phone.companion.heard_at().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(phone.companion.heard_at(), Some(last));
+}
+
+#[test]
 fn an_answer_lost_after_the_change_ran_gives_exactly_one_change() {
     let mac = Mac::new();
     let (phone, proxy) = through_a_proxy(&mac, pace());

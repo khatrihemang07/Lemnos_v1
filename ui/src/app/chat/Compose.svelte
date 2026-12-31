@@ -5,6 +5,7 @@
   import Icon from '../frame/Icon.svelte';
   import Row from '../home/Row.svelte';
   import Waiting from './Waiting.svelte';
+  import Unsent from './Unsent.svelte';
   import { useShell } from '../lib/shell.svelte';
   import { EXAMPLES } from './examples';
 
@@ -60,7 +61,7 @@
       {/each}
     {/if}
   </div>
-  <div class="foot"><button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>Send</button></div>
+  <div class="foot"><Unsent box="new" /><button class="btn main" disabled={shell.away || !text.trim()} onclick={send}>Send</button></div>
 </section>
 
 <style>

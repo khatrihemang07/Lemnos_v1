@@ -31,13 +31,16 @@ export class Store {
   /** The profiles have been read, so that none means there is none. */
   profilesRead = $state(false);
   drafts = $state<Record<string, string>>({});
-  device = $state<Device>({ kind: 'mac', away: false });
+  /** Why the words back in a box were not sent, by that box, until something is typed there. */
+  unsent = $state<Record<string, string>>({});
   now = $state(Date.now());
   loaded = $state(false);
   /** Why the chats could not be read; '' when they could. */
   error = $state('');
 
   #watched: string[] = [];
+  /** Moves with each change told, for a client whose device is not itself reactive. */
+  #told = $state(0);
   /** The engine has answered, so what is held is newer than any saved copy. */
   #heard = false;
   /** Chats that could not be read, and why. */
@@ -51,9 +54,14 @@ export class Store {
   outbox: Outbox;
 
   constructor(readonly client: Client) {
-    this.device = client.device();
     this.drafts = saves(client) ? read() : { ...inMemory.get(client) };
     this.outbox = new Outbox(client, saves(client) ? localStorage : sessionStorage);
+  }
+
+  /** How it stands with the Mac: asked of the session each time, never kept here. */
+  get device(): Device {
+    void this.#told;
+    return this.client.device();
   }
 
   /**
@@ -66,13 +74,18 @@ export class Store {
   ): Promise<{ done: true; answer: Acts[N]['answer'] } | { done: false }> {
     if (!this.client.device().companion) return { done: true, answer: await this.act(name, input) };
     const result = await this.outbox.send(name, input as Kept['input']);
-    await this.refresh();
+    const read = this.refresh();
+    // A chat that has just begun is opened at once: reading it may take as long as the Mac does.
+    if (!(result.done && name === 'send' && !(input as Kept['input']).chat)) await read;
     return result as { done: true; answer: Acts[N]['answer'] } | { done: false };
   }
 
   /** Returns the way to stop. */
   start(): Promise<void> & { stop: () => void } {
-    const off = this.client.onChange(() => void this.refresh());
+    const off = this.client.onChange(() => {
+      this.#told++;
+      void this.refresh();
+    });
     const timer = setInterval(() => {
       this.now = this.#time();
     }, 1000);
@@ -126,7 +139,6 @@ export class Store {
 
   async #load(): Promise<void> {
     const { client } = this;
-    this.device = client.device();
     this.now = this.#time();
     try {
       const kept = this.device.away && !this.device.checking && this.#heard;
@@ -257,6 +269,8 @@ export class Store {
     const stale = Date.now() - (this.#whole[id] ?? 0) >= WHOLE_EVERY;
     const again = companion && !!held && !!row && (busy(row) ? stale : busy(held.chat));
     const after = held && !again ? held.rev : undefined;
+    // What was sent before this read is in its answer, where the Mac gave it.
+    const sent = this.outbox.sent.filter((e) => e.input.chat === id);
     let next = await client.query('chat', after === undefined ? { id } : { id, after });
     if (after === undefined) this.#whole[id] = Date.now();
     let now = held ? merge(held, next, after === undefined) : next;
@@ -266,6 +280,7 @@ export class Store {
       now = merge(now, next);
     }
     this.views[id] = now;
+    if (!client.device().away) this.outbox.seen(sent);
   }
 
   #replaying = false;
@@ -292,6 +307,7 @@ export class Store {
   }
 
   draft(key: string, text: string): void {
+    delete this.unsent[key];
     if (text) this.drafts[key] = text;
     else delete this.drafts[key];
     if (!saves(this.client)) {

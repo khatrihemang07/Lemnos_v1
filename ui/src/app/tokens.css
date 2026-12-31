@@ -74,7 +74,7 @@
   --safe-left: var(--host-safe-left, env(safe-area-inset-left, 0px));
   --safe-right: var(--host-safe-right, env(safe-area-inset-right, 0px));
   --keyboard: 0px;
-  --read: 16px;
+  --read: 1rem;
   --glide: 200ms cubic-bezier(0.22, 0.8, 0.24, 1);
   --fade: 220ms ease-out;
   --sheet: 320ms cubic-bezier(0.2, 0.85, 0.25, 1);
@@ -346,12 +346,12 @@ pre {
   }
 }
 
-/* Text size is for messages and answers. */
+/* Text size: the root's, which every text is built on (scripts/text-in-rem.ts). */
 :root[data-text-size="small"] {
-  --read: 14px;
+  font-size: 87.5%;
 }
 :root[data-text-size="large"] {
-  --read: 18px;
+  font-size: 112.5%;
 }
 :root[data-motion="reduce"] *,
 :root[data-motion="reduce"] *::before,
@@ -405,7 +405,7 @@ textarea,
 }
 
 :root[data-text-size="extra_large"] {
-  --read: 20px;
+  font-size: 125%;
 }
 
 /* What scrolls never runs under the phone's clock: the status bar keeps the ground behind it. */

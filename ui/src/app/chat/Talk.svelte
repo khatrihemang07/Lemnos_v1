@@ -69,6 +69,9 @@
     {#if !id}
       <Waiting />
       {@render newchat?.()}
+    {:else if !view && shell.store.outbox.sent.some((e) => e.input.chat === id)}
+      <!-- Taken by the Mac, its chat not yet read: what was sent stays on screen. -->
+      <Waiting chat={id} />
     {:else if chat && !view && shell.store.unread[id]}
       <p class="unread" role="status">{shell.store.unread[id]}</p>
     {:else if chat}

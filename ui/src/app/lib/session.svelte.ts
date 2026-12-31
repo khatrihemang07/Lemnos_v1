@@ -8,7 +8,7 @@ import type { DeviceInfo, Saved } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import type { CoreSettings, Engine } from '../settings/engine';
 import { type Device, NOT_SAVED } from './contract';
-import { CHANGED, EngineClient, type Native, type Standing } from './engine';
+import { EngineClient, type Native, type Standing } from './engine';
 import { applyLook } from './look';
 import { updateLine } from './outdated';
 
@@ -120,9 +120,6 @@ export class Session implements Standing {
     // Once the Mac is known to be away it is not tried at every question: the session asks it.
     return this.asking || this.locked || (this.away && this.companion());
   }
-  checking(): boolean {
-    return this.asking;
-  }
   /** The age said is that of the newest thing shown. */
   saw(at: number): void {
     if ((this.away || this.asking) && at > this.lastRead) this.lastRead = at;
@@ -190,7 +187,10 @@ export class Session implements Standing {
     }, POLL);
     // With no network at all there is no point in waiting for silence.
     const offline = () => {
-      if (this.companion() && this.phase === 'app') this.lost();
+      if (!this.companion() || this.phase !== 'app') return;
+      this.lost();
+      // Also learns when the Mac was last heard from.
+      void this.refresh();
     };
     const online = () => void this.refresh();
     window.addEventListener('offline', offline);
@@ -241,7 +241,6 @@ export class Session implements Standing {
     if (info.removed) {
       try {
         localStorage.removeItem('lemnos-drafts');
-        localStorage.removeItem(CHANGED);
         localStorage.removeItem('lemnos.outbox');
         sessionStorage.removeItem('lemnos.outbox');
       } catch {
@@ -262,6 +261,9 @@ export class Session implements Standing {
   async #read(again = false): Promise<void> {
     try {
       const info = await this.link.device();
+      // While the Mac was heard from, what had been read was still so.
+      if (info.role === 'companion' && info.heardAt)
+        this.lastRead = Math.max(this.lastRead, info.heardAt);
       this.pairFailed = this.link.pairError() ?? this.pairFailed;
       this.#became(info);
       if (info.role === 'none' || this.connecting) {

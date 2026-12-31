@@ -100,7 +100,11 @@ export class Shell {
       if (entry.name === 'send' && !entry.input.chat) void this.#began(answer as string);
     };
     this.store.outbox.onrefused = (entry, why) => {
-      if (entry.input.text) this.#back('chat', entry.input.chat ?? 'new', entry.input.text);
+      if (entry.input.text) {
+        const key = entry.input.chat ?? 'new';
+        this.#back('chat', key, entry.input.text);
+        this.store.unsent[key] = `Not sent. ${why}`;
+      }
       this.say(`Not sent. ${why}`, undefined, true);
     };
   }
@@ -226,8 +230,11 @@ export class Shell {
   async send(where: 'home' | 'chat', raw: string): Promise<string | undefined> {
     const text = raw.trim();
     if (!text) return;
+    // The box the words are in, under which anything said of them goes.
+    const box = where === 'home' ? 'home' : (this.openId ?? 'new');
+    delete this.store.unsent[box];
     if (this.away || navigator.onLine === false) {
-      this.say('Your Mac cannot be reached.');
+      this.store.unsent[box] = 'Not sent. Your Mac cannot be reached.';
       return;
     }
     const chat = where === 'chat' ? (this.openId ?? undefined) : undefined;
@@ -250,7 +257,7 @@ export class Shell {
       });
     } catch (e) {
       this.#back(where, key, raw);
-      this.say(e instanceof Error ? e.message : String(e));
+      this.store.unsent[box] = `Not sent. ${e instanceof Error ? e.message : String(e)}`;
       return;
     }
     if (!sent.done) return;

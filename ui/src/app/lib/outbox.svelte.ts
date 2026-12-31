@@ -11,7 +11,7 @@ export type Kept = {
   input: Partial<Acts['send']['input']>;
   at: number;
 };
-export type Entry = Kept & { state: 'sending' | 'unconfirmed' };
+export type Entry = Kept & { state: 'sending' | 'unconfirmed' | 'sent' };
 
 const KEY = 'lemnos.outbox';
 /** The Mac keeps what it answered for seven days; after that a number would run again. */
@@ -29,6 +29,8 @@ const same = (a: Kept, name: Kind, input: Kept['input']) =>
 
 export class Outbox {
   list = $state<Entry[]>([]);
+  /** What the Mac has taken whose chat has not been read since. Held only while open. */
+  sent = $state<Entry[]>([]);
   /** One that was asked again has been taken. */
   onsent: (entry: Entry, answer: unknown) => void = () => {};
   /** The Mac will not take it: what was typed goes back. */
@@ -104,7 +106,14 @@ export class Outbox {
     }
   }
 
+  /** Their chat has been read, so the chat shows them. */
+  seen(entries: Entry[]): void {
+    if (entries.length)
+      this.sent = this.sent.filter((e) => !entries.some((x) => x.request === e.request));
+  }
+
   clear(): void {
+    this.sent = [];
     this.list = [];
     this.#put();
   }
@@ -113,6 +122,9 @@ export class Outbox {
     this.#flying.add(entry.request);
     try {
       const answer = await this.client.act(entry.name, entry.input as never, entry.request);
+      // Only `send` answers with a chat, the one it has just begun included.
+      const chat = entry.name === 'send' ? (answer as string) : entry.input.chat;
+      this.sent.push({ ...entry, input: { ...entry.input, chat }, state: 'sent' });
       this.#drop(entry.request);
       return answer;
     } finally {

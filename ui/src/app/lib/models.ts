@@ -4,8 +4,9 @@ import type { ChatRow, Profile } from './contract';
 /** Up to this many are offered side by side; more are chosen from a list with a find field. */
 export const CHIPS = 4;
 
-/** No id: the profile says which, where no list of its models is known. */
-export const OWN_MODEL = 'Its own default';
+/** No id: no model is asked for, so the tool takes the one it takes in the terminal. */
+export const OWN_MODEL = 'Default';
+export const AS_TERMINAL = 'as in the terminal';
 
 export const modelName = (id: string): string =>
   id.slice(id.lastIndexOf('/') + 1) || id || OWN_MODEL;
@@ -21,6 +22,18 @@ export function named(known: string[]): Model[] {
     const name = modelName(id);
     return seen.get(name)! > 1 ? { id, name, full: id } : { id, name };
   });
+}
+
+/** What can be chosen for a chat: the tool's own default first, then every model. */
+export const choices = (known: string[]): Model[] => [
+  { id: '', name: OWN_MODEL, full: AS_TERMINAL },
+  ...(known.length ? named(known) : []),
+];
+
+/** The model a new chat starts with: what the account's newest chat used, else the default. */
+export function lastModel(profile: Ai | undefined, rows: Used[]): string {
+  const newest = rows.filter((r) => r.profile === profile?.id).sort((a, b) => b.at - a.at)[0];
+  return profile?.models.includes(newest?.model ?? '') ? newest!.model! : '';
 }
 
 /** Spaces and hyphens are no matter: "v4 pro" finds "V4-Pro". */
@@ -54,7 +67,7 @@ export function grouped(list: Ai[], names: Record<string, string>): Group[] {
     const name = names[p.harness] ?? p.harness;
     const g = all.get(p.harness) ?? { harness: p.harness, name, accounts: 0, options: [] };
     g.accounts += 1;
-    g.options.push(...named(p.models).map((m) => ({ ...m, profile: p.id, account: p.name })));
+    g.options.push(...choices(p.models).map((m) => ({ ...m, profile: p.id, account: p.name })));
     all.set(p.harness, g);
   }
   return [...all.values()];

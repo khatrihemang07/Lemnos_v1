@@ -23,6 +23,7 @@ export type ChatView = Read<Rust.ChatView>;
 export type RunView = Read<Rust.RunView>;
 export type Analysis = Read<Rust.Analysis>;
 export type Profile = Read<Rust.Profile>;
+export type Skill = Read<Rust.Skill>;
 
 /** `module_query('chat', name, input)` */
 export type Queries = {

@@ -9,9 +9,10 @@ publish.workspace = true
 
 [features]
 # TypeScript types for the module that wraps this library.
-specta = ["dep:specta"]
+specta = ["dep:specta", "lemnos-harness/specta"]
 
 [dependencies]
+lemnos-harness.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true

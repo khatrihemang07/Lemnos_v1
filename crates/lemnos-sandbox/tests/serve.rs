@@ -27,6 +27,7 @@ fn start() -> Running {
         "0.1.0",
         "Test",
         std::sync::Arc::new(lemnos_sandbox::SampleAi::new(std::time::Duration::ZERO)),
+        lemnos_sandbox::Chats::Invented,
     )
     .unwrap();
     let server = Server::bind(0, engine, dist).unwrap();

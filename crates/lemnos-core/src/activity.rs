@@ -72,6 +72,8 @@ pub(crate) struct Draft {
     pub(crate) title: String,
     pub(crate) detail: String,
     pub(crate) item: Option<ItemRef>,
+    /// Kept only so that its number is known, and never listed.
+    pub(crate) hidden: bool,
 }
 
 /// What to do with a change that was asked for.
@@ -136,8 +138,8 @@ fn insert(
 ) -> rusqlite::Result<i64> {
     db.execute(
         "INSERT INTO entry (module, kind, title, detail, at, item_module, item_id, device_id,
-             device, request, state)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             device, request, state, hidden)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             draft.module,
             draft.kind,
@@ -150,6 +152,7 @@ fn insert(
             caller.device,
             request,
             state,
+            draft.hidden,
         ],
     )?;
     Ok(db.last_insert_rowid())
@@ -333,6 +336,7 @@ impl Log {
                 title: note.title,
                 detail: note.detail,
                 item: note.item,
+                hidden: false,
             };
             let id = insert(db, &draft, caller, now, state, None)?;
             if let Some(token) = undo {

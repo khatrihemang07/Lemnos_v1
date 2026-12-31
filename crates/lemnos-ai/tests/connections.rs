@@ -13,6 +13,7 @@ fn tool(tool: AiTool, model: Option<&str>, token_file: Option<&str>) -> AiTarget
         tool,
         model: model.map(Into::into),
         token_file: token_file.map(Into::into),
+        config_folder: None,
     }
 }
 
@@ -63,8 +64,31 @@ fn bad_input_is_refused_with_what_to_change() {
         address: "https://ai.example.com/v1".into(),
         model: model.into(),
     };
-    assert!(message(model(" ")).contains("model"));
+    // An own address may leave the model to itself.
+    assert_eq!(runner.check(&model(" ")).unwrap(), model(""));
     assert!(message(model("-x")).contains('-'));
+}
+
+#[test]
+fn a_second_account_may_be_a_settings_folder() {
+    let bench = Bench::new();
+    fs::create_dir(bench.path("home").join("second")).unwrap();
+    let runner = bench.runner();
+    let folder = |tool, folder: &str, token: Option<&str>| AiTarget::Tool {
+        tool,
+        model: None,
+        token_file: token.map(Into::into),
+        config_folder: Some(folder.into()),
+    };
+    let good = folder(AiTool::Codex, "~/second", None);
+    assert_eq!(runner.check(&good).unwrap(), good);
+    for bad in [
+        folder(AiTool::Claude, "~/gone", None),
+        folder(AiTool::CommandCode, "~/second", None),
+        folder(AiTool::Claude, "~/second", Some("~/token")),
+    ] {
+        assert_eq!(runner.check(&bad).unwrap_err().code, ErrorCode::Validation);
+    }
 }
 
 #[test]

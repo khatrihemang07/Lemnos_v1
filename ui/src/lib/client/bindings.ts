@@ -33,6 +33,8 @@ export type AiConnection = {
 	status: AiStatus,
 	isDefault: boolean,
 	lightModel?: string | null,
+	account?: string | null,
+	models: string[],
 };
 
 export type AiDraft = {
@@ -77,7 +79,7 @@ export type AiRequestRow = {
 
 export type AiStatus = { state: "untested" } | { state: "testing" } | { state: "working" } | { state: "failed"; reason: string };
 
-export type AiTarget = { kind: "endpoint"; address: string; model: string } | { kind: "tool"; tool: AiTool; model: string | null; token_file: string | null };
+export type AiTarget = { kind: "endpoint"; address: string; model: string } | { kind: "tool"; tool: AiTool; model: string | null; token_file: string | null; config_folder?: string | null };
 
 export type AiTool = "claude" | "codex" | "command_code";
 
@@ -161,6 +163,18 @@ export type CoreSettings = {
 	figuresHidden: string[],
 	menuBarIcon: boolean,
 	openAtLogin: boolean,
+	openFirst: "home" | "lastChat",
+	askBeforeStop: boolean,
+	soundWhenDone: boolean,
+	reduceMotion: boolean,
+	navigation: "dock" | "rail",
+	notifyDone: boolean,
+	notifyNeeds: boolean,
+	notifyFailed: boolean,
+	quietHours: boolean,
+	quietFrom: string,
+	quietTo: string,
+	keepActivity: "forever" | "year" | "days90",
 };
 
 export type DeviceKind = "android" | "browser";
@@ -290,6 +304,12 @@ export type SettingDef = {
 
 export type SettingValue = boolean | string;
 
+export type StorageInfo = {
+	chats: number,
+	activity: number,
+	settings: number,
+};
+
 export type UndoToken = {
 	module: string,
 	token: string,
@@ -318,6 +338,7 @@ export type Api = {
 	module_setting_set: { params: { id: string; key: string; value: SettingValue }; result: Record<string, SettingValue> };
 	module_data_remove: { params: { id: string }; result: Outcome };
 	home: { params: null; result: HomeView };
+	storage_info: { params: null; result: StorageInfo };
 	module_query: { params: { module: string; name: string; input: unknown }; result: unknown };
 	module_act: { params: { module: string; name: string; input: unknown }; result: Outcome };
 	undo: { params: { undo: UndoToken }; result: Outcome };
@@ -326,6 +347,7 @@ export type Api = {
 	device_pair_start: { params: { kind: DeviceKind }; result: DevicesView };
 	device_pair_cancel: { params: null; result: DevicesView };
 	device_remove: { params: { id: string }; result: DevicesView };
+	device_rename: { params: { id: string; name: string }; result: DevicesView };
 	browser_access_set: { params: { enabled: boolean }; result: DevicesView };
 	ai_view: { params: null; result: AiView };
 	ai_usage: { params: { period: "month" | "all" }; result: AiUsageView };
@@ -339,4 +361,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "99fad866eb28";
+export const CONTRACT = "478204e76999";

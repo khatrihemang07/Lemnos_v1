@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::ai::asking;
 use crate::{
-    Ai, AiPurpose, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
-    SettingValues, WaitingItem,
+    Ai, AiPurpose, AppError, ComingUp, CoreSettings, Figure, FreshRow, ItemRef, Note, SettingDef,
+    SettingValue, SettingValues, WaitingItem,
 };
 
 /// A capability a module needs from the device.
@@ -40,8 +40,9 @@ pub struct Manifest {
     pub undo_survives_restart: bool,
     /// What it uses AI for. A request must name one of these.
     pub ai_purposes: Vec<AiPurpose>,
-    /// Actions Activity does not record, because they change nothing worth reading later or the
-    /// module records their result itself. They must be safe to run twice.
+    /// Actions Activity does not show, because they change nothing worth reading later or the
+    /// module shows their result itself. Asked under a request number, each is still made once;
+    /// from the engine's own device, which sends none, they run as asked.
     pub quiet_acts: &'static [&'static str],
 }
 
@@ -73,6 +74,7 @@ pub(crate) type Record =
 pub struct ModuleContext {
     pub(crate) data_dir: PathBuf,
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
+    pub(crate) core: Arc<dyn Fn() -> CoreSettings + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
     pub(crate) record: Record,
     pub(crate) amend: Amend,
@@ -88,6 +90,11 @@ impl ModuleContext {
     /// Its settings as they are now, defaults filled in.
     pub fn settings(&self) -> SettingValues {
         (self.settings)()
+    }
+
+    /// The shell's settings as they are now.
+    pub fn core_settings(&self) -> CoreSettings {
+        (self.core)()
     }
 
     /// Tells the interface that something changed.

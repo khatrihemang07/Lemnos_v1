@@ -22,6 +22,7 @@ tauri-build = { version = "=2.8.1", features = [] }
 [dependencies]
 lemnos-core.workspace = true
 lemnos-ai.workspace = true
+lemnos-harness.workspace = true
 lemnos-link = { path = "../crates/lemnos-link" }
 lemnos-notices.workspace = true
 lemnos-sandbox = { path = "../crates/lemnos-sandbox", optional = true }

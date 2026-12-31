@@ -1,6 +1,6 @@
 [package]
 name = "lemnos-chat-module"
-description = "Chat. Depends on lemnos-core and nothing else of Lemnos's."
+description = "Chat: a thin module over the chat library."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,15 @@ publish.workspace = true
 
 [dependencies]
 lemnos-core.workspace = true
+lemnos-chat = { workspace = true, features = ["specta"] }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+lemnos-ai.workspace = true
+lemnos-harness.workspace = true
 
 [lints]
 workspace = true

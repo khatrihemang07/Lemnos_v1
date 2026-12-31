@@ -1,7 +1,7 @@
 import { defineModule, type Section } from '../../lib/modules/types';
-import { type Chat, type ChatQueries, CONTRACT } from './types';
+import { type ChatQueries, type ChatRow, CONTRACT } from './types';
 
-type Data = { chats: Chat[] };
+type Data = { chats: ChatRow[] };
 
 export const chat = defineModule<Data>({
   id: 'chat',
@@ -10,7 +10,7 @@ export const chat = defineModule<Data>({
   tint: 'chat',
   emptyData: { chats: [] },
   async load(query) {
-    return { chats: (await query('chats')) as ChatQueries['chats']['result'] };
+    return { chats: (await query('list', {})) as ChatQueries['list']['result'] };
   },
   list({ chats }) {
     const rows = chats.map((c) => ({ id: c.id, title: c.title, sub: '' }));

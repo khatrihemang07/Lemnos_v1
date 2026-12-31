@@ -191,6 +191,82 @@ pub struct CoreSettings {
     pub menu_bar_icon: bool,
     /// Open Lemnos at login.
     pub open_at_login: bool,
+    /// What the window shows first.
+    pub open_first: OpenFirst,
+    /// Ask before stopping a run.
+    pub ask_before_stop: bool,
+    /// Play a sound when a run is done.
+    pub sound_when_done: bool,
+    /// Move less on screen.
+    pub reduce_motion: bool,
+    /// How the places are reached.
+    pub navigation: Navigation,
+    /// Tell when a chat is done.
+    pub notify_done: bool,
+    /// Tell when a chat needs the user.
+    pub notify_needs: bool,
+    /// Tell when a chat failed.
+    pub notify_failed: bool,
+    /// Tell nothing between `quiet_from` and `quiet_to`.
+    pub quiet_hours: bool,
+    /// Local time, `22:00`.
+    pub quiet_from: String,
+    /// Local time, `07:00`.
+    pub quiet_to: String,
+    /// How long older work is kept whole.
+    pub keep_activity: KeepActivity,
+}
+
+/// What the window shows first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[specta(inline)]
+pub enum OpenFirst {
+    /// Home.
+    #[default]
+    Home,
+    /// The chat last open.
+    LastChat,
+}
+
+/// How the places are reached.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[specta(inline)]
+pub enum Navigation {
+    /// A dock.
+    #[default]
+    Dock,
+    /// A rail.
+    Rail,
+}
+
+/// How long older work is kept whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[specta(inline)]
+pub enum KeepActivity {
+    /// For good.
+    #[default]
+    Forever,
+    /// A year.
+    Year,
+    /// Three months.
+    Days90,
+}
+
+/// What the engine keeps on its disk, in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Type)]
+pub struct StorageInfo {
+    /// Chats, their steps and changed files.
+    #[specta(type = specta_typescript::Number)]
+    pub chats: u64,
+    /// The history of changes and of AI requests.
+    #[specta(type = specta_typescript::Number)]
+    pub activity: u64,
+    /// Settings, keys and paired devices.
+    #[specta(type = specta_typescript::Number)]
+    pub settings: u64,
 }
 
 impl Default for CoreSettings {
@@ -206,6 +282,18 @@ impl Default for CoreSettings {
             figures_hidden: Vec::new(),
             menu_bar_icon: false,
             open_at_login: false,
+            open_first: OpenFirst::Home,
+            ask_before_stop: true,
+            sound_when_done: false,
+            reduce_motion: false,
+            navigation: Navigation::Dock,
+            notify_done: true,
+            notify_needs: true,
+            notify_failed: true,
+            quiet_hours: false,
+            quiet_from: "22:00".into(),
+            quiet_to: "07:00".into(),
+            keep_activity: KeepActivity::Forever,
         }
     }
 }

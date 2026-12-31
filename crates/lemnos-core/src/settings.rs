@@ -159,7 +159,23 @@ pub(crate) fn merge_core(
             "The sidebar must be between 200 and 340 wide.",
         ));
     }
+    if !(is_time(&next.quiet_from) && is_time(&next.quiet_to)) {
+        return Err(AppError::validation(
+            "Quiet hours need times such as 22:00.",
+        ));
+    }
     Ok(next)
+}
+
+/// `HH:MM`, 24 hours.
+fn is_time(text: &str) -> bool {
+    let part = |p: &str, below: u8| {
+        p.len() == 2
+            && p.bytes().all(|b| b.is_ascii_digit())
+            && p.parse::<u8>().is_ok_and(|n| n < below)
+    };
+    text.split_once(':')
+        .is_some_and(|(h, m)| part(h, 24) && part(m, 60))
 }
 
 /// The mutable table called `name`, created if absent.

@@ -34,6 +34,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ),
     ("module_data_remove", "{ id: string }", "Outcome"),
     ("home", "null", "HomeView"),
+    ("storage_info", "null", "StorageInfo"),
     (
         "module_query",
         "{ module: string; name: string; input: unknown }",
@@ -54,6 +55,11 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("device_pair_start", "{ kind: DeviceKind }", "DevicesView"),
     ("device_pair_cancel", "null", "DevicesView"),
     ("device_remove", "{ id: string }", "DevicesView"),
+    (
+        "device_rename",
+        "{ id: string; name: string }",
+        "DevicesView",
+    ),
     ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
     ("ai_view", "null", "AiView"),
     ("ai_usage", "{ period: \"month\" | \"all\" }", "AiUsageView"),
@@ -76,11 +82,12 @@ pub const METHODS: &[(&str, &str, &str)] = &[
 ];
 
 /// The methods of [`METHODS`] that only the link can answer.
-pub const DEVICE_METHODS: [&str; 5] = [
+pub const DEVICE_METHODS: [&str; 6] = [
     "devices_list",
     "device_pair_start",
     "device_pair_cancel",
     "device_remove",
+    "device_rename",
     "browser_access_set",
 ];
 
@@ -224,6 +231,10 @@ pub fn dispatch(
             reply(engine.remove_data(caller, &p.id)?)
         }
         "home" => read::<NoParams>(params).and_then(|_| reply(engine.home())),
+        "storage_info" => {
+            read::<NoParams>(params)?;
+            reply(engine.storage_info()?)
+        }
         "module_query" => {
             let p: ModuleCall = read(params)?;
             engine.query(&p.module, &p.name, p.input)

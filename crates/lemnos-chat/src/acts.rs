@@ -178,10 +178,11 @@ impl Core {
                 }
                 Ok(())
             })?;
-            let handles: Vec<_> = chats
+            let mut handles: Vec<_> = chats
                 .iter()
                 .flat_map(|chat| Self::ask_stop(&mut state, chat, false))
                 .collect();
+            handles.extend(state.take_left());
             (chats, handles)
         };
         for chat in &chats {
@@ -337,10 +338,11 @@ impl Core {
                 )?;
                 Ok(())
             })?;
-            let handles: Vec<_> = chats
+            let mut handles: Vec<_> = chats
                 .iter()
                 .flat_map(|chat| Self::ask_stop(&mut state, chat, true))
                 .collect();
+            handles.extend(state.take_left());
             (chats, handles)
         };
         for chat in &chats {

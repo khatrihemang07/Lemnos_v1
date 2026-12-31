@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # The dev server. The apps never turn it on.
-serve = ["dep:lemnos-ai", "dep:lemnos-link"]
+serve = ["dep:lemnos-ai", "dep:lemnos-harness", "dep:lemnos-link"]
 
 [[bin]]
 name = "serve"
@@ -23,7 +23,9 @@ required-features = ["serve"]
 [dependencies]
 lemnos-core.workspace = true
 lemnos-chat-module.workspace = true
+lemnos-chat.workspace = true
 lemnos-ai = { workspace = true, optional = true }
+lemnos-harness = { workspace = true, optional = true }
 lemnos-link = { path = "../lemnos-link", optional = true }
 serde.workspace = true
 serde_json.workspace = true

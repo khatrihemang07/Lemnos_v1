@@ -17,7 +17,7 @@ help: ## Show this help
 verify: ## Every check, in the fastest safe order: run this before merging
 	@$(RUN) ./scripts/verify.sh
 
-release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1)
+release: ## Build, install and publish, in the main folder after merging (NOTES=file, DRY_RUN=1, PHONE=1, PHONE_INSTALL=1)
 	@./scripts/release.sh "$(NOTES)"
 
 test-scripts: ## Tests of the scripts themselves: the release's, the longest, beside the others
@@ -56,7 +56,7 @@ serve: ## Sandbox dev server on 127.0.0.1:47932 (ARGS="--port N --data-dir D --r
 check-android: ## Check the Rust crates compile for Android
 	@set -e; $(ANDROID_ENV); ndk="$$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"; \
 	export CC_aarch64_linux_android="$$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$$ndk/llvm-ar"; \
-	$(RUN) cargo check --target aarch64-linux-android -p lemnos-core -p lemnos-ai -p lemnos-link -p lemnos-chat -p lemnos-chat-module -p lemnos-notices -p lemnos-sandbox
+	$(RUN) cargo check --target aarch64-linux-android -p lemnos-core -p lemnos-ai -p lemnos-link -p lemnos-harness -p lemnos-chat -p lemnos-chat-module -p lemnos-notices -p lemnos-sandbox
 
 trim: ## Delete old builds of our own crates, keeping compiled dependencies (YES=1 deletes)
 	@$(RUN) python3 -I scripts/trim.py $(if $(YES),--yes)

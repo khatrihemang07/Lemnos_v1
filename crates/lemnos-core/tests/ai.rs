@@ -433,6 +433,7 @@ fn connections_are_listed_in_order_and_the_first_is_the_default() {
         json!({
             "id": first, "name": "Home server", "hasKey": true, "isDefault": true,
             "status": {"state": "untested"}, "lightModel": null,
+            "account": null, "models": ["small"],
             "target": {"kind": "endpoint", "address": ADDRESS, "model": "small"},
         })
     );

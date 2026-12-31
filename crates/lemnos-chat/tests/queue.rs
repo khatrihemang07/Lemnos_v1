@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::sync::atomic::Ordering;
+
 use common::{NOW, World, message, step};
 use lemnos_chat::{
     ChatState, Ending, Harness, MessageState, Outcome, RunEvent, Send, Sender, StepKind, StepState,
@@ -399,4 +401,30 @@ fn what_is_refused() {
     refuse("pin", json!({ "chat": "c999", "on": true }));
     refuse("nothing", json!({}));
     assert_eq!(world.lib().chat(&chat, None).unwrap().messages.len(), 1);
+}
+
+/// A run that ended by itself leaves what it started, such as a dev server, until the chat is
+/// stopped or deleted, or Lemnos quits.
+#[test]
+fn what_a_finished_run_left_is_ended_only_by_stop_delete_and_quit() {
+    let mut world = World::new();
+    world.runner.leaves.store(true, Ordering::SeqCst);
+    let chats: Vec<_> = ["one", "two", "three"]
+        .iter()
+        .map(|t| world.start(t))
+        .collect();
+    let runs: Vec<_> = (0..3).map(|n| world.runner.run(n)).collect();
+    for run in &runs {
+        run.done();
+    }
+    world.say(&chats[0], "and more");
+    world.runner.last().done();
+    assert!(runs.iter().all(|run| !run.is_stopped()));
+
+    world.lib().stop(&chats[0]).unwrap();
+    assert!(runs[0].is_stopped() && !runs[1].is_stopped());
+    world.lib().delete(&chats[1]).unwrap();
+    assert!(runs[1].is_stopped() && !runs[2].is_stopped());
+    world.open();
+    assert!(runs[2].is_stopped());
 }

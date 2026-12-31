@@ -26,6 +26,9 @@ if-addrs.workspace = true
 qrcode.workspace = true
 
 [dev-dependencies]
+lemnos-ai.workspace = true
+lemnos-chat.workspace = true
+lemnos-chat-module.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 

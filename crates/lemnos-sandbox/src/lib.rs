@@ -5,15 +5,19 @@ use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lemnos_chat::Runner;
+use lemnos_chat_module::ChatModule;
 use lemnos_core::{AiRunner, AppError, Device, Engine, Module, Now, Platform};
 use specta::Types;
 
 mod ai_past;
 mod sample_ai;
+mod sample_chat;
 #[cfg(feature = "serve")]
 pub mod serve;
 
 pub use sample_ai::SampleAi;
+pub use sample_chat::ScriptedRunner;
 
 /// The sample day.
 const TODAY: &str = "2026-12-26";
@@ -47,9 +51,12 @@ fn local(seconds: i64) -> String {
     )
 }
 
-/// The sample modules, in the order they are shown.
-pub fn modules() -> Vec<Box<dyn Module>> {
-    vec![Box::new(lemnos_chat_module::ChatModule)]
+/// What works the Sandbox's chats.
+pub enum Chats {
+    /// Nothing real: a script, over invented chats that start afresh each time.
+    Invented,
+    /// The runner given, such as one that starts this Mac's tools.
+    Real(Arc<dyn Runner>),
 }
 
 /// The Sandbox engine, for any host. It runs on the device itself on every platform.
@@ -59,8 +66,9 @@ pub fn engine(
     version: &str,
     device_name: &str,
     ai: Arc<dyn AiRunner>,
+    chats: Chats,
 ) -> Result<Engine, AppError> {
-    let engine = open(data_dir, platform, version, device_name, ai)?;
+    let engine = open(data_dir, platform, version, device_name, ai, chats)?;
     start(&engine)?;
     Ok(engine)
 }
@@ -72,7 +80,15 @@ pub fn open(
     version: &str,
     device_name: &str,
     ai: Arc<dyn AiRunner>,
+    chats: Chats,
 ) -> Result<Engine, AppError> {
+    let data_dir = data_dir.into();
+    let (invented, runner): (bool, Arc<dyn Runner>) = match chats {
+        Chats::Invented => (true, Arc::new(ScriptedRunner::default())),
+        Chats::Real(runner) => (false, runner),
+    };
+    // The data folder stands in for the home folder, so nothing of the user's is touched.
+    let modules: Vec<Box<dyn Module>> = vec![Box::new(ChatModule::new(runner, data_dir.clone()))];
     let device = Device {
         version: version.into(),
         sandbox: true,
@@ -86,11 +102,16 @@ pub fn open(
             time: TIME.into(),
         }),
     };
-    let engine = Engine::open_with_ai(data_dir, modules(), device, ai)?;
+    let engine = Engine::open_with_ai(data_dir, modules, device, ai)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
             engine.sample_enable(id)?;
         }
+    }
+    if invented {
+        sample_chat::past(&engine)?;
+    } else {
+        sample_chat::unmark(engine.data_dir());
     }
     Ok(engine)
 }
@@ -104,7 +125,8 @@ pub fn start(engine: &Engine) -> Result<(), AppError> {
             .sample_activity(Vec::new())
             .and_then(|()| engine.sample_ai_use(&ai_past::past()));
     });
-    filled
+    filled?;
+    sample_chat::present(engine)
 }
 
 /// Each module's `types.ts`, as (module id, file text).
@@ -142,7 +164,7 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
     )]
     .into_iter()
     .map(|(id, prefix, types, queries, acts)| {
-        let mut out = lemnos_core::bindings::export(&types)?;
+        let mut out = lemnos_core::bindings::export_module(&types)?;
         out.push_str("\n/** `module_query` names, inputs and results. */\n");
         // Writing to a String cannot fail.
         let _ = writeln!(out, "export type {prefix}Queries = {{");

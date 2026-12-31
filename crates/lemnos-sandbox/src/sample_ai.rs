@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use lemnos_core::{
-    AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AiUsage, AppError,
-    ErrorCode,
+    AiAbout, AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AiUsage,
+    AppError, ErrorCode,
 };
 
 const REPLY: &str = "Hello. This reply was made up by the Sandbox.";
@@ -83,9 +83,6 @@ impl AiRunner for SampleAi {
                     "Enter a web address such as https://example.com/v1.",
                 ));
             }
-            if model.trim().is_empty() {
-                return Err(AppError::validation("Enter the model to ask."));
-            }
             return Ok(AiTarget::Endpoint {
                 address: address.into(),
                 model: model.trim().into(),
@@ -98,6 +95,24 @@ impl AiRunner for SampleAi {
         Ok(["sample-small", "sample-large", "fail"]
             .map(Into::into)
             .into())
+    }
+
+    fn about(&self, _connection: &str, target: &AiTarget) -> AiAbout {
+        let offered = |names: &[&str]| names.iter().map(|&n| n.to_owned()).collect();
+        match target {
+            AiTarget::Tool {
+                tool: AiTool::Claude,
+                ..
+            } => AiAbout {
+                account: Some("sam@example.com".into()),
+                models: Vec::new(),
+            },
+            AiTarget::Tool { .. } => AiAbout {
+                account: None,
+                models: offered(&["sample-small", "sample-large"]),
+            },
+            AiTarget::Endpoint { .. } => AiAbout::default(),
+        }
     }
 
     fn has_key(&self, connection: &str) -> bool {

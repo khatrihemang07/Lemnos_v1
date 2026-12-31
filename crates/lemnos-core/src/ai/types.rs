@@ -24,7 +24,7 @@ pub enum AiTarget {
     Endpoint {
         /// Address up to and including the version path, such as `https://example.com/v1`.
         address: String,
-        /// The model to ask.
+        /// The model to ask; empty leaves it to the address.
         model: String,
     },
     /// A command-line tool on the engine.
@@ -35,6 +35,10 @@ pub enum AiTarget {
         model: Option<String>,
         /// Claude only: the file holding the token of a different account. Only its path is kept.
         token_file: Option<String>,
+        /// Claude and Codex: the settings folder of a different account. Only its path is kept.
+        #[specta(optional)]
+        #[serde(default)]
+        config_folder: Option<String>,
     },
 }
 
@@ -74,6 +78,46 @@ pub struct AiConnection {
     /// The model the user named for light work; see [`crate::AiPurpose::light`].
     #[specta(optional)]
     pub light_model: Option<String>,
+    /// Who is signed in, where the tool says so.
+    #[specta(optional)]
+    pub account: Option<String>,
+    /// The models it offers.
+    pub models: Vec<String>,
+}
+
+/// What is learned about a connection by asking its tool or address.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AiAbout {
+    /// Who is signed in, only where the tool says so itself.
+    pub account: Option<String>,
+    /// The models on offer; empty when there is no list.
+    pub models: Vec<String>,
+}
+
+/// A connection with what it takes to use it, for a module that starts runs itself.
+#[derive(Clone)]
+pub struct AiProfile {
+    /// Stable id.
+    pub id: String,
+    /// The name the user gave it.
+    pub name: String,
+    /// How it reaches AI.
+    pub target: AiTarget,
+    /// The key of an own address. It goes no further than the run it is for.
+    pub key: Option<String>,
+    /// The models it offers.
+    pub models: Vec<String>,
+}
+
+impl std::fmt::Debug for AiProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiProfile")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("target", &self.target)
+            .field("key", &self.key.as_ref().map(|_| "(hidden)"))
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a module uses.

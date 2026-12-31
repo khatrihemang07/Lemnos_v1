@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use sha2::{Digest, Sha256};
 use specta::Types;
+use specta::datatype::{DataType, Fields, Primitive};
 use specta_typescript::Typescript;
 
 /// The first line of every generated file.
@@ -11,10 +12,56 @@ pub const HEADER: &str = "// Generated from Rust by `make bindings`. Do not edit
 
 /// TypeScript for `types`, headed by [`HEADER`].
 pub fn export(types: &Types) -> Result<String, String> {
+    write(types)
+}
+
+/// As [`export`], for a module's types: fields serde leaves out when empty are optional, and
+/// times and counts written as `f64` are plain numbers, not `number | null`.
+pub fn export_module(types: &Types) -> Result<String, String> {
+    let mut types = types.clone();
+    types.iter_mut(|named| {
+        if let Some(ty) = &mut named.ty {
+            as_sent(ty);
+        }
+    });
+    write(&types)
+}
+
+fn write(types: &Types) -> Result<String, String> {
     let body = Typescript::default()
         .export(types, specta_serde::Format)
         .map_err(|e| e.to_string())?;
     Ok(format!("{HEADER}\n\n{}\n", plain(&body).trim()))
+}
+
+/// The exporter refuses a left-out field, since it writes one type for what is read and what is
+/// sent; and an `f64` could be `NaN`, which it writes as `null`. Neither is so here.
+fn as_sent(ty: &mut DataType) {
+    let fields = |fields: &mut Fields| {
+        if let Fields::Named(named) = fields {
+            for (_, field) in &mut named.fields {
+                if field.attributes.remove("serde:field:skip_serializing_if") {
+                    field.optional = true;
+                }
+                if let Some(ty) = &mut field.ty {
+                    as_sent(ty);
+                }
+            }
+        }
+    };
+    match ty {
+        DataType::Primitive(of) if *of == Primitive::f64 => *of = Primitive::u32,
+        DataType::Nullable(of) => as_sent(of),
+        DataType::List(of) => as_sent(&mut of.ty),
+        DataType::Map(of) => as_sent(of.value_ty_mut()),
+        DataType::Struct(of) => fields(&mut of.fields),
+        DataType::Enum(of) => {
+            for (_, variant) in &mut of.variants {
+                fields(&mut variant.fields);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Drops the exporter's comments and rejoins the unions they had broken over lines.
@@ -85,6 +132,7 @@ fn api_types() -> Result<String, String> {
         .register::<crate::ModuleInfo>()
         .register::<crate::SettingValue>()
         .register::<crate::CoreSettings>()
+        .register::<crate::StorageInfo>()
         .register::<crate::EngineInfo>()
         .register::<crate::HomeView>()
         .register::<crate::Outcome>()

@@ -99,6 +99,7 @@ pub fn target(tool: AiTool) -> AiTarget {
         tool,
         model: None,
         token_file: None,
+        config_folder: None,
     }
 }
 

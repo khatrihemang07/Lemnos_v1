@@ -171,6 +171,18 @@ export function fakeEngine(options: FakeOptions = {}) {
     figuresHidden: [],
     menuBarIcon: false,
     openAtLogin: false,
+    openFirst: 'home',
+    askBeforeStop: true,
+    soundWhenDone: false,
+    reduceMotion: false,
+    navigation: 'dock',
+    notifyDone: true,
+    notifyNeeds: true,
+    notifyFailed: true,
+    quietHours: false,
+    quietFrom: '22:00',
+    quietTo: '07:00',
+    keepActivity: 'forever',
     ...options.settings,
   };
   const modules = ids.map(module);
@@ -271,6 +283,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     hasKey: false,
     status: { state: 'untested' },
     isDefault: i === 0,
+    models: [],
     ...structuredClone(c),
   }));
   const choices: Record<string, AiChoice> = { ...options.ai?.choices };
@@ -306,6 +319,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       hasKey: target.kind === 'endpoint' && (draft.key === null ? !!before?.hasKey : !!draft.key),
       status: { state: 'untested' },
       isDefault: before?.isDefault ?? !connections.length,
+      models: [],
     };
     connections = before
       ? connections.map((c) => (c.id === next.id ? next : c))

@@ -3,6 +3,8 @@
 #   make release NOTES=<file>     or     scripts/release.sh <notes-file>
 #   DRY_RUN=1   build and check signatures, then stop: nothing installed, tagged or published
 #   PHONE=1     build the phone app even if nothing in it changed
+#   PHONE_INSTALL=1   first release only: put the app on a connected phone that does not have it
+# While GitHub has no release and there is no version tag, it makes the first release.
 # Safe to run again after a failure: it carries on from target/release-out/<version>/state.
 # See docs/releasing.md.
 #
@@ -13,7 +15,7 @@ set -euo pipefail
 # In braces, so that bash reads all of it before it runs any: a pull may change this file
 # while it waits.
 {
-usage() { sed -n '2,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() {
   echo "release: $*" >&2
   exit 1
@@ -154,10 +156,20 @@ release_of() {
   rm -f "$err"
 }
 
+# Version tags, here and on GitHub, other than the one given.
+other_tags() { # <tag>
+  local here there
+  here=$(git tag -l 'v*') || die "cannot list the tags"
+  there=$(git ls-remote --tags origin 'refs/tags/v*') || die "cannot list the tags on GitHub"
+  { printf '%s\n' "$here"
+    printf '%s\n' "$there" | sed -n 's|.*refs/tags/||p' | sed 's/\^{}$//'
+  } | grep -vxF -e "$1" -e '' | sort -u | tr '\n' ' ' || true
+}
+
 # --- 1. Checks
 
 preflight() {
-  local git_dir common head latest_json left here there tagged
+  local git_dir common head releases latest_json others left here there tagged
   git_dir=$(cd "$(git rev-parse --git-dir)" && pwd -P)
   common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
   [ "$git_dir" = "$common" ] || die "this is a worktree; release from the main folder"
@@ -175,8 +187,27 @@ preflight() {
   OUT=target/release-out/$VERSION
   TAG=v$VERSION
 
-  latest_json=$(gh release view --json tagName,assets,isDraft) || die "cannot read the last release from GitHub"
-  LATEST=$(printf '%s\n' "$latest_json" | json 'print(d["tagName"].lstrip("v"))')
+  # The first release: GitHub holds none, or only the one this run was making when it stopped.
+  # A question that fails is not an answer of "none".
+  releases=$(gh release list --limit 100 --json tagName) || die "cannot list the releases on GitHub"
+  releases=$(printf '%s\n' "$releases" | json 'print(" ".join(r["tagName"] for r in d))') ||
+    die "cannot read the list of releases"
+  FIRST=0
+  if [ -z "$releases" ]; then
+    FIRST=1
+    LATEST=""
+  elif [ "$releases" = "$TAG" ] && [ "$(state_get first)" = 1 ]; then
+    FIRST=1
+    LATEST=$VERSION
+  else
+    latest_json=$(gh release view --json tagName,assets,isDraft) || die "cannot read the last release from GitHub"
+    LATEST=$(printf '%s\n' "$latest_json" | json 'print(d["tagName"].lstrip("v"))')
+  fi
+  if [ "$FIRST" = 1 ]; then
+    others=$(other_tags "$TAG")
+    [ -z "$others" ] ||
+      die "GitHub has no release, but there are version tags: $others. Delete them here and on GitHub, then run again."
+  fi
 
   [ "$(state_get done)" = 1 ] && [ "$LATEST" = "$VERSION" ] &&
     die "$TAG is already released. There is nothing to do; a new release needs a newer version."
@@ -203,7 +234,7 @@ preflight() {
   else
     COMMIT=$head
     LAST=$LATEST
-    newer "$VERSION" "$LAST" || die "$VERSION is not newer than the last release, $LAST"
+    [ "$FIRST" = 1 ] || newer "$VERSION" "$LAST" || die "$VERSION is not newer than the last release, $LAST"
     [ -z "$here" ] || die "the tag $TAG already exists here"
     [ -z "$there" ] || die "the tag $TAG already exists on GitHub"
   fi
@@ -220,6 +251,10 @@ preflight() {
     else
       die "$APP is not whole. Install it again from its release, or from $BACKUPS, then run again."
     fi
+  fi
+  if [ "$FIRST" = 1 ]; then
+    first_checks
+    return
   fi
   INSTALLED=$(app_version "$APP") || die "cannot read the version of $APP"
   left=$(cat "$BACKUPS/left-behind" 2>/dev/null || true)
@@ -250,6 +285,26 @@ preflight() {
   [ "$INSTALLED_PROGRAM" = "$expected" ] ||
     die "$APP says $INSTALLED but is not the program of the $INSTALLED that was released or installed by this script. Another session may have installed an unmerged build. Once you know it can go, install $INSTALLED from its release, delete $BACKUPS/installed and run again."
 
+  begin
+  echo "Releasing $VERSION after $LAST."
+}
+
+# There is no release to compare an installed app with. One that is there is backed up before
+# it is replaced.
+first_checks() {
+  INSTALLED=""
+  INSTALLED_PROGRAM=""
+  if [ -e "$APP" ]; then
+    INSTALLED=$(app_version "$APP") || die "cannot read the version of $APP. Remove it, then run again."
+    INSTALLED_PROGRAM=$(program_of "$APP") || die "cannot read the program of $APP. Remove it, then run again."
+  fi
+  begin
+  echo "Releasing $VERSION, the first release."
+  [ -z "$INSTALLED" ] || echo "$APP is there already ($INSTALLED). It is backed up before it is replaced."
+}
+
+# Warns about a full disk and records what is being released.
+begin() {
   local free
   free=$(df -Pk "$ROOT" | awk 'NR == 2 { print $4 }')
   if [ "$free" -lt $((15 * 1024 * 1024)) ]; then
@@ -258,8 +313,8 @@ preflight() {
   [ "$RESUME" = 1 ] || {
     state_set commit "$COMMIT"
     state_set last "$LAST"
+    [ "$FIRST" = 0 ] || state_set first 1
   }
-  echo "Releasing $VERSION after $LAST."
 }
 
 # --- 2. The phone
@@ -267,6 +322,14 @@ preflight() {
 phone_decision() {
   local answer asset
   APKSIGNER=$(android_tool apksigner build-tools/36.0.0/apksigner)
+  DMG=$OUT/Lemnos-$VERSION-macos-aarch64.dmg
+  if [ "$FIRST" = 1 ]; then
+    echo "The first release: the phone app is built."
+    PHONE_BUILD=build
+    APK=$OUT/Lemnos-$VERSION-android-arm64.apk
+    state_set phone "$PHONE_BUILD"
+    return
+  fi
   LAST_JSON=$(release_of "v$LAST")
   [ -n "$LAST_JSON" ] || die "there is no release v$LAST"
   asset=$(printf '%s\n' "$LAST_JSON" | json '
@@ -295,7 +358,6 @@ print(next((a["name"] for a in d["assets"] if re.fullmatch(r"Lemnos-\d+\.\d+\.\d
     echo "Decided before: $PHONE_BUILD."
   fi
   state_set phone "$PHONE_BUILD"
-  DMG=$OUT/Lemnos-$VERSION-macos-aarch64.dmg
   if [ "$PHONE_BUILD" = build ]; then
     APK=$OUT/Lemnos-$VERSION-android-arm64.apk
   else
@@ -322,8 +384,10 @@ build() {
   fi
 
   rm -rf "$OUT/last"
-  mkdir -p "$OUT/last"
-  gh release download "v$LAST" --pattern "$LAST_APK" --dir "$OUT/last"
+  if [ "$FIRST" = 0 ]; then
+    mkdir -p "$OUT/last"
+    gh release download "v$LAST" --pattern "$LAST_APK" --dir "$OUT/last"
+  fi
 
   if [ "$PHONE_BUILD" = skip ]; then
     cp "$OUT/last/$LAST_APK" "$APK"
@@ -349,6 +413,11 @@ signatures() {
   [ "$(app_version "$OUT/Lemnos.app")" = "$VERSION" ] || die "the built app is not version $VERSION"
   [ -f "$DMG" ] || die "there is no disk image"
 
+  if [ "$FIRST" = 1 ]; then
+    this_certificate=$(certificate "$APK") || die "the APK does not verify"
+    echo "Signed: Lemnos Dev, APK certificate $this_certificate (every later release must match it)"
+    return
+  fi
   last_certificate=$(certificate "$OUT/last/$LAST_APK") || die "the last release's APK does not verify"
   this_certificate=$(certificate "$APK") || die "the APK does not verify"
   [ "$this_certificate" = "$last_certificate" ] ||
@@ -379,6 +448,10 @@ work() {
   local asked
   asked=$(rows "$DATA/ai.db" "SELECT count(*) FROM request WHERE outcome IS NULL")
   [ "$asked" = 0 ] || echo "AI requests in progress: $asked"
+  asked=$(rows "$DATA/modules/chat/chat.db" "SELECT
+    (SELECT count(*) FROM run WHERE outcome = 'working') +
+    (SELECT count(*) FROM chat WHERE queued IS NOT NULL)")
+  [ "$asked" = 0 ] || echo "Chat runs working or queued: $asked"
 }
 
 # Processes other than the installed app that have the data's databases open, such as a
@@ -433,7 +506,11 @@ already_installed() {
 
 # Still the app the checks looked at.
 app_unchanged() {
-  [ "$(app_version "$APP")" = "$INSTALLED" ] && [ "$(program_of "$APP")" = "$INSTALLED_PROGRAM" ] && return 0
+  if [ -z "$INSTALLED" ]; then
+    [ ! -e "$APP" ] && return 0
+  else
+    [ "$(app_version "$APP")" = "$INSTALLED" ] && [ "$(program_of "$APP")" = "$INSTALLED_PROGRAM" ] && return 0
+  fi
   CHANGED=1
   NOT_INSTALLED="$APP changed since the checks; another session may have installed a build"
   echo "Not installing: $NOT_INSTALLED."
@@ -506,22 +583,34 @@ install_mac() {
     reopen
     return
   fi
-  back_up
-  app_unchanged || {
-    reopen
-    return
-  }
+  local instead="the old one is put back"
+  if [ -n "$INSTALLED" ]; then
+    back_up
+    app_unchanged || {
+      reopen
+      return
+    }
+  else
+    instead="what was copied is removed"
+  fi
   state_set mac_installing 1
-  SWAPPING=1
-  mv "$APP" "$ASIDE"
-  ditto "$OUT/Lemnos.app" "$APP" || die "copying the new app failed; the old one is put back"
+  if [ -n "$INSTALLED" ]; then
+    SWAPPING=1
+    mv "$APP" "$ASIDE"
+  else
+    COPYING=1
+  fi
+  ditto "$OUT/Lemnos.app" "$APP" || die "copying the new app failed; $instead"
   [ "$(app_version "$APP")" = "$VERSION" ] && codesign --verify --deep --strict "$APP" ||
-    die "the copied app is not right; the old one is put back"
+    die "the copied app is not right; $instead"
   record_installed
   SWAPPING=0
+  COPYING=0
   # Renamed first: a half-deleted app must never look like one to put back.
-  mv "$ASIDE" "$TRASH"
-  rm -rf "$TRASH"
+  if [ -n "$INSTALLED" ]; then
+    mv "$ASIDE" "$TRASH"
+    rm -rf "$TRASH"
+  fi
   rm -f "$BACKUPS/left-behind"
   REOPEN=0
   open "$APP" || echo "WARNING: the app did not open; open it yourself."
@@ -556,8 +645,15 @@ install_phone() {
   DEVICE=$("$ADB" devices | awk -F '\t' '$2 == "device" { print $1 }')
   count=$(printf '%s' "$DEVICE" | grep -c . || true)
   if [ "$PHONE_BUILD" = build ]; then
+    # The first release puts the app on a phone that does not have it only when asked to.
+    found=present
+    if [ "$count" = 1 ] && [ "$FIRST" = 1 ] && [ "${PHONE_INSTALL:-}" != 1 ]; then
+      found=$(phone_version)
+    fi
     if [ "$count" != 1 ]; then
       PHONE_SAID="NOT installed: $count devices connected. Connect one and: adb install -r $APK"
+    elif [ -z "$found" ]; then
+      PHONE_SAID="not installed: a first install needs PHONE_INSTALL=1. Or: adb install $APK"
     else
       put_on_phone "$VERSION"
       state_set phone_installed 1
@@ -626,8 +722,12 @@ summary() {
     echo "Mac: NOT INSTALLED, because $NOT_INSTALLED."
     echo "     Find out what is installed there, then run the same command again."
   elif [ -n "$NOT_INSTALLED" ]; then
-    echo "$(app_version "$APP") $VERSION" >"$BACKUPS/left-behind"
-    echo "Mac: NOT INSTALLED, because $NOT_INSTALLED. $APP is still $(app_version "$APP")."
+    if [ -e "$APP" ]; then
+      echo "$(app_version "$APP") $VERSION" >"$BACKUPS/left-behind"
+      echo "Mac: NOT INSTALLED, because $NOT_INSTALLED. $APP is still $(app_version "$APP")."
+    else
+      echo "Mac: NOT INSTALLED, because $NOT_INSTALLED. Nothing is at $APP."
+    fi
     echo "     When the app is free, run the same command again to install it."
   else
     echo "Mac: $VERSION installed in $APP"
@@ -657,6 +757,7 @@ warm() {
 TIMES=""
 STEP=""
 SWAPPING=0
+COPYING=0
 REOPEN=0
 CHANGED=0
 MOUNT=""
@@ -667,6 +768,7 @@ finish() {
   set +e
   detach_release
   [ "$SWAPPING" = 1 ] && [ -e "$ASIDE" ] && put_old_back
+  [ "$COPYING" = 1 ] && rm -rf "$APP"
   [ "$REOPEN" = 1 ] && open "$APP"
   if [ "$status" != 0 ] && [ -n "$STEP" ]; then
     echo "release: FAILED in step '$STEP'. Running the same command again is safe and carries on." >&2

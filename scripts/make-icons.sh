@@ -2,7 +2,7 @@
 # Regenerates every app icon from the masters in src-tauri/icons/source/. Run via `make icons`.
 #
 #   app-icon.svg           the Mac app (824 px tile with a transparent margin)
-#   app-icon-sandbox.svg   the Sandbox, light with an ochre band so it cannot be mistaken
+#   app-icon-sandbox.svg   the Sandbox, light with an amber band so it cannot be mistaken
 #   tray.svg               menu bar template image
 #   android/*.xml          adaptive icons, copied into the committed Android project
 set -euo pipefail

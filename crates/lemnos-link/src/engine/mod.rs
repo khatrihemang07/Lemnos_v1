@@ -127,6 +127,8 @@ pub struct Link {
     runtime: Option<Runtime>,
 }
 
+const DEVICE_NAME_LIMIT: usize = 60;
+
 fn internal(message: &str, cause: impl std::fmt::Display) -> AppError {
     AppError {
         details: Some(cause.to_string()),
@@ -294,6 +296,13 @@ impl Drop for Link {
 #[serde(deny_unknown_fields)]
 struct StartPairing {
     kind: DeviceKind,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rename {
+    id: String,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -639,6 +648,10 @@ impl Inner {
                 let p: Remove = api::read(params)?;
                 self.remove(caller, &p.id)?;
             }
+            "device_rename" => {
+                let p: Rename = api::read(params)?;
+                self.rename(caller, &p.id, p.name.trim())?;
+            }
             "browser_access_set" => {
                 let p: SetAccess = api::read(params)?;
                 self.set_access(caller, p.enabled)?;
@@ -712,6 +725,19 @@ impl Inner {
         self.revoked.send_modify(|n| *n += 1);
         self.tell();
         result
+    }
+
+    fn rename(self: &Arc<Self>, caller: &Caller, id: &str, name: &str) -> Result<(), AppError> {
+        if name.is_empty() || name.chars().count() > DEVICE_NAME_LIMIT {
+            return Err(AppError::validation(
+                "Enter a name of at most 60 characters.",
+            ));
+        }
+        let renamed = note("device_renamed", name, "Renamed");
+        self.engine
+            .recorded(caller, renamed, || self.state().store.rename(id, name))?;
+        self.tell();
+        Ok(())
     }
 
     /// The choice is stored whatever happens next; its entry says whether browsers can

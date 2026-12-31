@@ -42,7 +42,14 @@ fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
 #[cfg(feature = "sandbox")]
 pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
     let ai = ai(&data_dir);
-    lemnos_sandbox::open(data_dir, PLATFORM, VERSION, &device_name(), ai)
+    lemnos_sandbox::open(
+        data_dir,
+        PLATFORM,
+        VERSION,
+        &device_name(),
+        ai,
+        lemnos_sandbox::Chats::Invented,
+    )
 }
 
 /// Starts the modules and returns when they have.
@@ -76,7 +83,11 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
         }),
     };
     let ai = ai(&data_dir);
-    Engine::open_with_ai(data_dir, modules(), device, ai)
+    let engine = Engine::open_with_ai(data_dir, modules(), device, ai)?;
+    // Chat is what Lemnos is for; a phone has no modules to turn on.
+    #[cfg(not(target_os = "android"))]
+    engine.enable_unless_chosen("chat")?;
+    Ok(engine)
 }
 
 /// Starts the modules and returns when they have.
@@ -92,5 +103,10 @@ fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
 
 #[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
 fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
-    vec![Box::new(lemnos_chat_module::ChatModule)]
+    // Claude, Codex and Command Code, and own addresses.
+    let runner = lemnos_ai::chat_runner(Arc::new(lemnos_harness::Harnesses::new()));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    vec![Box::new(lemnos_chat_module::ChatModule::new(runner, home))]
 }

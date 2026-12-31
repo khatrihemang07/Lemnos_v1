@@ -134,6 +134,7 @@ describe('connecting', () => {
   it('says it was removed, also when removed while open', async () => {
     const { fake } = open({ device: PHONE });
     await ready();
+    localStorage.setItem('lemnos-drafts', '{"invoice":"half a thought"}');
     Object.assign(fake.device, { role: 'none', removed: true, canPair: true });
     fake.tell();
     expect(
@@ -141,6 +142,8 @@ describe('connecting', () => {
         /This device was removed from Sam’s MacBook\. Its saved copy has been erased\./,
       ),
     ).toBeTruthy();
+    // What was typed for that Mac's chats goes with the saved copy.
+    expect(localStorage.getItem('lemnos-drafts')).toBeNull();
   });
   it('offers a phone with samples a Mac, and can keep them', async () => {
     open({ device: { platform: 'android', role: 'samples', canPair: true } });

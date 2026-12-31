@@ -203,6 +203,13 @@ export class Session implements Standing {
     this.engineInfo = null;
     this.#chat = null;
     this.away = this.checking = this.connecting = false;
+    if (info.removed) {
+      try {
+        localStorage.removeItem('lemnos-drafts');
+      } catch {
+        // Nothing could have been kept either.
+      }
+    }
     this.epoch += 1;
     this.phase = 'loading';
     if (info.role === 'companion')

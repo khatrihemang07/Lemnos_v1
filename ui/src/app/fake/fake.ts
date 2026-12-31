@@ -448,8 +448,7 @@ export class FakeClient implements Client {
     this.#settle(c, outcome === 'done' ? 'idle' : 'stopped');
     c.row.unread = outcome === 'done';
     // A message sent while it worked starts its own run.
-    if (outcome === 'done' && c.messages.some((m) => m.state === 'sent'))
-      this.#begin(c);
+    if (outcome === 'done' && c.messages.some((m) => m.state === 'sent')) this.#begin(c);
   }
 
   #settle(c: Chat, state: 'idle' | 'stopped'): void {

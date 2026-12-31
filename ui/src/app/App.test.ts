@@ -30,7 +30,12 @@ describe('Home', () => {
     const places = within(screen.getByRole('navigation', { name: 'Places' })).getAllByRole(
       'button',
     );
-    expect(places.map((b) => b.getAttribute('aria-label'))).toEqual(['Home', 'Chat', 'Activity', 'Analysis']);
+    expect(places.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Home',
+      'Chat',
+      'Activity',
+      'Analysis',
+    ]);
   });
   it('moves with the arrows, opens with Return and comes back to the same row with Escape', async () => {
     await open();

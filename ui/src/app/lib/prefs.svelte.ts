@@ -16,7 +16,8 @@ export function localPrefs(start: Partial<Prefs['settings']> = {}): Prefs {
     },
     async set(patch: Partial<CoreSettings>) {
       settings = { ...settings, ...patch };
-      if (patch.theme && patch.theme !== 'system') document.documentElement.dataset.theme = patch.theme;
+      if (patch.theme && patch.theme !== 'system')
+        document.documentElement.dataset.theme = patch.theme;
     },
   };
 }

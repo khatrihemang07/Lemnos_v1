@@ -178,7 +178,7 @@
   .more p { flex: 1; color: var(--l2); font-size: 14px; line-height: 24px; max-width: 70ch; display: block; overflow-wrap: anywhere; }
   .more .a { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; margin-left: auto; }
   .more :global(.btn .k) { display: inline-block; }
-  .more :global(.btn.main .k) { border: 0; background: #0002; }
+  .more :global(.btn.main .k) { border: 0; background: color-mix(in srgb, currentColor 13%, transparent); }
   .with { display: block; margin-top: 8px; font-size: 13px; color: var(--l4); }
   .seg { display: flex; gap: 4px; margin-top: 8px; }
   .seg i { width: 26px; height: 3px; border-radius: 2px; background: var(--lamp); }

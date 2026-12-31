@@ -1,9 +1,9 @@
 import { mount } from 'svelte';
-import { createClient } from './lib/client/client';
-import { defaultTransport } from './lib/client/default';
 import { paintRemembered } from './app/lib/look';
 import { macNative } from './app/lib/native';
 import Root from './app/Root.svelte';
+import { createClient } from './lib/client/client';
+import { defaultTransport } from './lib/client/default';
 
 paintRemembered();
 

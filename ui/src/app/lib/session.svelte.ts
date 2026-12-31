@@ -1,7 +1,8 @@
 // The device and its engine: what it is, whether the Mac answers, pairing, and the settings.
 // Every screen that is not about chats is chosen from here.
-import { ApiError, type Client as Link } from '../../lib/client/client';
+
 import { CONTRACT, type EngineInfo, type ModuleInfo } from '../../lib/client/bindings';
+import { ApiError, type Client as Link } from '../../lib/client/client';
 import { DEFAULT_SETTINGS } from '../../lib/client/defaults';
 import type { DeviceInfo, Saved } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
@@ -161,11 +162,19 @@ export class Session implements Standing {
     ];
     const recheck = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (this.away || this.phase === 'error') void this.refresh().then(() => this.client.changed());
+      if (this.away || this.phase === 'error')
+        void this.refresh().then(() => this.client.changed());
     }, RECHECK);
     const dev = !this.host;
     const poll = setInterval(() => {
-      if (dev && this.info.role === 'engine' && this.phase === 'app' && !this.away && document.visibilityState === 'visible') this.client.changed();
+      if (
+        dev &&
+        this.info.role === 'engine' &&
+        this.phase === 'app' &&
+        !this.away &&
+        document.visibilityState === 'visible'
+      )
+        this.client.changed();
     }, POLL);
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
     const look = () => applyLook(this.settings);
@@ -210,7 +219,8 @@ export class Session implements Standing {
     this.away = this.checking = this.connecting = false;
     this.epoch += 1;
     this.phase = 'loading';
-    if (info.role === 'companion') this.notice = { text: `Connected to ${this.engineName}.`, long: false };
+    if (info.role === 'companion')
+      this.notice = { text: `Connected to ${this.engineName}.`, long: false };
   }
 
   #take(settings: unknown): void {
@@ -255,7 +265,8 @@ export class Session implements Standing {
       if (was) this.client.changed();
     } catch (error) {
       // The device has just learnt it is not paired: ask it what it is now.
-      if (!again && error instanceof ApiError && error.code === 'not_paired') return this.#read(true);
+      if (!again && error instanceof ApiError && error.code === 'not_paired')
+        return this.#read(true);
       if (this.phase === 'app') {
         const was = this.away;
         this.checking = false;
@@ -322,4 +333,11 @@ export class Session implements Standing {
 }
 
 /** Settings' calls that change nothing. */
-const READS = new Set(['engine_info', 'settings_get', 'ai_view', 'devices_list', 'storage_info', 'activity_page']);
+const READS = new Set([
+  'engine_info',
+  'settings_get',
+  'ai_view',
+  'devices_list',
+  'storage_info',
+  'activity_page',
+]);

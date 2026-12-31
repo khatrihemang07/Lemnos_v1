@@ -2,8 +2,8 @@
 // ?mode=home|chat|quiet|away|empty|error|states &theme=dark|light &nav=rail &phone &pair=web|android
 import { mount } from 'svelte';
 import { createClient } from '../../lib/client/client';
-import Root from '../Root.svelte';
 import { paintRemembered } from '../lib/look';
+import Root from '../Root.svelte';
 import type { Mode } from './fake';
 import { fakeTransport } from './transport';
 
@@ -26,4 +26,7 @@ const fake = fakeTransport({
 if (q.get('mode') === 'away') fake.state.silent = false;
 fake.chats.play();
 Object.assign(window, { fake });
-mount(Root, { target: document.getElementById('root')!, props: { client: createClient(fake.transport) } });
+mount(Root, {
+  target: document.getElementById('root')!,
+  props: { client: createClient(fake.transport) },
+});

@@ -4,8 +4,8 @@ import { CONTRACT } from '../../lib/client/bindings';
 import type { DeviceInfo, Saved, Transport } from '../../lib/client/transport';
 import { CONTRACT as CHAT } from '../../modules/chat/types';
 import { fakeClient as activityFake } from '../activity/fake';
-import { fakeEngine } from '../settings/fake';
 import type { CoreSettings } from '../settings/engine';
+import { fakeEngine } from '../settings/fake';
 import { FakeClient, type Mode } from './fake';
 
 export type Options = {
@@ -16,7 +16,11 @@ export type Options = {
 };
 
 /** Settings' invented connections under the names the invented chats use. */
-const IDS: Record<string, string> = { work: 'claude-work', home: 'claude-personal', cmd: 'command' };
+const IDS: Record<string, string> = {
+  work: 'claude-work',
+  home: 'claude-personal',
+  cmd: 'command',
+};
 const theirs = (id: string) => Object.keys(IDS).find((k) => IDS[k] === id) ?? id;
 
 export function fakeTransport(options: Options = {}) {
@@ -66,7 +70,10 @@ export function fakeTransport(options: Options = {}) {
     if (method === 'modules_list')
       return [{ id: 'chat', name: 'Chat', status: { state: 'on' }, contract: state.chatContract }];
     if (method === 'settings_get' || method === 'settings_set') {
-      const held: CoreSettings = settings ?? { ...(await engine.call('settings_get', null)), ...options.settings };
+      const held: CoreSettings = settings ?? {
+        ...(await engine.call('settings_get', null)),
+        ...options.settings,
+      };
       settings = held;
       if (method === 'settings_set') Object.assign(held, (p as unknown as { patch: object }).patch);
       return { ...held };
@@ -83,10 +90,12 @@ export function fakeTransport(options: Options = {}) {
       return { message: typeof said === 'string' ? said : '', undo: null };
     }
     const id = (p as { id?: string }).id;
-    const out = await engine.call(method as 'ai_view', (id ? { ...p, id: theirs(id) } : params) as never);
+    const out = await engine.call(
+      method as 'ai_view',
+      (id ? { ...p, id: theirs(id) } : params) as never,
+    );
     const view = out as unknown as { connections?: { id: string }[] };
-    if (view?.connections)
-      for (const c of view.connections) c.id = IDS[c.id] ?? c.id;
+    if (view?.connections) for (const c of view.connections) c.id = IDS[c.id] ?? c.id;
     return out;
   }
 

@@ -91,8 +91,23 @@ describe('EngineClient', () => {
       profilesOf({
         tools: true,
         connections: [
-          { id: '1', name: 'Work', target: { kind: 'tool', tool: 'command_code', model: null, token_file: null }, models: ['a'], hasKey: false, status: { state: 'working' }, isDefault: true },
-          { id: '2', name: 'Own', target: { kind: 'endpoint', address: 'x', model: 'm' }, hasKey: true, status: { state: 'untested' }, isDefault: false },
+          {
+            id: '1',
+            name: 'Work',
+            target: { kind: 'tool', tool: 'command_code', model: null, token_file: null },
+            models: ['a'],
+            hasKey: false,
+            status: { state: 'working' },
+            isDefault: true,
+          },
+          {
+            id: '2',
+            name: 'Own',
+            target: { kind: 'endpoint', address: 'x', model: 'm' },
+            hasKey: true,
+            status: { state: 'untested' },
+            isDefault: false,
+          },
         ],
       }),
     ).toEqual([

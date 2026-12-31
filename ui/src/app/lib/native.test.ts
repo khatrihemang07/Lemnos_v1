@@ -18,7 +18,11 @@ describe('entries', () => {
     ).toEqual([
       { label: 'Open', enabled: true, id: 0 },
       {},
-      { label: 'Continue with', enabled: false, items: [{ label: 'Opus', enabled: true, checked: true, id: 1 }] },
+      {
+        label: 'Continue with',
+        enabled: false,
+        items: [{ label: 'Opus', enabled: true, checked: true, id: 1 }],
+      },
     ]);
     runs[1]!();
     expect(pick).toHaveBeenCalled();

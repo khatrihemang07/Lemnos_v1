@@ -27,7 +27,11 @@ const places = () =>
     .getAllByRole('button')
     .map((b) => b.textContent?.replace(/\d/g, '').trim() || b.getAttribute('aria-label'));
 const go = (name: string) =>
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Places' })).getByRole('button', { name: new RegExp(name) }));
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: 'Places' })).getByRole('button', {
+      name: new RegExp(name),
+    }),
+  );
 const heading = () => document.querySelector('h1')?.textContent;
 const methods = (fake: ReturnType<typeof fakeTransport>, method: string) =>
   fake.calls.filter((c) => c[0] === method).map((c) => c[1]);
@@ -38,9 +42,17 @@ describe('the five places', () => {
     await ready();
     expect(places()).toEqual(['Home', 'Chat', 'Activity', 'Analysis', 'Settings']);
     await go('Activity');
-    await vi.waitFor(() => expect(methods(fake, 'module_query')).toContainEqual(expect.objectContaining({ module: 'chat', name: 'activity' })));
+    await vi.waitFor(() =>
+      expect(methods(fake, 'module_query')).toContainEqual(
+        expect.objectContaining({ module: 'chat', name: 'activity' }),
+      ),
+    );
     await go('Analysis');
-    await vi.waitFor(() => expect(methods(fake, 'module_query')).toContainEqual(expect.objectContaining({ name: 'analysis' })));
+    await vi.waitFor(() =>
+      expect(methods(fake, 'module_query')).toContainEqual(
+        expect.objectContaining({ name: 'analysis' }),
+      ),
+    );
     await fireEvent.keyDown(document.body, { key: '5', code: 'Digit5', metaKey: true });
     expect(await screen.findByRole('searchbox', { name: 'Find a setting' })).toBeTruthy();
   });
@@ -53,7 +65,9 @@ describe('the five places', () => {
 
 describe('settings take effect', () => {
   it('rail, theme, text size and reduced motion', async () => {
-    open({ settings: { navigation: 'rail', theme: 'light', textSize: 'large', reduceMotion: true } });
+    open({
+      settings: { navigation: 'rail', theme: 'light', textSize: 'large', reduceMotion: true },
+    });
     await ready();
     expect(document.querySelector('.lm')!.classList.contains('rail')).toBe(true);
     const root = document.documentElement.dataset;
@@ -69,14 +83,22 @@ describe('settings take effect', () => {
     await fireEvent.contextMenu(screen.getAllByText('A page for my reading list')[0]!);
     await fireEvent.click(await screen.findByRole('menuitem', { name: /Stop/ }));
     expect(methods(fake, 'module_act')).toEqual([]);
-    await fireEvent.click(within(screen.getByRole('dialog', { name: 'Stop this chat?' })).getByRole('button', { name: 'Stop' }));
-    await vi.waitFor(() => expect(methods(fake, 'module_act')).toContainEqual(expect.objectContaining({ name: 'stop' })));
+    await fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Stop this chat?' })).getByRole('button', {
+        name: 'Stop',
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(methods(fake, 'module_act')).toContainEqual(expect.objectContaining({ name: 'stop' })),
+    );
   });
   it('saves the theme through the engine', async () => {
     const { fake } = open();
     await ready();
     await fireEvent.keyDown(document.body, { key: '∂', code: 'KeyD', altKey: true });
-    await vi.waitFor(() => expect(methods(fake, 'settings_set')).toEqual([{ patch: { theme: 'light' } }]));
+    await vi.waitFor(() =>
+      expect(methods(fake, 'settings_set')).toEqual([{ patch: { theme: 'light' } }]),
+    );
   });
 });
 
@@ -114,7 +136,11 @@ describe('connecting', () => {
     await ready();
     Object.assign(fake.device, { role: 'none', removed: true, canPair: true });
     fake.tell();
-    expect(await screen.findByText(/This device was removed from Sam’s MacBook\. Its saved copy has been erased\./)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /This device was removed from Sam’s MacBook\. Its saved copy has been erased\./,
+      ),
+    ).toBeTruthy();
   });
   it('offers a phone with samples a Mac, and can keep them', async () => {
     open({ device: { platform: 'android', role: 'samples', canPair: true } });
@@ -220,6 +246,10 @@ describe('links', () => {
     await ready();
     await fireEvent.click(screen.getAllByText(/nightly export/)[0]!);
     await fireEvent.click(await screen.findByRole('link', { name: 'The guide' }));
-    expect(opened).toHaveBeenCalledWith('https://example.org/guide', '_blank', 'noopener,noreferrer');
+    expect(opened).toHaveBeenCalledWith(
+      'https://example.org/guide',
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 });

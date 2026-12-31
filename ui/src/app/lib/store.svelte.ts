@@ -1,7 +1,8 @@
 // What the screens know of the engine. It asks again after each change, and for a chat it
 // already holds it asks only for what is newer than its `rev`.
-import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
+
 import { busy } from './actions';
+import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
 import { merge } from './conversation';
 
 const DRAFTS = 'lemnos-drafts';

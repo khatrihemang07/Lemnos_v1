@@ -1,10 +1,10 @@
 // Where the user is and what is open. Every screen acts through this, so the Mac and the phone
 // do the same things.
 import { getContext, setContext } from 'svelte';
-import { chatItems, taker } from './actions';
 import type { CoreSettings } from '../settings/engine';
-import { haptic } from './host';
+import { chatItems, taker } from './actions';
 import type { Acts, ChatRow, Client, MenuItem, Profile } from './contract';
+import { haptic } from './host';
 import { Store } from './store.svelte';
 
 export type Place = 'home' | 'chat' | 'activity' | 'analysis' | 'settings';
@@ -237,7 +237,10 @@ export class Shell {
 
   stop(id: string): void {
     this.#sure('Stop this chat?', 'What was done so far is kept.', 'Stop', async () => {
-      if ((await this.run('stop', { chat: id })) === undefined && this.store.row(id)?.state === 'working')
+      if (
+        (await this.run('stop', { chat: id })) === undefined &&
+        this.store.row(id)?.state === 'working'
+      )
         return;
       haptic('done');
       this.say('Stopped. What was done is kept.');

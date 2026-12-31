@@ -6,11 +6,14 @@
 
   let { chat, asks }: { chat: ChatRow; asks: NonNullable<ChatRow['asks']> } = $props();
   const shell = useShell();
-  /** The labels chosen and the own words, for each question. */
-  let picks = $state<string[][]>(untrack(() => asks.questions.map(() => [])));
-  let words = $state<string[]>(untrack(() => asks.questions.map(() => '')));
+  /** The labels chosen and the own words, for each question. Kept by the shell, so that they are
+      still there after another chat or layout. */
+  const key = untrack(() => `${chat.id} ${asks.id}`);
+  const fresh = $state(untrack(() => ({ picks: asks.questions.map((): string[] => []), words: asks.questions.map(() => '') })));
+  const draft = shell.asking.get(key) ?? fresh;
+  shell.asking.set(key, draft);
   let sending = $state(false);
-  const answers = $derived(picks.map((p, i) => (words[i]?.trim() ? [...p, words[i]!.trim()] : p)));
+  const answers = $derived(draft.picks.map((p, i) => (draft.words[i]?.trim() ? [...p, draft.words[i]!.trim()] : p)));
   const ready = $derived(answers.every((a) => a.length) && !shell.away && !sending);
   /** The question the number keys choose in: a single choice moves on to the next. */
   let current = $state(0);
@@ -19,16 +22,16 @@
     if (shell.away || sending) return;
     if (asks.questions[i]!.multi) {
       current = i;
-      picks[i] = picks[i]!.includes(label) ? picks[i]!.filter((x) => x !== label) : [...picks[i]!, label];
+      draft.picks[i] = draft.picks[i]!.includes(label) ? draft.picks[i]!.filter((x) => x !== label) : [...draft.picks[i]!, label];
     } else {
-      picks[i] = [label];
-      words[i] = '';
+      draft.picks[i] = [label];
+      draft.words[i] = '';
       current = Math.min(i + 1, asks.questions.length - 1);
     }
   }
   function own(i: number, text: string) {
-    words[i] = text;
-    if (!asks.questions[i]!.multi && text.trim()) picks[i] = [];
+    draft.words[i] = text;
+    if (!asks.questions[i]!.multi && text.trim()) draft.picks[i] = [];
   }
   async function answer() {
     if (!ready) return;
@@ -38,7 +41,7 @@
     if (!(await shell.run('answer', { chat: chat.id, id, answers: $state.snapshot(answers) }))) {
       shell.answered.delete(id);
       sending = false;
-    }
+    } else shell.asking.delete(key);
   }
   function keys(e: KeyboardEvent) {
     if (shell.phone || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
@@ -70,9 +73,12 @@
     return () =>
       // Once everything has been read, not only the list.
       void Promise.resolve().then(() => shell.store.refresh()).then(() => {
-        if (shell.answered.has(id) || shell.store.row(at)?.asks?.id === id) return;
+        if (shell.store.row(at)?.asks?.id === id) return;
+        shell.asking.delete(`${at} ${id}`);
+        if (shell.answered.has(id)) return;
+        // Stopped or withdrawn leaves the same steps, saying it was not answered.
         const steps = shell.store.views[at]?.steps ?? [];
-        if (shell.store.row(at)?.state === 'working' && steps.some((s) => s.key.startsWith(`ask:${id}:`)))
+        if (shell.store.row(at)?.state === 'working' && steps.some((s) => s.key.startsWith(`ask:${id}:`) && !s.label.endsWith(' Not answered')))
           shell.say('Answered on another device.');
       });
   });
@@ -88,14 +94,14 @@
       {#if q.multi}<p class="header">Choose one or more</p>{/if}
       <div role={q.multi ? undefined : 'radiogroup'} aria-label={q.multi ? undefined : q.question}>
         {#each q.options as o, j (o.label)}
-          <button class="option" role={q.multi ? 'checkbox' : 'radio'} aria-checked={picks[i]!.includes(o.label)} disabled={shell.away || sending} onclick={() => choose(i, o.label)}>
+          <button class="option" role={q.multi ? 'checkbox' : 'radio'} aria-checked={draft.picks[i]!.includes(o.label)} disabled={shell.away || sending} onclick={() => choose(i, o.label)}>
             <i class="mark" class:multi={q.multi}></i>
             <span class="words"><span>{o.label}</span>{#if o.description}<small>{o.description}</small>{/if}</span>
             {#if !shell.phone && i === current && j < 9}<span class="k" aria-hidden="true">{j + 1}</span>{/if}
           </button>
         {/each}
       </div>
-      <input class="own" aria-label="Answer in your own words" placeholder="Or answer in your own words" value={words[i]} disabled={shell.away || sending} oninput={(e) => own(i, e.currentTarget.value)} />
+      <input class="own" aria-label="Answer in your own words" placeholder="Or answer in your own words" value={draft.words[i]} disabled={shell.away || sending} oninput={(e) => own(i, e.currentTarget.value)} />
     </div>
   {/each}
   <div class="end">

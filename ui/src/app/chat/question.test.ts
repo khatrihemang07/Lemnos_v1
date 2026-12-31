@@ -73,11 +73,47 @@ describe('the keys on the Mac', () => {
       'false',
     );
   });
+  it('does not say so when the question was withdrawn', async () => {
+    const c = await open();
+    const asks = (await row(c)).asks!;
+    // No answers is what a withdrawn question leaves, with the work going on.
+    await c.act('answer', { chat: 'breakfast', id: asks.id, answers: [] });
+    await screen.findByText('Which day should the breakfast be? Not answered');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('Answered on another device.')).toBeNull();
+  });
   it('says so when another device answered first', async () => {
     const c = await open();
     const asks = (await row(c)).asks!;
     await c.act('answer', { chat: 'breakfast', id: asks.id, answers: [['Tuesday'], ['Fruit']] });
     await screen.findByText('Answered on another device.');
+  });
+});
+
+describe('an unsent answer', () => {
+  it('is still there after another chat', async () => {
+    await open();
+    await fireEvent.click(screen.getByRole('radio', { name: /Thursday/ }));
+    await fireEvent.input(screen.getAllByRole('textbox', { name: /own words/ })[1]!, {
+      target: { value: 'Juice' },
+    });
+    const go = (name: string) =>
+      fireEvent.click(
+        [...document.querySelectorAll<HTMLElement>('.item')].find((r) =>
+          r.textContent?.includes(name),
+        )!,
+      );
+    const other = [...document.querySelectorAll<HTMLElement>('.item')].find(
+      (r) => !r.textContent?.includes(TITLE),
+    )!;
+    await fireEvent.click(other);
+    await vi.waitFor(() => expect(screen.queryByRole('radio', { name: /Thursday/ })).toBeNull());
+    await go(TITLE);
+    const radio = await screen.findByRole('radio', { name: /Thursday/ });
+    expect(radio.getAttribute('aria-checked')).toBe('true');
+    expect(
+      screen.getAllByRole<HTMLInputElement>('textbox', { name: /own words/ })[1]!.value,
+    ).toBe('Juice');
   });
 });
 

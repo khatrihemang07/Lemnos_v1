@@ -104,6 +104,8 @@ export class Shell {
   archive = $state(false);
   /** Questions this device has answered. */
   answered = new Set<string>();
+  /** What is chosen and written for a question not yet answered, by chat and question. */
+  asking = new Map<string, { picks: string[][]; words: string[] }>();
   wide = $state(false);
   #toast: ReturnType<typeof setTimeout> | undefined;
 

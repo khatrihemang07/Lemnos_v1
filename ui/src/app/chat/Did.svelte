@@ -4,7 +4,7 @@
   import { reported } from '../lib/conversation';
   import Icon, { type IconName } from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { duration, HARNESS } from '../lib/words';
+  import { counting, duration, HARNESS } from '../lib/words';
 
   let { run, steps, total = false }: { run?: RunRow; steps: Step[]; total?: boolean } = $props();
   const shell = useShell();
@@ -17,8 +17,8 @@
   };
   const files = $derived(reported(steps, run));
   const count = $derived(Math.max(steps.length, run?.steps ?? 0));
-  const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);
-  const ms = $derived(run ? (run.ended ?? shell.store.now) - run.began : 0);
+  const took = (s: Step) => (s.ended ? duration(s.ended - s.began) : counting(shell.store.now - s.began));
+  const all = $derived(!run ? '' : run.ended ? duration(run.ended - run.began) : counting(shell.store.now - run.began));
   const cost = $derived(
     run?.usage?.usd === undefined
       ? 'cost not reported'
@@ -35,7 +35,7 @@
 {/snippet}
 
 <p class="sub">
-  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{count} {count === 1 ? 'step' : 'steps'}{#if total}{' '}· {duration(ms)}{/if} · {cost}
+  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{count} {count === 1 ? 'step' : 'steps'}{#if total}{' '}· {all}{/if} · {cost}
 </p>
 <h3>Steps</h3>
 {#if steps.length}

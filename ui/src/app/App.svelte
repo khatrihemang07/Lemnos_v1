@@ -10,7 +10,7 @@
   import PhoneChat from './chat/PhoneChat.svelte';
   import PhoneList from './chat/PhoneList.svelte';
   import Actions from './frame/Actions.svelte';
-  import { itemsFor } from './frame/context';
+  import { itemsFor, keepSelection, selectionHolder } from './frame/context';
   import Dialog from './frame/Dialog.svelte';
   import Dock from './frame/Dock.svelte';
   import { keyboard } from './frame/keys';
@@ -27,6 +27,7 @@
   import { carried } from './lib/carry';
   import type { Client } from './lib/contract';
   import { SMALL } from './lib/host';
+  import { railFits, tight } from './lib/layout';
   import { localPrefs } from './lib/prefs.svelte';
   import { PLACES, type Place, type Prefs, provideShell, Shell } from './lib/shell.svelte';
   import type { CoreSettings, Engine } from './settings/engine';
@@ -89,13 +90,18 @@
   // The Mac app draws its traffic lights over the page.
   const native = untrack(() => !isPhone && client.device().kind === 'mac');
   let app = $state<HTMLDivElement>();
+  /** The rail as chosen, unless the window is too small for it: the dock then stands in. */
+  let rail = $state(false);
+  let narrow = $state(false);
   function measure() {
     if (isPhone) return;
     const m = Math.max(24, Math.min(72, innerWidth * 0.04));
-    shell.wide = Math.min(1520, innerWidth - (shell.nav === 'rail' ? 168 : 0) - 2 * m) >= 1240;
+    rail = shell.nav === 'rail' && railFits(innerWidth, prefs.settings.textSize);
+    narrow = tight(innerWidth, rail);
+    shell.wide = Math.min(1520, innerWidth - (rail ? 168 : 0) - 2 * m) >= 1240;
   }
   $effect(() => {
-    void shell.nav;
+    void [shell.nav, prefs.settings.textSize];
     measure();
   });
 
@@ -153,7 +159,7 @@
   }
   function menuKey(e: KeyboardEvent) {
     if (!(e.shiftKey && e.key === 'F10') && e.key !== 'ContextMenu') return;
-    const at = document.querySelector('.row.sel') ?? (e.target as Element);
+    const at = selectionHolder() ?? document.querySelector('.row.sel') ?? (e.target as Element);
     const found = itemsFor(shell, at);
     if (!found) return;
     e.preventDefault();
@@ -179,6 +185,7 @@
     void notices?.opened().then((chat) => chat != null && byNotice(chat));
 
     const off = isPhone ? undefined : keyboard(shell, () => places);
+    const unpick = keepSelection(window);
     // The width of a thin scrollbar, so that columns that scroll keep the same text edge.
     const probe = document.body.appendChild(document.createElement('div'));
     probe.style.cssText = 'position:absolute;width:99px;overflow:scroll;scrollbar-width:thin';
@@ -187,6 +194,7 @@
     return () => {
       work.stop();
       off?.();
+      unpick();
       tapped?.();
       notices?.shown(null);
     };
@@ -202,7 +210,7 @@
   {:else if shell.place === 'analysis'}
     <Analysis {client} {phone} />
   {:else if engine}
-    <Settings {client} {engine} {phone} {toast} {onsettings} onconnect={prefs.connect} start={shell.section} />
+    <Settings {client} {engine} {phone} {toast} ask={(a) => (shell.ask = a)} {onsettings} onconnect={prefs.connect} start={shell.section} />
   {/if}
 {/snippet}
 
@@ -211,7 +219,8 @@
   class="lm"
   class:mac={!isPhone}
   class:phone={isPhone}
-  class:rail={!isPhone && shell.nav === 'rail'}
+  class:rail={rail}
+  class:tight={narrow}
   class:wide={shell.wide}
   class:native={native}
   class:web={!isPhone && client.device().kind === 'browser'}
@@ -277,7 +286,7 @@
   .phone { position: fixed; left: var(--safe-left); right: var(--safe-right); top: 0; height: calc(100dvh - var(--keyboard)); overflow: clip; transform: translateZ(0); }
   /* `clip`, not `hidden`: a box that only hides can still be scrolled by giving something in it
      the focus, which would carry the banner's first line under the clock. */
-  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom)); overflow: clip; display: flex; flex-direction: column; }
+  .mod { position: absolute; inset: 0 0 calc(80px + var(--safe-bottom) + var(--toast, 0px)); overflow: clip; display: flex; flex-direction: column; }
   .mod .banner-top { flex: none; padding-top: calc(var(--safe-top) + 8px); }
   .mod .fill { position: relative; flex: 1; min-height: 0; }
   .mod .fill.under :global(.lm-scroll) { top: 0; }
@@ -286,5 +295,7 @@
   .stage .screen.off { display: flex; flex-direction: column; }
   .stage .screen.off > :global(.note) { margin: 12px var(--m) 0; }
   .stage .screen.off .fill { position: relative; flex: 1; min-height: 0; }
-  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; }
+  /* Covered, so that what scrolls does not run under the window's buttons. */
+  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; background: var(--ground); }
+  .rail .drag { background: linear-gradient(90deg, var(--plane) 168px, var(--ground) 168px); }
 </style>

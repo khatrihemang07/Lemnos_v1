@@ -619,6 +619,18 @@
 .ac-mac.ac-root .ac-chips .ac-btn {
   height: 36px;
 }
+.tight .ac-mac .ac-name {
+  grid-area: 1 / 2 / 2 / -1;
+}
+.tight .ac-mac .ac-chips {
+  grid-area: 2 / 2;
+  justify-self: start;
+  margin: 0 0 16px;
+}
+.tight .ac-mac .ac-search {
+  grid-area: 2 / 3 / 3 / -1;
+  margin: 0 0 16px 8px;
+}
 .ac-mac .ac-body {
   grid-area: 3 / 1 / 4 / -1;
   grid-template-columns: var(--list) minmax(0, 1fr);

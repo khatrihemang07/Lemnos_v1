@@ -465,7 +465,8 @@ fn median(mut times: Vec<i64>) -> Option<i64> {
 /// The sums of an analysis as its runs are added.
 #[derive(Default)]
 struct Sums {
-    by_day: Vec<(BTreeMap<Harness, f64>, u32)>,
+    /// Without their dates, which `finish` gives them.
+    by_day: Vec<Day>,
     /// The one day looked at closely, counted as in `by_day`.
     chosen: Option<usize>,
     tallies: BTreeMap<Harness, Tally>,
@@ -488,9 +489,12 @@ impl Sums {
             return;
         };
         if let Some(of_day) = self.by_day.get_mut(index) {
-            of_day.1 += 1;
+            of_day.runs += 1;
+            *of_day.runs_by.entry(run.harness).or_insert(0) += 1;
             if let Some(cost) = cost {
-                *of_day.0.entry(run.harness).or_insert(0.0) += cost;
+                *of_day.by_harness.entry(run.harness).or_insert(0.0) += cost;
+            } else {
+                *of_day.unpriced_by.entry(run.harness).or_insert(0) += 1;
             }
         }
         if let Some(cost) = cost {
@@ -544,11 +548,10 @@ impl Sums {
         failures.sort_by_key(|f| std::cmp::Reverse(f.runs));
         let days = (first..)
             .zip(self.by_day)
-            .map(|(day, (by_harness, runs))| {
+            .map(|(day, sums)| {
                 Ok(Day {
                     day: date(db, day)?,
-                    by_harness,
-                    runs,
+                    ..sums
                 })
             })
             .collect::<rusqlite::Result<_>>()?;

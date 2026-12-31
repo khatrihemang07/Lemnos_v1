@@ -166,12 +166,12 @@ pre {
   --body: 88px;
   --bottom: 32px;
   --list-w: 280px;
-  --list: min(var(--list-w), var(--frame) - 520px);
+  --list: max(220px, min(var(--list-w), var(--frame) - 520px));
   --gap: 40px;
   --body-size: 14px;
 }
 .lm.mac.wide {
-  --list: min(var(--list-w), var(--frame) - 860px);
+  --list: max(220px, min(var(--list-w), var(--frame) - 860px));
 }
 .lm.mac.rail {
   --vw: calc(100vw - 168px);

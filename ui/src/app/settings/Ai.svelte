@@ -7,13 +7,14 @@
   import Sheet from '../activity/Sheet.svelte';
   import type { MenuItem } from '../lib/contract';
   import type { AiConnection, AiTool } from './engine';
+  import type { Ask } from '../lib/shell.svelte';
   import { accountLine, type ProfileErrors, type ProfileForm, profileProblems } from './logic';
   import type { Model } from './model.svelte';
   import { CHIPS, modelName } from '../lib/models';
   import ModelList from './ModelList.svelte';
   import RenameSheet from './RenameSheet.svelte';
 
-  let { model, phone, lit }: { model: Model; phone: boolean; lit: string | null } = $props();
+  let { model, phone, lit, ask }: { model: Model; phone: boolean; lit: string | null; ask: (a: Ask) => void } = $props();
 
   const TOOLS: [AiTool, string][] = [['claude', 'Claude'], ['codex', 'Codex'], ['command_code', 'Command Code']];
   const menu = menus(() => model.client);
@@ -56,6 +57,17 @@
       model.ai = await model.engine.call('ai_default_set', { id: c.id });
     });
     await focus(`test-${c.id}`);
+  }
+  /** The key and the profile cannot be got back, so it is asked first. */
+  function askRemove(c: AiConnection) {
+    // The engine gives the default to the first that is left.
+    const next = c.isDefault ? all.find((x) => x.id !== c.id) : undefined;
+    const text = [
+      c.hasKey && 'Its key is deleted from this Mac.',
+      'Its chats stay. Give them to another AI to carry on.',
+      next && `${next.name} becomes the default.`,
+    ];
+    ask({ title: `Remove ${c.name}?`, text: text.filter(Boolean).join(' '), confirm: 'Remove', danger: true, run: () => void remove(c) });
   }
   async function remove(c: AiConnection) {
     await model.attempt(async () => {
@@ -121,7 +133,7 @@
                   token_file: second && f.account === 'token' ? f.path.trim() : null,
                   config_folder: second && f.account === 'folder' ? f.path.trim() : null,
                 },
-          key: f.harness === 'address' ? f.key.trim() : null,
+          key: f.harness === 'address' ? f.key.trim() || null : null,
         },
       });
       // The key leaves memory with the form.
@@ -141,7 +153,7 @@
       { label: 'Make default', off: c.isDefault, run: () => void makeDefault(c) },
       { label: 'Rename', run: () => (renaming = c.id) },
       '-',
-      { label: 'Remove', danger: true, off: c.isDefault, run: () => void remove(c) },
+      { label: 'Remove', danger: true, run: () => askRemove(c) },
     ];
   }
   function more(e: MouseEvent, c: AiConnection) {
@@ -191,8 +203,8 @@
     {@render field('name', 'Name', f.harness === 'address' ? 'My server' : 'Claude school')}
     {#if f.harness === 'address'}
       {@render field('url', 'Address', 'https://example.com/v1', 'url')}
-      {@render field('key', 'Key', 'Paste the key', 'password')}
-      <p class="se-help">The key stays on this Mac. It only answers: it cannot change files or run commands.</p>
+      {@render field('key', 'Key (optional)', 'Only if the server asks for one', 'password')}
+      <p class="se-help">A key stays on this Mac. It only answers: it cannot change files or run commands.</p>
     {:else if f.harness === 'claude'}
       {@render radios('account', 'Account', 'se-seg se-wrap', [['own', "This Mac's sign-in"], ['token', 'Token file'], ['folder', 'Config folder']], f.account, (v) => (f.account = v as ProfileForm['account']))}
       {#if f.account === 'token'}
@@ -277,17 +289,18 @@
 {#if sheeted}
   {@const c = sheeted}
   <Sheet title={c.name} {phone} onclose={() => (chosen = null)}>
+    <!-- Each acts before it closes the sheet: `c` is gone with it. -->
     <div class="se-sheet se-prof">
       {#if c.target.kind === 'tool' && modelsOf(c).length > CHIPS}
-        <button class="se-btn se-wide" aria-haspopup="dialog" onclick={() => { chosen = null; picking = c.id; }}>Model: {modelName(modelOf(c))}</button>
+        <button class="se-btn se-wide" aria-haspopup="dialog" onclick={() => { picking = c.id; chosen = null; }}>Model: {modelName(modelOf(c))}</button>
       {:else if c.target.kind === 'tool' && modelsOf(c).length}
         {@render radios('pm', `Model for ${c.name}`, 'se-radios', modelsOf(c).map((m) => [m, modelName(m)]), modelOf(c), (m) => void save(c, { model: m }))}
       {/if}
-      <button class="se-btn se-wide" disabled={c.isDefault} onclick={() => { chosen = null; void makeDefault(c); }}>{c.isDefault ? 'This is the default' : 'Make default'}</button>
+      <button class="se-btn se-wide" disabled={c.isDefault} onclick={() => { void makeDefault(c); chosen = null; }}>{c.isDefault ? 'This is the default' : 'Make default'}</button>
       <button class="se-btn se-wide" aria-disabled={testing[c.id] || undefined} onclick={() => test(c)}>{testing[c.id] ? 'Testing' : c.status.state === 'working' ? 'Works' : 'Test'}</button>
       {#if c.status.state === 'failed'}<p class="se-bad" role="alert">{c.status.reason}</p>{/if}
-      <button class="se-btn se-wide" onclick={() => { chosen = null; renaming = c.id; }}>Rename</button>
-      <button class="se-btn se-wide se-danger" disabled={c.isDefault} onclick={() => { chosen = null; void remove(c); }}>Remove</button>
+      <button class="se-btn se-wide" onclick={() => { renaming = c.id; chosen = null; }}>Rename</button>
+      <button class="se-btn se-wide se-danger" onclick={() => { askRemove(c); chosen = null; }}>Remove</button>
     </div>
   </Sheet>
 {/if}

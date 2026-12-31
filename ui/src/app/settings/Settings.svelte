@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Ask } from '../lib/shell.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import Screen from '../activity/Screen.svelte';
   import { carried } from '../lib/carry';
@@ -21,6 +22,7 @@
     engine,
     phone = client.device().kind === 'android',
     toast = () => {},
+    ask = () => {},
     onsettings = () => {},
     onconnect,
     start,
@@ -29,6 +31,8 @@
     engine: Engine;
     phone?: boolean;
     toast?: Toast;
+    /** The frame's shared question. */
+    ask?: (a: Ask) => void;
     /** The frame applies theme, text size, motion and navigation. */
     onsettings?: (s: CoreSettings) => void;
     /** A phone with its own samples is offered a Mac. */
@@ -299,7 +303,7 @@
       </div>
     </section>
   {:else if id === 'ai'}
-    <Ai {model} {phone} {lit} />
+    <Ai {model} {phone} {lit} {ask} />
     {@render access(phone ? '' : 'se-narrow')}
   {:else if id === 'devices'}
     <Devices {model} {phone} {lit} {onconnect} />

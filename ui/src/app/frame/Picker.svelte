@@ -12,7 +12,7 @@
   const list = $derived(
     shell.store.profiles
       .flatMap((p) => named(p.models).map((m) => ({ p, model: m.id, label: m.name, full: m.full })))
-      .filter((x) => (x.p.name + x.model).toLowerCase().replace(/\s/g, '').includes(typed)),
+      .filter((x) => (x.p.name + (x.model || x.label)).toLowerCase().replace(/\s/g, '').includes(typed)),
   );
   let r = $state(0);
   let el = $state<HTMLDivElement>();

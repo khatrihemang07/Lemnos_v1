@@ -46,7 +46,7 @@ export function chatItems(chat: ChatRow, at: At, does: Does): MenuItem[] {
         off: stuck && p.id === chat.profile,
         sub: named(p.models).map(({ id: model, name, full }) => ({
           label: full ?? name,
-          run: () => does.act('giveTo', { chat: id, profile: p.id, model }),
+          run: () => does.act('giveTo', { chat: id, profile: p.id, model: model || undefined }),
         })),
       })),
     });

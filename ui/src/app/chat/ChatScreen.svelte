@@ -6,7 +6,7 @@
   import { busy } from '../lib/actions';
   import Icon from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, COLOR, duration, HARNESS, headerState, status } from '../lib/words';
+  import { clock, COLOR, counting, HARNESS, headerState, status } from '../lib/words';
   import Did from './Did.svelte';
   import Side from './Side.svelte';
   import Talk from './Talk.svelte';
@@ -85,7 +85,7 @@
         {#if shell.away}
           <div class="status"><span>Your Mac is away. You can read, not send.{#if shell.store.device.savedAt}{' '}{keeps(shell.store.device) ? 'Saved' : 'Last read'} {clock(shell.store.device.savedAt)}.{/if}</span></div>
         {:else if chat && chat.state === 'working'}
-          <div class="status"><span>{HARNESS[chat.harness]} is working, {duration(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
+          <div class="status"><span>{HARNESS[chat.harness]} is working, {counting(shell.store.now - (chat.began ?? shell.store.now))}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'queued'}
           <div class="status"><span>{status(chat).text}{#if chat.queuePlace}, number {chat.queuePlace} in line{/if}</span><button class="btn" onclick={() => shell.stop(chat.id)}>Stop <span class="k">⌥.</span></button></div>
         {:else if chat && chat.state === 'waiting'}
@@ -116,6 +116,9 @@
   .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
   :global(.lm.mac) .chead .btn { height: 36px; }
+  /* The title has the line to itself; who and how it stands go under it, in the header's margin. */
+  :global(.lm.tight) .chead { position: relative; }
+  :global(.lm.tight) .state { position: absolute; left: 0; top: var(--line-h); font-size: 13px; line-height: 20px; }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }

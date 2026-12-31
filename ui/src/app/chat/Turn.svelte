@@ -5,7 +5,7 @@
   import type { ChatRow, Step } from '../lib/contract';
   import { isShort, liveStep, type Turn } from '../lib/conversation';
   import { useShell } from '../lib/shell.svelte';
-  import { clock, duration } from '../lib/words';
+  import { clock, counting, duration } from '../lib/words';
   import Files from './Files.svelte';
   import Markdown from './Markdown.svelte';
 
@@ -18,7 +18,7 @@
   const running = $derived(liveStep(turn.steps));
   const now = $derived(running?.step);
   const before = $derived(turn.steps.filter((s) => s.state !== 'working').slice(-2));
-  const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);
+  const took = (s: Step) => (s.ended ? duration(s.ended - s.began) : counting(shell.store.now - s.began));
   const stuck = $derived(tail && (chat.state === 'limited' || chat.state === 'waiting'));
   const reason = $derived((tail ? chat.reason : undefined) ?? (run?.outcome === 'working' ? undefined : run?.reason));
   const bad = $derived(run?.outcome === 'failed' || run?.outcome === 'limited' || run?.outcome === 'interrupted' || (tail && (chat.state === 'failed' || chat.state === 'limited')));
@@ -60,7 +60,7 @@
     {#if live && shell.phone}
       <div class="liveb">
         <b>{running?.label ?? chat.step ?? 'Working'}</b>
-        <small>{#if now}{took(now)} on this step,{' '}{/if}{duration(shell.store.now - run!.began)} in all</small>
+        <small>{#if now}{took(now)} on this step,{' '}{/if}{counting(shell.store.now - run!.began)} in all</small>
         <div class="segs" role="img" aria-label="{before.length} steps done">
           {#each { length: Math.min(10, count) } as _, i (i)}<i></i>{/each}
         </div>

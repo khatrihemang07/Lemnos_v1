@@ -121,7 +121,6 @@ export function keyboard(shell: Shell, places: () => [Place, string, number][]) 
         const rows = homeList(groups(shell.store.rows), shell.find, shell.away);
         const i = rows.findIndex((r) => r.id === shell.sel) + ud;
         if (i < rows.length) shell.sel = i < 0 ? null : rows[i]!.id;
-        queueMicrotask(() => $('.row.sel')?.scrollIntoView?.({ block: 'nearest' }));
         return;
       }
       if (at >= 0) {

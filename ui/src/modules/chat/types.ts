@@ -63,6 +63,8 @@ export type Day = {
 	day: string,
 	byHarness: Partial<{ [key in Harness]: number | null }>,
 	runs: number,
+	runsBy: Partial<{ [key in Harness]: number }>,
+	unpricedBy: Partial<{ [key in Harness]: number }>,
 };
 
 export type Failure = {
@@ -216,4 +218,4 @@ export type ChatActs = {
 	export: { input: Record<string, never> };
 };
 
-export const CONTRACT = "d54d2542ee16";
+export const CONTRACT = "35ea8407f110";

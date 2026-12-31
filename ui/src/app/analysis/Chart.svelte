@@ -1,9 +1,9 @@
 <!-- Cost by day, stacked by AI. A day is picked by press, arrows, or a sideways drag. -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { dayName, HARNESS_NAMES, usd } from '../activity/format';
+  import { dayName, HARNESS_NAMES } from '../activity/format';
   import type { Harness } from '../lib/contract';
-  import { COLOR, type Day, dayLabel, dayTime, niceScale, ORDER, total } from './logic';
+  import { COLOR, type Day, dayLabel, dayTime, niceScale, ORDER, spent, total } from './logic';
 
   let {
     days,
@@ -168,7 +168,7 @@
         <g class="an-day" class:an-on={b.on} class:an-off={!b.on && !!picked} role="button" data-day={b.day} tabindex={b.tab} aria-pressed={b.on} aria-label={dayLabel(b, estimated, now)} onclick={() => !swallow && onpick(b.day)} onkeydown={(e) => onkeydown(e, i)}>
           <rect class="an-hit" x={b.x0} y="0" width={slot} {height} />
           <g class:an-grow={grow} style="transform-origin:0 {T + H}px">
-            {#each b.segments as s (s.h)}<path style="fill:var({COLOR[s.h]})" d={s.d}><title>{HARNESS_NAMES[s.h]} {usd(b.byHarness[s.h] ?? 0)}</title></path>{/each}
+            {#each b.segments as s (s.h)}<path style="fill:var({COLOR[s.h]})" d={s.d}><title>{HARNESS_NAMES[s.h]} {spent(b, s.h)}</title></path>{/each}
           </g>
           {#if b.label}
             <text class="an-x" x={b.cx} y={T + H + 17}>{b.top}</text>

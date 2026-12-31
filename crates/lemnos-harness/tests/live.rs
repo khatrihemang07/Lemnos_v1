@@ -4,12 +4,13 @@
 
 mod support;
 
-use std::sync::mpsc::Receiver;
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use lemnos_harness::{
-    Ending, Harness, Harnesses, RunEvent, RunHandle, RunRequest, Runner, StepState,
+    Ending, Harness, Harnesses, OwnTurn, RunEvent, RunHandle, RunRequest, Runner, StepState,
 };
 use support::{World, answers, drain, ended, read, session, start, steps, usage};
 
@@ -70,6 +71,18 @@ while read -r line; do
     *helper*) echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t"}]}'; say later; result success;;
     *grumble*) echo 'Error: not logged in' >&2; say ok; result success;;
     *crash*) kill $mine; exit 7;;
+    *wake*) say hello; result success; sleep 0.3
+      echo '{"type":"system","subtype":"task_started","task_id":"t1","task_type":"local_bash","description":"Sleep, then say ready"}'
+      echo '{"type":"system","subtype":"task_notification","task_id":"t1","status":"completed"}'
+      echo '{"type":"system","subtype":"init","session_id":"s-1","model":"invented"}'
+      say "it is ready"
+      case $line in
+      *wakeheld*) read -r more; started "$(id_of "$more")"; say both; result success;;
+      *wakeasks*) echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Tea or coffee?","options":[{"label":"Tea"},{"label":"Coffee"}],"multiSelect":false}]}}}'
+        read -r reply; result success;;
+      *wakelong*) ;;
+      *) echo '{"type":"result","subtype":"success","session_id":"s-1","origin":{"kind":"task-notification"},"usage":{"input_tokens":1,"output_tokens":1}}';;
+      esac;;
     *leave*) say bye; result success; kill $mine; exit 0;;
     *serve*) echo '{"type":"assistant","session_id":"s-1","message":{"id":"r","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"serve"}}]}}'
       sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; say serving; result success;;
@@ -417,8 +430,83 @@ fn work_of_its_own_before_a_turn_is_not_the_turns() {
     let runner = world.harnesses();
     run(&runner, ask(&world, "a", "Hi"));
     let all = run(&runner, resume(&world, "a", "after"));
-    assert_eq!(answers(&all), ["hello"], "{all:?}");
+    // It was at work for this message's run, so what it did is shown there: nothing is lost.
+    assert_eq!(answers(&all), ["of its own", "hello"], "{all:?}");
     assert_eq!(usage(&all).unwrap().output, 3);
+    runner.close_all();
+}
+
+/// Every turn the tools begin by themselves, as (why, its handle, its events).
+type Woken = Receiver<(String, Box<dyn RunHandle>, Receiver<RunEvent>)>;
+
+fn woken(runner: &Harnesses) -> Woken {
+    let (tell, told) = channel();
+    let tell = Mutex::new(tell);
+    runner.watch_turns(Box::new(move |turn: OwnTurn| {
+        let (say, events) = channel();
+        let say = Mutex::new(say);
+        let _ = tell.lock().unwrap().send((turn.why, turn.handle, events));
+        Some(Box::new(move |event| {
+            let _ = say.lock().unwrap().send(event);
+        }))
+    }));
+    told
+}
+
+fn next_turn(told: &Woken) -> (String, Box<dyn RunHandle>, Receiver<RunEvent>) {
+    told.recv_timeout(Duration::from_secs(20)).unwrap()
+}
+
+#[test]
+fn a_turn_the_tool_begins_by_itself_is_offered_with_why_and_reported() {
+    let world = world();
+    let runner = world.harnesses();
+    let told = woken(&runner);
+    let first = run(&runner, ask(&world, "a", "wake"));
+    assert_eq!(answers(&first), ["hello"]);
+    let (why, _handle, events) = next_turn(&told);
+    assert_eq!(why, "A background job ended: Sleep, then say ready");
+    let own = drain(&events);
+    assert_eq!(ended(&own).0, Ending::Done, "{own:?}");
+    assert_eq!(answers(&own), ["it is ready"]);
+    assert!(usage(&own).is_some());
+    assert_eq!(
+        ended(&run(&runner, resume(&world, "a", "Hi"))).0,
+        Ending::Done
+    );
+    assert_eq!(pids(&world), 1);
+    runner.close_all();
+}
+
+#[test]
+fn a_turn_of_its_own_takes_messages_asks_and_stops() {
+    let world = world();
+    let runner = world.harnesses();
+    let told = woken(&runner);
+    run(&runner, ask(&world, "a", "wakeheld"));
+    let (_, handle, events) = next_turn(&told);
+    say(&*handle, "And this.");
+    let own = drain(&events);
+    assert!(own.contains(&RunEvent::Took { id: "m1".into() }), "{own:?}");
+    assert_eq!(answers(&own), ["it is ready", "both"]);
+    assert_eq!(ended(&own).0, Ending::Done);
+
+    run(&runner, ask(&world, "b", "wakeasks"));
+    let (_, handle, events) = next_turn(&told);
+    let RunEvent::Asked { id, .. } = wait_for(&events, |e| matches!(e, RunEvent::Asked { .. }))
+    else {
+        unreachable!()
+    };
+    assert!(handle.answer(&id, vec![vec!["Tea".into()]]));
+    assert_eq!(ended(&drain(&events)).0, Ending::Done);
+
+    run(&runner, ask(&world, "c", "wakelong"));
+    let (_, handle, events) = next_turn(&told);
+    wait_for(&events, |e| matches!(e, RunEvent::Answer { .. }));
+    runner.close("c");
+    assert!(runner.open().contains(&"c".to_owned()));
+    handle.stop();
+    assert_eq!(ended(&drain(&events)).0, Ending::Stopped);
     runner.close_all();
 }
 
@@ -611,6 +699,10 @@ while read -r line; do
   *session/new*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s-9","models":{"currentModelId":"invented"}}}';;
   *session/prompt*)
     case $line in *forever*) asked=$id; continue;;
+    *waits*) asked=$id; held=1
+      up '{"sessionUpdate":"tool_call","toolCallId":"w0","title":"Shell: ls","kind":"execute","status":"completed","rawInput":{"command":"ls"}}'
+      up '{"sessionUpdate":"tool_call","toolCallId":"w1","title":"Shell: sleep 60","kind":"execute","status":"pending","rawInput":{"command":"sleep 60"}}'
+      continue;;
     *answer*) up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Noted."}}'
       echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":2}}}'; continue;;
     *broke*) echo '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32603,"message":"Internal error","data":{"message":"insufficient credits"}}}'; continue;;
@@ -628,7 +720,8 @@ while read -r line; do
     up '{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"a.txt"}}]}'
     up '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"One file."}}'
     echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":4,"cachedReadTokens":2}}}';;
-  *session/cancel*) echo '{"jsonrpc":"2.0","id":'$asked',"result":{"stopReason":"cancelled"}}';;
+  *session/cancel*) [ -z "$held" ] || up '{"sessionUpdate":"tool_call_update","toolCallId":"w1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"[wait interrupted by the user]"}}]}'
+    echo '{"jsonrpc":"2.0","id":'$asked',"result":{"stopReason":"cancelled"}}';;
   esac
 done
 "#;
@@ -693,5 +786,34 @@ fn command_code_is_kept_over_acp_and_takes_no_message_in_mid_work() {
         all.iter().any(|e| matches!(e, RunEvent::Limit { .. })),
         "{all:?}"
     );
+    runner.close_all();
+}
+
+#[test]
+fn a_step_a_stop_ended_did_not_finish() {
+    let world = World::new();
+    world.tool("command-code", ACP);
+    let runner = world.harnesses();
+    let request = RunRequest {
+        chat: "a".into(),
+        prompt: "waits".into(),
+        ..world.request(Harness::CommandCode)
+    };
+    let (handle, events) = start(&runner, request);
+    wait_for(
+        &events,
+        |e| matches!(e, RunEvent::Step { step } if step.key == "w0" && step.state == StepState::Done),
+    );
+    wait_for(
+        &events,
+        |e| matches!(e, RunEvent::Step { step } if step.key == "w1"),
+    );
+    handle.stop();
+    let all = drain(&events);
+    assert_eq!(ended(&all).0, Ending::Stopped);
+    let steps = steps(&all);
+    let of = |key: &str| steps.iter().rfind(|s| s.key == key).unwrap().state;
+    assert!(steps.iter().all(|s| s.key != "w0"), "{all:?}");
+    assert_eq!(of("w1"), StepState::Failed, "{all:?}");
     runner.close_all();
 }

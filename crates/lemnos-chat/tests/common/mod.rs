@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lemnos_chat::{
-    Answers, Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, ProcessId,
-    Profile, ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send, StepKind,
-    StepReport, StepState, Usage,
+    Answers, Change, ChatLibrary, ChatState, Clock, Config, Ending, EventSink, Harness, OwnTurn,
+    ProcessId, Profile, ProfileAccess, Profiles, RunEvent, RunHandle, RunRequest, Runner, Send,
+    StepKind, StepReport, StepState, Usage,
 };
 
 /// 2026-03-10 12:00 UTC.
@@ -19,7 +19,7 @@ pub const DAY: i64 = 86_400_000;
 
 pub struct FakeRun {
     pub request: RunRequest,
-    sink: EventSink,
+    sink: Mutex<EventSink>,
     pub stopped: AtomicBool,
     /// Whether stopping reports the end at once.
     end_on_stop: bool,
@@ -33,7 +33,7 @@ pub struct FakeRun {
 
 impl FakeRun {
     pub fn emit(&self, event: RunEvent) {
-        (self.sink)(event);
+        (self.sink.lock().unwrap())(event);
     }
 
     pub fn text(&self, text: &str) {
@@ -86,6 +86,8 @@ impl RunHandle for Handle {
     }
 }
 
+type Offered = Box<dyn Fn(OwnTurn) -> Option<EventSink> + std::marker::Send + Sync>;
+
 #[derive(Default)]
 pub struct FakeRunner {
     pub runs: Mutex<Vec<Arc<FakeRun>>>,
@@ -98,6 +100,7 @@ pub struct FakeRunner {
     pub closed: Mutex<Vec<String>>,
     pub tools: Mutex<Vec<Vec<ProcessId>>>,
     watcher: Mutex<Option<Arc<dyn Fn() + std::marker::Send + Sync>>>,
+    own: Mutex<Option<Offered>>,
     /// Holds the next reading of the tools' processes until something is sent.
     pub hold_read: Mutex<Option<Receiver<()>>>,
     /// Whether closing them all takes long.
@@ -117,6 +120,30 @@ impl FakeRunner {
 
     pub fn last(&self) -> Arc<FakeRun> {
         Arc::clone(self.runs.lock().unwrap().last().unwrap())
+    }
+
+    /// A chat's tool begins a turn by itself; nothing when it is not taken as a run.
+    pub fn wake(&self, chat: &str, why: &str) -> Option<Arc<FakeRun>> {
+        let run = Arc::new(FakeRun {
+            request: RunRequest {
+                chat: chat.into(),
+                ..RunRequest::default()
+            },
+            sink: Mutex::new(Box::new(|_| {})),
+            stopped: AtomicBool::new(false),
+            end_on_stop: true,
+            leaves: false,
+            hears: self.hears.load(Ordering::SeqCst),
+            said: Mutex::default(),
+            answered: Mutex::default(),
+        });
+        let sink = self.own.lock().unwrap().as_ref().unwrap()(OwnTurn {
+            chat: chat.into(),
+            why: why.into(),
+            handle: Box::new(Handle(Arc::clone(&run))),
+        })?;
+        *run.sink.lock().unwrap() = sink;
+        Some(run)
     }
 
     /// Says which chats now have an open tool.
@@ -152,6 +179,10 @@ impl Runner for FakeRunner {
         *self.watcher.lock().unwrap() = Some(Arc::from(changed));
     }
 
+    fn watch_turns(&self, offered: Offered) {
+        *self.own.lock().unwrap() = Some(offered);
+    }
+
     fn open_processes(&self) -> Vec<Vec<ProcessId>> {
         let tools = self.tools.lock().unwrap().clone();
         let held = self.hold_read.lock().unwrap().take();
@@ -172,7 +203,7 @@ impl Runner for FakeRunner {
     fn start(&self, request: RunRequest, sink: EventSink) -> Box<dyn RunHandle> {
         let run = Arc::new(FakeRun {
             request,
-            sink,
+            sink: Mutex::new(sink),
             stopped: AtomicBool::new(false),
             end_on_stop: !self.hold_stop.load(Ordering::SeqCst),
             leaves: self.leaves.load(Ordering::SeqCst),

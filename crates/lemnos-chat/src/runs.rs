@@ -12,8 +12,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::notify::{Bell, GROUP};
 use crate::{
     Answers, Ask, Asking, ChatState, Clock, Config, Ending, Error, EventSink, Harness, Outcome,
-    ProcessId, Profile, Profiles, Result, Retention, RunEvent, RunHandle, RunRequest, Runner,
-    StepKind, StepReport, StepState, Usage, bounds, handover, queries, search,
+    OwnTurn, ProcessId, Profile, Profiles, Result, Retention, RunEvent, RunHandle, RunRequest,
+    Runner, StepKind, StepReport, StepState, Usage, bounds, handover, queries, search,
 };
 
 pub(crate) const CARRY_ON: &str = "Carry on from where it stopped.";
@@ -66,6 +66,32 @@ pub(crate) struct Active {
     model: Option<String>,
     /// Waiting messages the tool said it may take in: see [`RunHandle::say`].
     said: Vec<i64>,
+}
+
+impl Active {
+    /// A run just begun.
+    fn new(chat: String, harness: Harness, session_for: String, model: Option<String>) -> Self {
+        Self {
+            chat,
+            handle: None,
+            stop_asked: false,
+            deleted: false,
+            held: String::new(),
+            stored: None,
+            writing: None,
+            cut: None,
+            limit: None,
+            harness,
+            taken: false,
+            split: false,
+            attempt: 0,
+            resumed: false,
+            missing: false,
+            session_for,
+            model,
+            said: Vec::new(),
+        }
+    }
 }
 
 /// What is not in the database, as it was when a question began.
@@ -997,6 +1023,60 @@ impl Core {
         }
     }
 
+    /// Has the runner offer the turns tools begin by themselves.
+    pub(crate) fn watch_turns(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        self.runner.watch_turns(Box::new(move |turn| {
+            let core = core.upgrade()?;
+            // One that could not be stored is not shown.
+            core.own_turn(turn).ok().flatten()
+        }));
+    }
+
+    /// Stores a turn a tool began by itself as a run with no message, unless the chat is at work.
+    /// It takes a place among the runs, though it is already under way.
+    fn own_turn(self: &Arc<Self>, turn: OwnTurn) -> Result<Option<EventSink>> {
+        let OwnTurn { chat, why, handle } = turn;
+        let mut state = self.state();
+        if state.closed || state.active.values().any(|a| a.chat == chat) {
+            return Ok(None);
+        }
+        let db = &state.db;
+        let now = self.clock.now();
+        let (run, harness, model, session_for) = Self::change(db, || {
+            let row = queries::chat_record(db, &chat)?;
+            let profile = self.profiles.profile(&row.profile);
+            let model = row
+                .model
+                .or_else(|| profile.as_ref().and_then(|p| p.model.clone()));
+            let run = format!("r{}", next(db, "id")?);
+            db.execute(
+                "INSERT INTO run (id, chat, profile, harness, model, ask, why, outcome, began,
+                     started)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 'working', ?7, 1)",
+                params![run, chat, row.profile, word(row.harness), model, why, now],
+            )?;
+            db.execute(
+                "UPDATE chat SET rest = 'idle', reason = NULL, resets_at = NULL, at = ?2
+                 WHERE id = ?1",
+                params![chat, now],
+            )?;
+            next(db, "rev")?;
+            let session_for = profile.as_ref().map(session_of).unwrap_or_default();
+            Ok((run, row.harness, model, session_for))
+        })?;
+        state.active.insert(
+            run.clone(),
+            Active {
+                handle: Some(Arc::from(handle)),
+                taken: true,
+                ..Active::new(chat.clone(), harness, session_for, model)
+            },
+        );
+        self.bell.ring(&chat, true);
+        Ok(Some(Self::sink(Arc::downgrade(self), run, 0)))
+    }
+
     /// Takes the longest-waiting chat off the queue and stores its run.
     fn take_next(&self, state: &mut State) -> Result<Next> {
         let queued: Vec<String> = state
@@ -1072,27 +1152,13 @@ impl Core {
             let session_for = profile.as_ref().map(session_of).unwrap_or_default();
             Ok((run, request, row.harness, session_for, taken.more))
         })?;
+        let model = request.as_ref().and_then(|r| r.model.clone());
         state.active.insert(
             run.clone(),
             Active {
-                chat: chat.clone(),
-                handle: None,
-                stop_asked: false,
-                deleted: false,
-                held: String::new(),
-                stored: None,
-                writing: None,
-                cut: None,
-                limit: None,
-                harness,
-                taken: false,
                 split,
-                attempt: 0,
                 resumed: request.as_ref().is_some_and(|r| r.session.is_some()),
-                missing: false,
-                session_for,
-                model: request.as_ref().and_then(|r| r.model.clone()),
-                said: Vec::new(),
+                ..Active::new(chat.clone(), harness, session_for, model)
             },
         );
         self.bell.ring(&chat, true);
@@ -1824,24 +1890,8 @@ mod tests {
         .unwrap();
         let seq = enqueue(&db, "c1", "hello", None, 0).unwrap();
         let active = Active {
-            chat: "c1".into(),
-            handle: None,
-            stop_asked: false,
-            deleted: false,
-            held: String::new(),
-            stored: None,
-            writing: None,
-            cut: None,
-            limit: None,
-            harness: Harness::Claude,
             taken: true,
-            split: false,
-            attempt: 0,
-            resumed: false,
-            missing: false,
-            session_for: String::new(),
-            model: None,
-            said: Vec::new(),
+            ..Active::new("c1".into(), Harness::Claude, String::new(), None)
         };
         assert!(may_say(&db, "c1", seq, &active, &Nobody).unwrap());
         db.execute("UPDATE message SET pending = 0 WHERE seq = ?1", [seq])

@@ -367,3 +367,63 @@ fn words_after_a_message_was_taken_go_below_it() {
     });
     assert_eq!(texts(&world)[1..], ["Looking", "Roses too", "and roses"]);
 }
+
+#[test]
+fn a_turn_the_tool_begins_by_itself_is_a_run_without_a_message() {
+    let (world, chat) = hearing();
+    assert!(
+        world.runner.wake(&chat, "A background job ended").is_none(),
+        "while one is at work"
+    );
+    world.runner.run(0).done();
+    world.lib().read(&chat, true).unwrap();
+    world.advance(5000);
+    let run = world
+        .runner
+        .wake(&chat, "A background job ended: Sleep")
+        .unwrap();
+    let row = &world.lib().list(false).unwrap()[0];
+    assert_eq!(row.state, ChatState::Working);
+    run.text("It is ready.");
+    run.done();
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.chat.state, ChatState::Idle);
+    assert!(view.chat.unread);
+    let own = view.runs.last().unwrap();
+    assert_eq!(own.why.as_deref(), Some("A background job ended: Sleep"));
+    assert_eq!(own.outcome, Outcome::Done);
+    assert_eq!(view.messages.last().unwrap().run.as_ref(), Some(&own.id));
+    assert_eq!(view.messages.len(), 2);
+}
+
+#[test]
+fn a_turn_of_its_own_stops_asks_and_takes_or_holds_a_message() {
+    let (world, chat) = hearing();
+    world.runner.run(0).done();
+    let run = world.runner.wake(&chat, "A background job ended").unwrap();
+    run.text("Looking.");
+    ask(&world, 0);
+    run.emit(RunEvent::Asked {
+        id: "q2".into(),
+        questions: vec![question("Go on?", &["Yes"])],
+    });
+    assert!(world.lib().list(false).unwrap()[0].asks.is_some());
+    world.say(&chat, "Meanwhile");
+    let (id, _) = run.said.lock().unwrap()[0].clone();
+    assert_eq!(world.runner.count(), 1, "no second run beside it");
+    run.emit(RunEvent::Took { id });
+    world.lib().stop(&chat).unwrap();
+    assert!(run.is_stopped());
+    let view = world.lib().chat(&chat, None).unwrap();
+    assert_eq!(view.runs.last().unwrap().outcome, Outcome::Stopped);
+
+    // One that takes no messages: it waits, and goes after.
+    world.runner.hears.store(false, Ordering::SeqCst);
+    let run = world.runner.wake(&chat, "A background job ended").unwrap();
+    run.text("Looking.");
+    world.say(&chat, "Later");
+    assert_eq!(world.runner.count(), 1);
+    run.done();
+    until("the next run", || world.runner.count() == 2);
+    assert!(world.runner.last().request.prompt.ends_with("Later"));
+}

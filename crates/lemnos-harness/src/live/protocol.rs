@@ -31,6 +31,8 @@ pub(super) enum Signal {
     Handed,
     /// The tool has taken the turn up.
     Started,
+    /// The tool began a turn by itself, between ours; why, in plain words.
+    Woke(String),
     /// The turn is over. `pending`: a message given with `say` still waits for a turn of its own.
     Done { pending: bool },
     /// A message said cannot be withdrawn from the tool.

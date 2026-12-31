@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use lemnos_harness::{Answers, Choice, EventSink, Question, RunHandle, Runner};
+pub use lemnos_harness::{Answers, Choice, EventSink, OwnTurn, Question, RunHandle, Runner};
 pub use notify::Change;
 pub use types::*;
 
@@ -260,6 +260,7 @@ impl ChatLibrary {
         let core = runs::Core::new(db, reader, config, runner, profiles, clock);
         core.recover()?;
         core.watch_tools();
+        core.watch_turns();
         let worker = notify::spawn(&core, Box::new(changed))?;
         core.tick()?;
         Ok(Self {

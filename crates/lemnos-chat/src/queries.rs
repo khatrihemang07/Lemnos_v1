@@ -330,7 +330,7 @@ fn page<T: Item>(
 fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
     db.prepare_cached(
         "SELECT r.chat, c.title, r.ask, r.profile, r.harness, r.model, r.outcome, r.reason,
-             r.began, r.ended, r.usage, r.blocked, r.files, r.steps
+             r.began, r.ended, r.usage, r.blocked, r.files, r.steps, r.why
          FROM run r JOIN chat c ON c.id = r.chat WHERE r.id = ?1",
     )?
     .query_row([id], |row| {
@@ -352,6 +352,7 @@ fn run_row(db: &Connection, id: &str) -> rusqlite::Result<RunRow> {
             blocked: row.get(11)?,
             files: serde_json::from_str(&row.get::<_, String>(12)?).unwrap_or_default(),
             steps: row.get(13)?,
+            why: row.get(14)?,
         })
     })
 }

@@ -40,6 +40,8 @@ pub(super) struct Acp {
     followup: Option<String>,
     /// A choice was refused to give words instead: what it says about that is not passed on.
     hushed: bool,
+    /// Stop was sent: what ends now was ended by it.
+    stopping: bool,
     /// Tokens of the turn's prompts so far: input, output, read from and written to a cache.
     used: [u64; 4],
     /// Each tool call's name and input, until it ends.
@@ -171,6 +173,7 @@ impl Acp {
         self.asked.clear();
         self.followup = None;
         self.hushed = false;
+        self.stopping = false;
         self.used = [0; 4];
         self.send_prompt(&self.request.prompt.clone(), out);
         out.signal(Signal::Handed);
@@ -245,11 +248,14 @@ impl Acp {
     fn ended(&mut self, id: &str, update: &Value, out: &mut Out) {
         let text = text_of(&update["content"]);
         let event = match update["status"].as_str() {
-            Some("completed") => {
+            // It reports a command or wait that a Stop cut off as completed.
+            Some("completed") if !self.stopping => {
                 json!({"type": "tool_completed", "toolCallId": id, "result": [{"text": text}]})
             }
-            Some("failed") => json!({"type": "tool_errored", "toolCallId": id, "error": text,
-                "result": [{"text": text}]}),
+            Some("completed" | "failed") => {
+                json!({"type": "tool_errored", "toolCallId": id, "error": text,
+                "result": [{"text": text}]})
+            }
             _ => return,
         };
         if self.calls.remove(id).is_some() {
@@ -358,6 +364,7 @@ impl Protocol for Acp {
     fn say(&mut self, _: &str, _: &str, _: &mut Out) {}
 
     fn interrupt(&mut self, out: &mut Out) {
+        self.stopping = true;
         out.send(&json!({"jsonrpc": "2.0", "method": "session/cancel",
             "params": {"sessionId": self.session}}));
     }

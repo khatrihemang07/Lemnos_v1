@@ -67,6 +67,8 @@
   <div class="turns" bind:this={inner}>
     {#if !id}
       {@render newchat?.()}
+    {:else if chat && !view && shell.store.unread[id]}
+      <p class="unread" role="status">{shell.store.unread[id]}</p>
     {:else if chat}
       {#each list as turn, i (turn.key)}
         <Turn
@@ -84,6 +86,7 @@
 </div>
 
 <style>
+  .unread { color: var(--l3); font-size: 16px; }
   .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; font-size: var(--read); line-height: 1.6; overflow-wrap: anywhere; }
   :global(.lm.mac) .talk { margin-inline: calc(-12px - var(--sb, 0px)); padding-inline: 12px; }

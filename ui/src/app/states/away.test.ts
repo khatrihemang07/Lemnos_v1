@@ -183,3 +183,75 @@ describe('a reload while a run is under way', () => {
     expect(asked[0]!.input.after).toBeUndefined();
   });
 });
+
+describe('a phone whose Mac is away', () => {
+  const places = () => screen.getByRole('navigation', { name: 'Places' });
+  const go = (name: RegExp) => fireEvent.click(within(places()).getByRole('button', { name }));
+
+  it.each([
+    [/Activity/, 'activity'],
+    [/Analysis/, 'analysis'],
+  ])('says so on %s, and that nothing of it is saved yet', async (name) => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await away(fake);
+    await go(name);
+    expect(await screen.findByText('Not saved on this phone yet.')).toBeTruthy();
+    expect(screen.getByText('Your Mac is not answering.')).toBeTruthy();
+  });
+  it('shows the Activity it saved, under the away notice', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await go(/Activity/);
+    await screen.findByText('Fix it with a helper');
+    await go(/Home/);
+    await away(fake);
+    await go(/Activity/);
+    expect(await screen.findByText('Fix it with a helper')).toBeTruthy();
+    expect(screen.getByText(/Saved \d\d:\d\d\./)).toBeTruthy();
+  });
+  it('says a chat it never saved is not saved, never a blank page', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    await away(fake);
+    await fireEvent.click(row('Notes from the talk'));
+    expect(await screen.findByText('Not saved on this phone yet.')).toBeTruthy();
+  });
+  it('dates what it shows by the newest of it, not by an older copy', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    fake.state.old = 3_600_000;
+    await away(fake);
+    await fireEvent.click(row('Notes from the talk'));
+    const hour = (t: number) =>
+      new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.body.textContent).not.toContain(`Saved ${hour(Date.now() - 3_600_000)}`);
+  });
+  it('never lets a step’s seconds jump back', async () => {
+    const { fake } = open({ device: PHONE, mode: 'home' });
+    await ready();
+    await fireEvent.click(row('A page for my reading list'));
+    await vi.waitFor(() => expect(document.querySelector('.liveb')).toBeTruthy());
+    const running = screen.getByRole('textbox', { name: 'Message' });
+    expect(running).toBeTruthy();
+    fake.state.old = 3_600_000;
+    await away(fake);
+    expect(document.querySelector('.liveb')).toBeNull();
+    expect(document.querySelector('.turns')!.textContent).not.toMatch(/\b0 s\b/);
+  });
+  it('keeps to the state in words on Home, not the latest words', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    expect(row('Notes from the talk').textContent).toContain('Done');
+    expect(row('Notes from the talk').textContent).not.toContain('six points');
+    await away(fake);
+  });
+  it('hears at once that the phone has no network', async () => {
+    const { fake } = open({ device: PHONE });
+    await ready();
+    fake.state.silent = true;
+    window.dispatchEvent(new Event('offline'));
+    expect(await screen.findByText('Your Mac is not answering.')).toBeTruthy();
+  });
+});

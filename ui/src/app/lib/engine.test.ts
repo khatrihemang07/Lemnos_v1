@@ -55,7 +55,7 @@ describe('EngineClient', () => {
     const { client, state } = setup();
     state.fail = away;
     state.contract = 'other';
-    await expect(client.query('list', {})).rejects.toThrow('Could not reach your Mac.');
+    await expect(client.query('list', {})).rejects.toThrow('Not saved on this phone yet.');
   });
   it('keeps no copy for the Mac itself', async () => {
     const { client, state, copies } = setup({ companion: () => false });

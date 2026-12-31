@@ -60,6 +60,8 @@ export function fakeTransport(options: Options = {}) {
     noProfiles: false,
     /** When set, Command Code offers this many models. */
     models: 0,
+    /** How much older than read the saved copies claim to be, in ms. */
+    old: 0,
   };
   const many = () =>
     Array.from({ length: state.models }, (_, i) =>
@@ -186,7 +188,9 @@ export function fakeTransport(options: Options = {}) {
     },
     saved: async (method, params) => {
       const copy = copies.get(key(method, params));
-      return copy ? { ...copy, current: state.stale ? false : undefined } : null;
+      return copy
+        ? { ...copy, at: copy.at - state.old, current: state.stale ? false : undefined }
+        : null;
     },
     onChecking(listener) {
       checkers.add(listener);

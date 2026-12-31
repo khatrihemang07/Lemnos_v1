@@ -100,6 +100,11 @@ export class Shell {
     return this.prefs.settings.navigation;
   }
 
+  /** A browser keeps Command and a number for its tabs, so Option is offered there. */
+  get goKey(): string {
+    return this.store.device.kind === 'browser' ? '⌥' : '⌘';
+  }
+
   get away(): boolean {
     return this.store.device.away;
   }

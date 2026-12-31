@@ -110,14 +110,15 @@ export class Session implements Standing {
     };
   }
   savedFirst(): boolean {
-    return this.asking || this.locked;
+    // Once the Mac is known to be away it is not tried at every question: the session asks it.
+    return this.asking || this.locked || (this.away && this.companion());
   }
   checking(): boolean {
     return this.asking;
   }
-  /** The age said is that of the oldest thing shown. */
+  /** The age said is that of the newest thing shown. */
   saw(at: number): void {
-    if ((this.away || this.asking) && (!this.lastRead || at < this.lastRead)) this.lastRead = at;
+    if ((this.away || this.asking) && at > this.lastRead) this.lastRead = at;
   }
   refusal(): string | null {
     if (this.locked) return this.updateLine('Chat');
@@ -180,6 +181,13 @@ export class Session implements Standing {
       )
         this.client.changed();
     }, POLL);
+    // With no network at all there is no point in waiting for silence.
+    const offline = () => {
+      if (this.companion() && this.phase === 'app') this.lost();
+    };
+    const online = () => void this.refresh();
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)');
     const look = () => applyLook(this.settings);
     scheme?.addEventListener?.('change', look);
@@ -187,6 +195,8 @@ export class Session implements Standing {
       for (const stop of stops) stop();
       clearInterval(recheck);
       clearInterval(poll);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
       scheme?.removeEventListener?.('change', look);
     };
   }

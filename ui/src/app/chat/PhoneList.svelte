@@ -21,13 +21,13 @@
     <div class="note" role="alert">{shell.store.error} <button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
   {/if}
   {#each lists as list, i (list[0]!.id)}
-    {#each list as c, j (c.id)}<Row chat={c} gap={i > 0 && j === 0} />{/each}
+    {#each list as c, j (c.id)}<Row chat={c} latest gap={i > 0 && j === 0} />{/each}
   {:else}
     {#if shell.store.loaded && !shell.store.error}<p class="empty">No chats yet.</p>{/if}
   {/each}
   {#if shell.store.archived.length}
     <div class="arch"><button class="btn" aria-expanded={shell.archive} onclick={() => (shell.archive = !shell.archive)}>Archived ({shell.store.archived.length})</button></div>
-    {#if shell.archive}{#each shell.store.archived as c (c.id)}<Row chat={c} />{/each}{/if}
+    {#if shell.archive}{#each shell.store.archived as c (c.id)}<Row chat={c} latest />{/each}{/if}
   {/if}
 </PhoneScreen>
 

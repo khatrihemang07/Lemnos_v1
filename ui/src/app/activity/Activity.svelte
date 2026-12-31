@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { NOT_SAVED } from '../lib/contract';
   import type { ActivityFilter, Client, MenuItem, Profile, RunRow, Step } from '../lib/contract';
   import Detail from './Detail.svelte';
   import { clock, dayName, dur, profileName } from './format';
@@ -52,6 +53,8 @@
   let eventsFailed = $state(false);
   let loaded = $state(false);
   let failed = $state(false);
+  /** A phone that never read it says so, rather than that reading failed. */
+  let unsaved = $state('');
   let profiles = $state.raw<Profile[]>([]);
   let selected = $state<string | null>(null);
   let paged = $state(false);
@@ -126,8 +129,11 @@
       if (!older.length) more = answer.more;
       reach = more ? (runs.at(-1)?.began ?? 0) : 0;
       failed = false;
-    } catch {
-      if (mine === asked) failed = true;
+      unsaved = '';
+    } catch (e) {
+      if (mine !== asked) return;
+      failed = true;
+      unsaved = e instanceof Error && e.message === NOT_SAVED ? e.message : '';
     }
     await loadEvents(mine, reach);
     if (mine === asked) loaded = true;
@@ -331,7 +337,7 @@
 
 {#snippet list()}
   {#if (filter === 'app' ? eventsFailed : failed) && !groups.length}
-    <div class="ac-empty"><p role="alert">{filter === 'app' ? 'Could not read app and device events.' : 'Could not read activity.'}</p><button class="ac-btn" onclick={() => load()}>Try again</button></div>
+    <div class="ac-empty"><p role="alert">{unsaved || (filter === 'app' ? 'Could not read app and device events.' : 'Could not read activity.')}</p><button class="ac-btn" onclick={() => load()}>Try again</button></div>
   {:else if !groups.length && loaded && !canOlder}
     {#if q || filter !== 'all'}
       <div class="ac-empty"><p>Nothing matches.</p><button class="ac-btn" onclick={() => narrow({ q: '', filter: 'all' })}>Clear search and filters</button></div>
@@ -368,7 +374,7 @@
   {#if shown}
     <Detail run={shown.run} steps={shown.steps} answer={shown.answer} profile={nameFor(shown.run)} {phone} filter={asChat()} {q} now={time} {opened} bind:all oncopy={async (s) => copy((s.cut ? ((await whole(s.id)) ?? s) : s).command!)} older={shown.older} onolder={earlier} onall={allEarlier} onwhole={(id) => void whole(id)} />
   {:else if detailFailed && current}
-    <div class="ac-empty"><p role="alert">Could not read this task.</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
+    <div class="ac-empty"><p role="alert">{client.device().away ? NOT_SAVED : 'Could not read this task.'}</p><button class="ac-btn" onclick={() => read(current!)}>Try again</button></div>
   {:else if !current && loaded}
     <p class="ac-empty">{filter === 'app' ? 'App and device events are listed on the left.' : 'No task to show.'}</p>
   {/if}

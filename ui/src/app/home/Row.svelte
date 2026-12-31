@@ -8,10 +8,11 @@
   import { plain } from '../lib/words';
   import { rowWords } from './model';
 
-  let { chat, gap = false }: { chat: ChatRow; gap?: boolean } = $props();
+  let { chat, gap = false, latest = false }: { chat: ChatRow; gap?: boolean; latest?: boolean } = $props();
   const shell = useShell();
   const w = $derived(rowWords(chat, shell.store.now, shell.away));
-  const second = $derived(w.text === 'Done' ? plain(chat.latest) || 'Done' : w.text);
+  // Home says the state; the chat list may say the latest words instead of a plain "Done".
+  const second = $derived(latest && w.text === 'Done' ? plain(chat.latest) || 'Done' : w.text);
   const meta = $derived(chat.state === 'working' && !shell.away ? w.when : chat.pinned ? 'Pinned' : w.when);
   const FAR = 96;
   let dx = $state(0);

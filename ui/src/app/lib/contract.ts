@@ -64,6 +64,9 @@ export type MenuItem =
     }
   | '-';
 
+/** What a phone that cannot reach its Mac says of something it never read. */
+export const NOT_SAVED = 'Not saved on this phone yet.';
+
 export interface Client {
   query<N extends keyof Queries>(
     name: N,

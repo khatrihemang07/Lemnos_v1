@@ -11,7 +11,7 @@ export function commands(shell: Shell, places: [Place, string, number][]): Comma
       id: `go-${id}`,
       group: 'Go to' as const,
       title,
-      key: `⌘${n}`,
+      key: `${shell.goKey}${n}`,
       words: `go open ${title}`,
       run: () => shell.go(id),
     })),

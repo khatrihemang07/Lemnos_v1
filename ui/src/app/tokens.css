@@ -399,3 +399,7 @@ textarea,
 :root[data-keyboard] .lm.phone .mod {
   bottom: 0;
 }
+
+#root {
+  height: 100%;
+}

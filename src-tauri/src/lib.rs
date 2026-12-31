@@ -243,6 +243,20 @@ pub fn run() {
         std::process::exit(1);
     }
 
+    #[cfg(desktop)]
+    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
+        call,
+        ready,
+        device,
+        saved,
+        pair_scan,
+        pair_code,
+        pair_leave,
+        open_link,
+        desktop::pick::context_menu,
+        desktop::pick::pick_folder
+    ]);
+    #[cfg(not(desktop))]
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
         call, ready, device, saved, pair_scan, pair_code, pair_leave, open_link
     ]);

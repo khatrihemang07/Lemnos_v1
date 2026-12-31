@@ -3,12 +3,12 @@
 use lemnos_core::Theme;
 use tauri::webview::Color;
 
-/// `--page` in the interface's tokens, light.
+/// `--ground` in the interface's tokens, light.
 #[cfg_attr(not(desktop), allow(dead_code))]
-pub const LIGHT: Color = Color(0xfd, 0xfd, 0xfb, 0xff);
-/// `--page` in the interface's tokens, dark.
+pub const LIGHT: Color = Color(0xf1, 0xed, 0xe7, 0xff);
+/// `--ground` in the interface's tokens, dark.
 #[cfg_attr(not(desktop), allow(dead_code))]
-pub const DARK: Color = Color(0x1b, 0x1b, 0x19, 0xff);
+pub const DARK: Color = Color(0x15, 0x11, 0x0f, 0xff);
 
 /// Whether the window should be dark: the saved choice, or else how the system looks.
 #[cfg_attr(not(desktop), allow(dead_code))]

@@ -92,6 +92,17 @@ describe('settings take effect', () => {
       expect(methods(fake, 'module_act')).toContainEqual(expect.objectContaining({ name: 'stop' })),
     );
   });
+  it('stops asking about a chat whose work has ended meanwhile', async () => {
+    const { fake } = open({ mode: 'home', settings: { askBeforeStop: true } });
+    await ready();
+    await fireEvent.contextMenu(screen.getAllByText('A page for my reading list')[0]!);
+    await fireEvent.click(await screen.findByRole('menuitem', { name: /Stop/ }));
+    screen.getByRole('dialog', { name: 'Stop this chat?' });
+    const rows = await fake.chats.query('list', {});
+    const chat = rows.find((r) => r.title === 'A page for my reading list')!.id;
+    await fake.chats.act('stop', { chat });
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
   it('saves the theme through the engine', async () => {
     const { fake } = open();
     await ready();

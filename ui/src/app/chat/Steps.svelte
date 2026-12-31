@@ -5,6 +5,7 @@
   import Icon, { type IconName } from '../frame/Icon.svelte';
   import { useShell } from '../lib/shell.svelte';
   import { counting, duration } from '../lib/words';
+  import { stopped } from './summary';
 
   let { run, steps, live = false, inline = false, now, part = false }: { run?: RunRow; steps: Step[]; live?: boolean; /** In the conversation: closer and quieter. */ inline?: boolean; /** What is said to be going on between two steps. */ now?: string; part?: boolean } = $props();
   const shell = useShell();
@@ -19,7 +20,7 @@
   const took = (s: Step) => (s.ended ? duration(s.ended - s.began) : counting(shell.store.now - s.began));
   const ICONS: Record<string, IconName> = { think: 'think', read: 'read', change: 'edit', run: 'run', web: 'web' };
   const more = (s: Step) => s.command || s.output || s.reason || s.thinking || s.links?.length || s.cut;
-  const note = (s: Step) => (s.state === 'failed' ? ', failed' : s.state === 'blocked' ? ', blocked' : '');
+  const note = (s: Step) => (stopped(run, s) ? ', stopped' : s.state === 'failed' ? ', failed' : s.state === 'blocked' ? ', blocked' : '');
   const tail = (text: string) => text.trimEnd().split('\n').slice(-4).join('\n');
 </script>
 

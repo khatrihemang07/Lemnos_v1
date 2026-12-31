@@ -3,7 +3,7 @@
 
 import { getContext, setContext } from 'svelte';
 import type { CoreSettings } from '../settings/engine';
-import { chatItems, taker } from './actions';
+import { busy, chatItems, taker } from './actions';
 import {
   type Acts,
   type ChatRow,
@@ -35,6 +35,8 @@ export type Ask = {
   value?: string;
   text?: string;
   danger?: boolean;
+  /** Whether it still needs asking: once it does not, the question goes by itself. */
+  still?(): boolean;
   run(value: string): void;
 };
 export type Toast = { text: string; undo?: () => void };
@@ -413,11 +415,20 @@ export class Shell {
   }
 
   stop(id: string): void {
-    this.#sure('Stop this chat?', 'What was done so far is kept.', 'Stop', async () => {
-      if (!(await this.run('stop', { chat: id }))) return;
-      haptic('done');
-      this.say('Stopped. What was done is kept.');
-    });
+    this.#sure(
+      'Stop this chat?',
+      'What was done so far is kept.',
+      'Stop',
+      async () => {
+        if (!(await this.run('stop', { chat: id }))) return;
+        haptic('done');
+        this.say('Stopped. What was done is kept.');
+      },
+      () => {
+        const row = this.store.row(id);
+        return !!row && busy(row);
+      },
+    );
   }
 
   stopAll(): void {
@@ -427,9 +438,15 @@ export class Shell {
   }
 
   /** Asks first, where the user wants to be asked before stopping. */
-  #sure(title: string, text: string, confirm: string, run: () => unknown): void {
+  #sure(
+    title: string,
+    text: string,
+    confirm: string,
+    run: () => unknown,
+    still?: () => boolean,
+  ): void {
     if (!this.prefs.settings.askBeforeStop) void run();
-    else this.ask = { title, text, confirm, run: () => void run() };
+    else this.ask = { title, text, confirm, still, run: () => void run() };
   }
 
   /** What the quiet "Open" means, with the way to close it. */
@@ -439,6 +456,7 @@ export class Shell {
       title: `${name} is open`,
       text: `${name} stays open for 10 minutes. Close it to free memory.`,
       confirm: `Close ${name}`,
+      still: () => !!this.store.row(row.id)?.open,
       run: () => void this.closeTool(row.id),
     };
   }

@@ -18,6 +18,9 @@
       return () => back?.isConnected && back.focus?.({ preventScroll: true });
     }
   });
+  $effect(() => {
+    if (shell.ask?.still && !shell.ask.still()) shell.ask = null;
+  });
   function done(e: Event) {
     e.preventDefault();
     const ask = shell.ask;

@@ -680,7 +680,12 @@ export class FakeClient implements Client {
     for (const m of job.said.splice(0)) Object.assign(m, { run: undefined, rev: ++this.#rev });
     this.#jobs.delete(c.row.id);
     const working = c.steps.find((s) => s.run === job.run.id && s.state === 'working');
-    if (working) Object.assign(working, { state: 'done', ended: this.#now(), rev: ++this.#rev });
+    if (working)
+      Object.assign(working, {
+        state: outcome === 'done' ? 'done' : 'failed',
+        ended: this.#now(),
+        rev: ++this.#rev,
+      });
     const files = outcome === 'done' ? job.script.files.map((f) => f.path) : job.run.files;
     Object.assign(job.run, {
       outcome,

@@ -1,0 +1,76 @@
+/**
+ * The interface on the fake engine, served at /dev.html by `vite` alone. The address says how it
+ * stands, such as ?theme=dark&size=extra_large&phone&empty.
+ */
+import '@fontsource-variable/figtree';
+import '../lib/design/index.css';
+import { mount } from 'svelte';
+import { createClient } from '../lib/client/client';
+import App from '../shell/App.svelte';
+import { fakeEngine } from './fake-engine';
+import { testModules } from './modules';
+
+const asked = new URLSearchParams(location.search);
+const phone = asked.has('phone');
+// The test modules, which use more of the shell than the app's own do yet.
+
+const engine = fakeEngine({
+  modules: asked.has('empty') ? [] : ['post', 'errands', 'ledger'],
+  settings: {
+    theme: (asked.get('theme') as 'light' | 'dark') ?? 'light',
+    textSize: (asked.get('size') as 'standard' | 'extra_large') ?? 'standard',
+  },
+  device: phone
+    ? { platform: 'android', name: 'Phone', role: 'companion', engineName: 'Sam’s MacBook' }
+    : {},
+});
+Object.assign(window, { engine });
+// ?zoom=2 stands for Android's largest system text as a phone showed it: the words are drawn
+// larger, while widths, paddings and what CSS reckons in em stay as they were.
+const zoom = Number(asked.get('zoom'));
+if (zoom) {
+  // What the shell measures the zoom by.
+  const probe = document.createElement('style');
+  probe.textContent = `body > div[style*="font-size:100px"], body > div[style*="font-size: 100px"] { font-size: ${100 * zoom}px !important }`;
+  document.head.append(probe);
+  const holdsWords = (el: Element) =>
+    el.matches('input, textarea, select') ||
+    [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+  let waiting = 0;
+  const watch = new MutationObserver(() => {
+    cancelAnimationFrame(waiting);
+    waiting = requestAnimationFrame(enlarge);
+  });
+  function enlarge() {
+    watch.disconnect();
+    for (const el of document.querySelectorAll<HTMLElement>('[data-zoomed]')) {
+      el.style.removeProperty('font-size');
+      el.removeAttribute('data-zoomed');
+    }
+    const found = new Map<HTMLElement, number>();
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      // A figure that fits itself takes its size from the one around it.
+      const at = el.hasAttribute('data-fit') ? el.parentElement! : el;
+      if (holdsWords(el)) found.set(at, Number.parseFloat(getComputedStyle(at).fontSize));
+    }
+    for (const [el, size] of found) {
+      el.style.setProperty('font-size', `${size * zoom}px`, 'important');
+      el.dataset.zoomed = '';
+    }
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  requestAnimationFrame(enlarge);
+}
+
+// ?slow answers as late as an engine at work might.
+if (asked.has('slow')) {
+  const send = engine.transport.send.bind(engine.transport);
+  engine.transport.send = async (method, params) => {
+    await new Promise((r) => setTimeout(r, Number(asked.get('slow')) || 250));
+    return send(method, params);
+  };
+}
+mount(App, {
+  target: document.getElementById('root')!,
+  props: { client: createClient(engine.transport), registry: testModules, host: false },
+});

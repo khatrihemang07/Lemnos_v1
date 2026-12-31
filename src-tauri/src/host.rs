@@ -1,0 +1,96 @@
+//! Builds the engine for this device and this build.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use lemnos_ai::Runner;
+use lemnos_core::{AiRunner, AppError, Engine, Platform};
+
+/// From tauri.conf.json, by build.rs.
+const VERSION: &str = env!("LEMNOS_VERSION");
+
+const PLATFORM: Platform = if cfg!(target_os = "android") {
+    Platform::Android
+} else if cfg!(target_os = "macos") {
+    Platform::Macos
+} else {
+    Platform::Other
+};
+
+#[cfg(target_os = "macos")]
+fn device_name() -> String {
+    whoami::devicename().unwrap_or_else(|_| "This Mac".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn device_name() -> String {
+    "This phone".into()
+}
+
+/// Reaches AI from this device: a phone has endpoints only. Keys are kept in the data folder.
+fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
+    let keys = data_dir.join("ai").join("keys");
+    Arc::new(if cfg!(target_os = "android") {
+        Runner::endpoints_only(keys)
+    } else {
+        Runner::new(keys)
+    })
+}
+
+/// The Sandbox runs its sample modules on the device itself, on every platform. No module is
+/// started: see [`start`].
+#[cfg(feature = "sandbox")]
+pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
+    let ai = ai(&data_dir);
+    lemnos_sandbox::open(data_dir, PLATFORM, VERSION, &device_name(), ai)
+}
+
+/// Starts the modules and returns when they have.
+#[cfg(feature = "sandbox")]
+pub fn start(engine: &Engine) {
+    if let Err(e) = lemnos_sandbox::start(engine) {
+        eprintln!("could not fill in the invented data: {e}");
+    }
+}
+
+/// The real engine, with its modules. A phone cannot be the engine, so it has none. None is
+/// started: see [`start`].
+#[cfg(not(feature = "sandbox"))]
+pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
+    use lemnos_core::{Device, Now};
+
+    let device = Device {
+        version: VERSION.into(),
+        sandbox: false,
+        device_name: device_name(),
+        platform: PLATFORM,
+        can_be_engine: !cfg!(target_os = "android"),
+        capabilities: std::collections::BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| {
+            let now = chrono::Local::now();
+            Now {
+                date: now.format("%Y-%m-%d").to_string(),
+                time: now.format("%H:%M").to_string(),
+            }
+        }),
+    };
+    let ai = ai(&data_dir);
+    Engine::open_with_ai(data_dir, modules(), device, ai)
+}
+
+/// Starts the modules and returns when they have.
+#[cfg(not(feature = "sandbox"))]
+pub fn start(engine: &Engine) {
+    engine.start_modules();
+}
+
+#[cfg(all(not(feature = "sandbox"), target_os = "android"))]
+fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
+    Vec::new()
+}
+
+#[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
+fn modules() -> Vec<Box<dyn lemnos_core::Module>> {
+    vec![Box::new(lemnos_chat::ChatModule)]
+}

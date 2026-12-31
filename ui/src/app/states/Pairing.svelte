@@ -87,7 +87,7 @@
 <style>
   p, ol, form, .go { margin-top: 16px; }
   p { max-width: 70ch; }
-  ol { list-style: none; }
+  ol { list-style: none; padding: 0; }
   li { display: flex; gap: 16px; align-items: center; min-height: 48px; font-size: 16px; color: var(--l1); }
   li i { font-style: normal; width: 24px; height: 24px; border-radius: 12px; background: var(--plane); display: grid; place-items: center; font-size: 13px; color: var(--l3); flex: none; }
   .go { display: flex; align-items: center; justify-content: center; width: 100%; height: 48px; border-radius: 24px; background: var(--lamp); color: var(--lamp-ink); font-weight: 600; font-size: 16px; }

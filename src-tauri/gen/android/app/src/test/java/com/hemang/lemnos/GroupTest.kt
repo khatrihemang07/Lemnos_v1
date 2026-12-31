@@ -25,6 +25,17 @@ class GroupTest {
     assertNull(Group.rest(2, up.take(2)))
   }
 
+  // Android takes a group's last notice along with its summary.
+  @Test
+  fun theSummaryGoesOnlyWhenNoChatsNoticeIsLeft() {
+    assertEquals(Group.Over.CANCEL, Group.over(0, true))
+    assertEquals(Group.Over.CANCEL, Group.over(0, false))
+    assertEquals(Group.Over.POST, Group.over(1, true))
+    assertEquals(Group.Over.LEAVE, Group.over(1, false))
+    assertEquals(Group.Over.POST, Group.over(2, false))
+    assertEquals("1 chat has news", Group.heading(1))
+  }
+
   @Test
   fun aTickThatDidNotComeIsAPause() {
     assertFalse(Pause.held(Pause.TICK + 5_000))

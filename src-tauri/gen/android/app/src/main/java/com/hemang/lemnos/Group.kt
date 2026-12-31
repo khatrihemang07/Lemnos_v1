@@ -10,7 +10,20 @@ object Group {
   fun after(up: List<Child>, posted: Child?, gone: String?): List<Child> =
     (up.filter { it.chat != posted?.chat && it.chat != gone } + listOfNotNull(posted)).sortedBy { it.at }
 
-  fun heading(count: Int) = "$count chats have news"
+  enum class Over { CANCEL, POST, LEAVE }
+
+  /**
+   * What becomes of the notice over the group with [count] chats' left, [up] if it is there now.
+   * Taken down with a chat's still there, Android takes that one too: so only at none. For one
+   * alone none is made, and one that is there is brought up to date.
+   */
+  fun over(count: Int, up: Boolean): Over = when {
+    count == 0 -> Over.CANCEL
+    count > 1 || up -> Over.POST
+    else -> Over.LEAVE
+  }
+
+  fun heading(count: Int) = if (count == 1) "1 chat has news" else "$count chats have news"
 
   /** The newest few, by name. */
   fun named(children: List<Child>): List<String> = children.takeLast(NAMED).reversed().map { it.line }

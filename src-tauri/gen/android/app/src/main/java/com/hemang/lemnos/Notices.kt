@@ -82,6 +82,8 @@ object Notices {
     if (intent.action != OPEN) return
     val chat = intent.getStringExtra(CHAT) ?: return
     intent.removeExtra(CHAT)
+    // The tap has taken its notice down.
+    summarise(null, chat)
     if (LinkBridge.loaded) nativeOpened(chat, intent.getStringExtra(MAC).orEmpty())
   }
 
@@ -230,9 +232,12 @@ object Notices {
     if (children.isEmpty()) older = 0
     store.edit().putInt("older", older).apply()
     val count = children.size + older
-    if (count < 2) {
-      manager.cancel(OVER)
-      return
+    val up = app.getSystemService(NotificationManager::class.java).activeNotifications
+      .any { it.tag == null && it.id == OVER }
+    when (Group.over(count, up)) {
+      Group.Over.CANCEL -> return manager.cancel(OVER)
+      Group.Over.LEAVE -> return
+      Group.Over.POST -> {}
     }
     val heading = Group.heading(count)
     val style = NotificationCompat.InboxStyle()
@@ -263,7 +268,12 @@ object Notices {
   }
 
   /** The chats whose notices are up, one to a line. A swiped one is no longer among them. */
-  fun shown(): String = up().joinToString("\n") { it.chat }
+  fun shown(): String {
+    val chats = up()
+    // Swiped away, the last one leaves the notice over it, which nothing else would take down.
+    if (chats.isEmpty()) summarise(null, null)
+    return chats.joinToString("\n") { it.chat }
+  }
 
   fun cancel(chat: String) {
     NotificationManagerCompat.from(app).cancel(chat, 1)

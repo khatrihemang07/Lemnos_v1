@@ -29,7 +29,7 @@
     <div class="se-card">
       {#each ROWS as [place, name] (place)}
         <div class="se-row">
-          <div class="se-txt"><span class="se-name">{name}</span></div>
+          <div class="se-txt"><span class="se-name">{name}</span>{#if place === 'accessibility'}<span class="se-help">Recent macOS calls it System & App Protection Override.</span>{/if}</div>
           {#if !status[place]}
             <button class="se-btn" aria-label="Open settings for {name}" onclick={() => void model.attempt(() => controls.open(place))}>Open settings</button>
           {/if}

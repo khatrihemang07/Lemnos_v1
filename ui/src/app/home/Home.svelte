@@ -104,7 +104,7 @@
       <div class="banner" role="alert">{shell.store.error} <button class="btn" onclick={() => shell.store.refresh()}>Try again</button></div>
     {/if}
     <div class="line">
-      <input bind:this={input} data-find value={text} readonly={shell.away} placeholder="Find or ask anything" aria-label="Find or ask anything" autocomplete="off" spellcheck="false" oninput={typed} />
+      <input bind:this={input} data-find value={text} readonly={shell.away} placeholder="Find or ask anything" aria-label="Find or ask anything" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput={typed} />
       <button class="who" data-who="home" aria-haspopup="listbox" onclick={(e) => shell.pickProfile('home', e.currentTarget.parentElement!)}>
         <span>{who.name}</span><small>{modelName(who.model)}</small>
       </button>

@@ -101,7 +101,7 @@
           </button>
         {/each}
       </div>
-      <input class="own" aria-label="Answer in your own words" placeholder="Or answer in your own words" value={draft.words[i]} disabled={shell.away || sending} oninput={(e) => own(i, e.currentTarget.value)} />
+      <input class="own" aria-label="Answer in your own words" placeholder="Or answer in your own words" autocorrect={shell.phone ? undefined : 'off'} autocapitalize={shell.phone ? undefined : 'off'} value={draft.words[i]} disabled={shell.away || sending} oninput={(e) => own(i, e.currentTarget.value)} />
     </div>
   {/each}
   <div class="end">

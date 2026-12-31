@@ -34,6 +34,8 @@ mod phone;
 #[cfg_attr(not(desktop), allow(dead_code))]
 mod placement;
 mod theme;
+#[cfg(any(target_os = "macos", test))]
+mod typing;
 #[cfg(desktop)]
 mod web;
 
@@ -324,6 +326,10 @@ pub fn run() {
         eprintln!("fatal: {e}");
         std::process::exit(1);
     }
+
+    // Before there is a web view, which reads these once.
+    #[cfg(target_os = "macos")]
+    typing::keep_as_typed();
 
     // Before the app has launched, or the click that launches it is lost.
     #[cfg(desktop)]

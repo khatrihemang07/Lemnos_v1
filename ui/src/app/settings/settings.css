@@ -1138,3 +1138,28 @@ kbd {
   display: flex;
   gap: 8px;
 }
+
+/* one quiet button on a row for what the right click offers */
+.se-more {
+  width: 32px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--r1);
+  text-align: center;
+  color: var(--l3);
+  font-size: 18px;
+}
+.se-more:hover {
+  background: var(--lamp-soft);
+  color: var(--l1);
+}
+/* Test, default and the menu keep together: where a narrow window has no room they take a line */
+.se-mac [data-row="default"] .se-tail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.se-mac [data-row="default"] .se-more {
+  width: 24px;
+}

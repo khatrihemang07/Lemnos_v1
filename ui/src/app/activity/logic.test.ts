@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { RunRow, Step } from '../lib/contract';
 import { clock, cost, dayName, dur } from './format';
 import {
-  byDay,
+  eventsOf,
   filesOf,
   findings,
   highlight,
+  interleave,
   mergeSteps,
   outcomeLine,
   parseDiff,
@@ -74,11 +75,13 @@ describe('format', () => {
 
 describe('runs by day', () => {
   it('groups newest first under day names', () => {
-    const groups = byDay(
+    const groups = interleave(
       [run({ id: 'a' }), run({ id: 'b', began: NOW - 86_400_000 }), run({ id: 'c' })],
+      [],
+      0,
       NOW,
     );
-    expect(groups.map((g) => [g.day, g.runs.map((r) => r.id)])).toEqual([
+    expect(groups.map((g) => [g.day, g.items.map((i) => i.run?.id)])).toEqual([
       ['Today', ['a', 'c']],
       ['Yesterday', ['b']],
     ]);
@@ -219,6 +222,45 @@ describe('merging later answers', () => {
     ).toEqual([
       ['a', 'done'],
       ['b', 'failed'],
+    ]);
+  });
+});
+
+describe('app and device events', () => {
+  const entry = (id: number, module: string | null, at: string) => ({
+    id,
+    module,
+    title: `Entry ${id}`,
+    detail: 'more',
+    at,
+    state: 'done' as const,
+    count: 1,
+    device: 'MacBook',
+  });
+  it('leaves out what only repeats a chat act', () => {
+    const events = eventsOf([
+      entry(1, 'chat', '2026-12-31T09:00'),
+      entry(2, null, '2026-12-31T08:00'),
+    ]);
+    expect(events.map((e) => e.id)).toEqual([2]);
+    expect(events[0]?.time).toBe(new Date(2026, 11, 31, 8).getTime());
+  });
+  it('sits between runs by day, never older than the runs not yet read', () => {
+    const events = eventsOf([
+      entry(1, null, '2026-12-31T12:30'),
+      entry(2, null, '2026-12-30T08:00'),
+      entry(3, null, '2026-12-20T08:00'),
+    ]);
+    const list = (floor: number) =>
+      interleave([run({ id: 'a' })], events, floor, NOW).map((g) => [
+        g.day,
+        g.items.map((i) => (i.run ? i.run.id : i.event.id)),
+      ]);
+    expect(list(run().began)).toEqual([['Today', [1, 'a']]]);
+    expect(list(0)).toEqual([
+      ['Today', [1, 'a']],
+      ['Yesterday', [2]],
+      ['Sun 20 Dec', [3]],
     ]);
   });
 });

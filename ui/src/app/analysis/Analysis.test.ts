@@ -27,15 +27,32 @@ describe('Analysis', () => {
     await fireEvent.keyDown(last, { key: 'ArrowLeft' });
     await waitFor(() => expect(days(container)[5]!.getAttribute('aria-pressed')).toBe('true'));
     expect(screen.getByRole('button', { name: 'Show all days' })).toBeTruthy();
-    expect(container.querySelector('h2')!.textContent).toContain('yesterday.');
+    expect(container.querySelector('h2')!.textContent).toContain('yesterday, for');
     await fireEvent.keyDown(days(container)[5]!, { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Show all days' })).toBeNull();
+  });
+
+  it('looks at one day alone when it is picked, and shows the split of failures', async () => {
+    const { container } = await open();
+    await fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() => expect(days(container)).toHaveLength(30));
+    const all = () => container.querySelector('[data-s=which]')!.textContent;
+    const period = all();
+    expect(container.querySelector('.an-reason .an-sub')!.textContent).toMatch(
+      /(Claude|Codex|Command Code) \d/,
+    );
+    await fireEvent.click(days(container)[29]!);
+    await waitFor(() => expect(all()).not.toBe(period));
+    expect(container.querySelector('h2')!.textContent).toContain('today, for');
+    await fireEvent.click(screen.getByRole('button', { name: 'Show all days' }));
+    await waitFor(() => expect(all()).toBe(period));
   });
 
   it('has a table view', async () => {
     await open();
     await fireEvent.click(screen.getByRole('button', { name: 'Show as table' }));
     expect(screen.getAllByRole('row')).toHaveLength(8);
+    expect(screen.getByRole('columnheader', { name: 'Tasks' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Hide table' }).getAttribute('aria-expanded')).toBe(
       'true',
     );

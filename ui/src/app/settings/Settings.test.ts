@@ -94,6 +94,24 @@ describe('Settings', () => {
     await screen.findByText('Claude side');
   });
 
+  it('has a visible menu for each profile and device on the Mac', async () => {
+    const { calls } = await open();
+    await go('AI');
+    await fireEvent.click(screen.getByRole('button', { name: 'More for Codex' }));
+    const names = () =>
+      [...screen.getByRole('menu').querySelectorAll('button b')].map((b) => b.textContent);
+    expect(names()).toEqual(['Make default', 'Rename', 'Remove']);
+    const item = (name: string) => within(screen.getByRole('menu')).getByText(name);
+    await fireEvent.click(item('Make default'));
+    await waitFor(() => expect(sent(calls, 'ai_default_set')).toEqual([{ id: 'codex' }]));
+    await go('Devices');
+    await fireEvent.click(screen.getByRole('button', { name: 'More for Pixel' }));
+    expect(names()).toEqual(['Rename', 'Remove']);
+    await fireEvent.click(item('Remove'));
+    expect(screen.getByText('Remove Pixel?')).toBeTruthy();
+    expect(sent(calls, 'device_remove')).toEqual([]);
+  });
+
   it('confirms before removing a device, and renames one on a phone', async () => {
     const { calls } = await open({ phone: true });
     await go('Devices');

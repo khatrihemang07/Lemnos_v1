@@ -1,7 +1,9 @@
 import { dayName, dur, HARNESS_NAMES, num, plural, usd } from '../activity/format';
-import type { Analysis, Harness } from '../lib/contract';
+import type { Harness } from '../lib/contract';
+import type { Analysis, Day } from './types';
 
-export type Day = Analysis['days'][number];
+export type { Day };
+
 type Row = Analysis['harnesses'][number];
 
 export const ORDER: Harness[] = ['claude', 'codex', 'commandCode', 'address'];
@@ -28,7 +30,7 @@ export function byDays(days: Day[], count: number, now = Date.now()): Day[] {
     const d = new Date(now);
     d.setDate(d.getDate() - (count - 1 - i));
     const day = iso(d.getTime());
-    return held.get(day) ?? { day, byHarness: {} };
+    return held.get(day) ?? { day, runs: 0, byHarness: {} };
   });
 }
 
@@ -46,7 +48,9 @@ export function costHead(
   if (day) {
     const n = dayName(dayTime(day.day), now);
     const when = n === 'Today' || n === 'Yesterday' ? n.toLowerCase() : `on ${n}`;
-    return sentence(`${about(total(day), r.estimated)}${who} ${when}.`);
+    const unpriced = day.runs && !ORDER.some((h) => day.byHarness[h]);
+    const spent = unpriced ? 'cost not given' : about(total(day), r.estimated);
+    return sentence(`${spent}${who} ${when}, for ${plural(day.runs, 'task')}.`);
   }
   const per =
     days === 7 ? ['this week', 'last week'] : ['in the last 30 days', 'in the 30 days before'];
@@ -64,8 +68,10 @@ export function costHead(
 export function dayLabel(d: Day, estimated: boolean, now = Date.now()): string {
   const name = dayName(dayTime(d.day), now);
   const parts = ORDER.filter((h) => d.byHarness[h]);
-  if (!parts.length) return `${name}: no cost given`;
-  return `${name}: ${about(total(d), estimated)}. ${parts
+  if (!d.runs) return `${name}: no tasks`;
+  const count = plural(d.runs, 'task');
+  if (!parts.length) return `${name}: ${count}, no cost given`;
+  return `${name}: ${about(total(d), estimated)}, ${count}. ${parts
     .map((h) => `${HARNESS_NAMES[h]} ${usd(d.byHarness[h] ?? 0)}`)
     .join(', ')}`;
 }

@@ -76,6 +76,29 @@ export function fakeEngine(state: { fail?: boolean; long?: boolean } = {}) {
   const view = () => ({ tools: true, connections: structuredClone(connections) });
   const dev = () => structuredClone(devices);
   const run: { [M in keyof EngineApi]: (p: EngineApi[M]['params']) => EngineApi[M]['result'] } = {
+    activity_page: ({ before, words }) => {
+      const entry = (
+        id: number,
+        module: string | null,
+        title: string,
+        detail: string,
+        at: string,
+      ) => ({ id, module, title, detail, at, device: 'MacBook', state: 'done' as const, count: 1 });
+      const all = [
+        entry(5, null, 'Pixel paired', 'home Wi-Fi', '2026-12-31T00:16'),
+        entry(4, 'chat', 'Message sent', 'Sort the seed list', '2026-12-31T00:14'),
+        entry(3, null, 'Default AI connection changed', 'Claude work', '2026-12-31T00:12'),
+        entry(2, null, 'Browser access', 'Turned on', '2026-12-30T21:00'),
+        entry(1, null, 'Lemnos started', 'Version 0.1.0', '2026-12-30T09:00'),
+      ];
+      const w = (words ?? '').toLowerCase();
+      return {
+        entries: all.filter(
+          (e) => (!before || e.id < before) && `${e.title} ${e.detail}`.toLowerCase().includes(w),
+        ),
+        next: null,
+      };
+    },
     engine_info: () => ({
       version: '0.1.0',
       deviceName: 'MacBook',

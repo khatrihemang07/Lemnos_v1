@@ -42,7 +42,11 @@ impl WebFiles for Built {
         let mut file = self.0.clone();
         file.extend(&parts);
         // Symlinks must not lead out of the folder.
-        if !file.canonicalize().ok()?.starts_with(self.0.canonicalize().ok()?) {
+        if !file
+            .canonicalize()
+            .ok()?
+            .starts_with(self.0.canonicalize().ok()?)
+        {
             return None;
         }
         Some(WebFile {

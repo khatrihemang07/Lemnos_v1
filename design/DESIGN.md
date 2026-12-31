@@ -49,3 +49,13 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 ## Keyboard and right click (Mac)
 
 Type anywhere on Home to find or ask. `@` chooses who answers: harnesses across the top (left and right), and below, every model of every account of one (up and down); typing finds across all. Up and down move, left and right go between list and details, Return opens, Escape goes back, Cmd+1 to 5 change module, Cmd+K jumps, Cmd+B hides the chat list. Right click opens a real system menu on every item; text fields keep the system's own.
+
+## A steady line, and room used (v1.2.0)
+
+A working chat keeps its last step's words until the next step begins, and they change at most every 3 seconds.
+
+The opened Home row has the whole title over the width with the time at its right. Below: the state where it is not done, the question only where it says more than the title, up to three lines of the answer, then one quiet line (account, model, time, steps, cost) with the buttons at its right. The chat is read once the selection rests. Closed rows share one title column, as wide as the titles need.
+
+Beside the AI on Home stands the work folder, ~/Lemnos unless another is chosen. "Default" is the first model of every account, with "as in the terminal".
+
+"/" at the start of a message opens the chosen AI's skills, below or above the box, never over it. On a phone a "/" button opens the same list.

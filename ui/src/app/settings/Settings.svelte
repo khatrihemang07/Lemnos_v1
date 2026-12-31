@@ -25,6 +25,7 @@
     ask = () => {},
     onsettings = () => {},
     onconnect,
+    onprofiles = () => {},
     start,
   }: {
     client: Client;
@@ -37,11 +38,20 @@
     onsettings?: (s: CoreSettings) => void;
     /** A phone with its own samples is offered a Mac. */
     onconnect?: () => void;
+    /** A profile was added, changed or removed: every page reads them again. */
+    onprofiles?: () => void;
     /** The section to open on. */
     start?: SectionId;
   } = $props();
 
   const model = untrack(() => new Model(engine, client, (t, u) => toast(t, u), (s) => onsettings(s)));
+  const profiles = $derived(model.ai && JSON.stringify(model.ai.connections));
+  let had: string | undefined;
+  $effect(() => {
+    if (!profiles) return;
+    if (had && had !== profiles) untrack(() => onprofiles());
+    had = profiles;
+  });
   const ICON: Record<SectionId | 'back' | 'next' | 'find', string> = {
     general: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     look: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h6M12 12h8M12 16h6"/>',

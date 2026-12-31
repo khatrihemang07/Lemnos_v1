@@ -41,6 +41,8 @@
   const rows = $derived([...(data?.harnesses ?? [])].filter((h) => h.runs).sort((a, b) => ORDER.indexOf(a.harness) - ORDER.indexOf(b.harness)));
   const columns = $derived(harness ? [harness] : ais);
   const mean = $derived(average(period));
+  /** Tasks ran and none said what it cost: there is nothing to draw. */
+  const costless = $derived(runs > 0 && mean === undefined);
   const longest = $derived(data?.longest ?? []);
   const took = (r: RunRow) => (r.ended ? r.ended - r.began : Math.max(1000, time - r.began));
   const most = $derived(Math.max(1, ...longest.map(took)));
@@ -148,10 +150,19 @@
             <p class="an-sub">{runs ? `${plural(runs, 'task')}. ${phone ? 'Press or drag' : 'Press'} a day to see only that day.` : 'No tasks in this period.'}{data.unpriced ? ` ${plural(data.unpriced, 'task')} gave no cost.` : ''}</p>
           {/if}
         </div>
-        <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={pick} />
+        {#if costless}
+          <p class="an-empty">Cost not given</p>
+          <ul class="an-counts" aria-label="Tasks a day">
+            {#each [...period].reverse().filter((d) => d.runs) as d (d.day)}
+              <li><button class="an-btn" aria-pressed={day === d.day} onclick={() => pick(day === d.day ? null : d.day)}>{dayName(dayTime(d.day), time)}: {plural(d.runs, 'task')}</button></li>
+            {/each}
+          </ul>
+        {:else}
+          <Chart days={period} picked={day} {phone} estimated={data.estimated} now={time} onpick={pick} />
+        {/if}
         <div class="an-legend">
-          {#each columns as h (h)}<span>{@render key(h)}{HARNESS_NAMES[h]}</span>{/each}
-          {#if runs}<span><i class="an-dash" aria-hidden="true"></i>{mean === undefined ? 'Cost not given' : `Average ${data.estimated ? 'about ' : ''}${usd(mean)} a day`}</span>{/if}
+          {#if !costless}{#each columns as h (h)}<span>{@render key(h)}{HARNESS_NAMES[h]}</span>{/each}{/if}
+          {#if runs && !costless}<span><i class="an-dash" aria-hidden="true"></i>{mean === undefined ? 'Cost not given' : `Average ${data.estimated ? 'about ' : ''}${usd(mean)} a day`}</span>{/if}
           <button class="an-btn" aria-expanded={table} onclick={() => (table = !table)}>{table ? 'Hide table' : 'Show as table'}</button>
         </div>
         {#if table}

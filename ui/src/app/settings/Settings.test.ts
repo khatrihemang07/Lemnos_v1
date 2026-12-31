@@ -10,9 +10,18 @@ const open = async (over: { phone?: boolean; fail?: boolean } = {}) => {
   const toast = vi.fn();
   const onsettings = vi.fn();
   const ask = vi.fn();
-  const view = render(Settings, { client, engine, phone: !!over.phone, toast, onsettings, ask });
+  const onprofiles = vi.fn();
+  const view = render(Settings, {
+    client,
+    engine,
+    phone: !!over.phone,
+    toast,
+    onsettings,
+    ask,
+    onprofiles,
+  });
   if (!over.fail) await screen.findByText('Claude work is the default');
-  return { ...view, calls, acts, toast, onsettings, ask };
+  return { ...view, calls, acts, toast, onsettings, ask, onprofiles };
 };
 const go = async (name: string) =>
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
@@ -95,6 +104,14 @@ describe('Settings', () => {
     const undo = toast.mock.calls.find((c) => c[0] === 'Claude side removed')![1];
     undo();
     await screen.findByText('Claude side');
+  });
+
+  it('says when the profiles changed, so every page reads them again', async () => {
+    const { onprofiles } = await open();
+    await go('AI');
+    expect(onprofiles).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getAllByRole('button', { name: /^Make .* the default$/ })[0]!);
+    await waitFor(() => expect(onprofiles).toHaveBeenCalled());
   });
 
   it('asks before removing a profile, and says what goes and what stays', async () => {

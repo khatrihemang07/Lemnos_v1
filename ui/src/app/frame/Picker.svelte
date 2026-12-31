@@ -1,6 +1,7 @@
 <!-- Profile and model, beside the box that asked. Typing stays in the box and narrows it. -->
 <script lang="ts">
   import { named } from '../lib/models';
+  import { placeList } from './place';
   import { useShell } from '../lib/shell.svelte';
   import { COLOR } from '../lib/words';
 
@@ -28,9 +29,9 @@
     const p = shell.picker;
     if (!p || !el) return;
     void list;
-    const h = el.offsetHeight;
-    const top = p.anchor.bottom + h + 8 > innerHeight ? p.anchor.top - h - 8 : p.anchor.bottom + 8;
-    style = `left: ${p.anchor.left}px; top: ${Math.max(8, top)}px`;
+    el.style.maxHeight = '';
+    const { top, height } = placeList(p.anchor, el.scrollHeight, innerHeight);
+    style = `left: ${p.anchor.left}px; top: ${top}px; max-height: ${height}px`;
     el.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
   });
 

@@ -121,9 +121,10 @@
   .chead h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { margin-left: auto; font-size: 14px; color: var(--l3); white-space: nowrap; flex: none; }
   :global(.lm.mac) .chead .btn { height: 36px; }
-  /* The title has the line to itself; who and how it stands go under it, in the header's margin. */
-  :global(.lm.tight) .chead { position: relative; }
-  :global(.lm.tight) .state { position: absolute; left: 0; top: var(--line-h); font-size: 13px; line-height: 20px; }
+  /* The title has the width to itself, on two lines if it needs them; who and how it stands go under it. */
+  :global(.lm.tight) .chead { flex-direction: column; align-items: flex-start; gap: 0; height: auto; margin-bottom: 4px; }
+  :global(.lm.tight) .chead h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+  :global(.lm.tight) .state { margin-left: 0; font-size: 13px; line-height: 20px; min-height: 20px; }
   .foot { padding-bottom: var(--bottom); position: relative; }
   .latest { position: absolute !important; left: 50%; top: -44px; transform: translateX(-50%); }
   .box { background: var(--plane); border-radius: var(--r2); box-shadow: 0 0 0 1px var(--edge); }

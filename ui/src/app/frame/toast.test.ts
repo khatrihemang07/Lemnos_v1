@@ -27,6 +27,8 @@ describe('the Mac’s title bar strip', () => {
   it('is covered by the background, so nothing scrolls under the window’s buttons', () => {
     const rule = read('App.svelte').match(/\.drag \{[^}]*\}/)![0];
     expect(rule).toContain('background: var(--ground)');
+    // The buttons are centred 26px down and end at 33.
+    expect(Number(rule.match(/height: (\d+)px/)![1])).toBeGreaterThanOrEqual(34);
     expect(read('App.svelte')).toMatch(/\.rail \.drag \{[^}]*var\(--plane\)/);
   });
 });

@@ -655,3 +655,9 @@
   color: var(--l1);
   margin-bottom: 8px;
 }
+.an-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}

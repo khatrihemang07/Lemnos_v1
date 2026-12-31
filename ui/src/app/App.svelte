@@ -210,7 +210,7 @@
   {:else if shell.place === 'analysis'}
     <Analysis {client} {phone} />
   {:else if engine}
-    <Settings {client} {engine} {phone} {toast} ask={(a) => (shell.ask = a)} {onsettings} onconnect={prefs.connect} start={shell.section} />
+    <Settings {client} {engine} {phone} {toast} ask={(a) => (shell.ask = a)} {onsettings} onprofiles={() => void shell.store.refresh()} onconnect={prefs.connect} start={shell.section} />
   {/if}
 {/snippet}
 
@@ -296,6 +296,6 @@
   .stage .screen.off > :global(.note) { margin: 12px var(--m) 0; }
   .stage .screen.off .fill { position: relative; flex: 1; min-height: 0; }
   /* Covered, so that what scrolls does not run under the window's buttons. */
-  .drag { position: fixed; left: 0; right: 0; top: 0; height: 28px; z-index: 5; background: var(--ground); }
+  .drag { position: fixed; left: 0; right: 0; top: 0; height: 36px; z-index: 5; background: var(--ground); }
   .rail .drag { background: linear-gradient(90deg, var(--plane) 168px, var(--ground) 168px); }
 </style>

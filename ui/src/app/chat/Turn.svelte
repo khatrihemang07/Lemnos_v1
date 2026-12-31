@@ -9,7 +9,7 @@
   import Files from './Files.svelte';
   import Markdown from './Markdown.svelte';
 
-  let { turn, chat, tail, queued, column, beside }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string } = $props();
+  let { turn, chat, tail, queued, column, beside, held = false }: { turn: Turn; chat: ChatRow; tail: boolean; queued: boolean; column: boolean; beside?: string; /** A message below still waits, with its own Carry on. */ held?: boolean } = $props();
   const shell = useShell();
   const run = $derived(turn.run);
   const live = $derived(!shell.away && run?.outcome === 'working' && chat.state === 'working');
@@ -22,7 +22,7 @@
   const to = $derived(taker(chat, shell.store.profiles));
   // Its steps already stand in the column beside the chat.
   const inColumn = $derived(!!beside && beside === run?.id);
-  const count = $derived(turn.steps.length);
+  const count = $derived(Math.max(turn.steps.length, run?.steps ?? 0));
   function showDid() {
     shell.did = run!.id;
     if (!column) {
@@ -33,7 +33,12 @@
 
 {#if turn.message?.from === 'user'}
   <div class="you" data-turn={turn.key}>{turn.message.text}</div>
-  {#if queued}<p class="queued">Waiting to be taken up</p>{/if}
+  {#if turn.message.state === 'sent'}
+    <p class="queued">
+      {#if queued}Waiting to be taken up{:else}Waiting: not taken up yet{/if}
+      {#if !queued && !shell.away}<button class="btn" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button>{/if}
+    </p>
+  {/if}
 {:else}
   <div class="ai" class:short={isShort(turn)} data-turn={turn.key}>
     {#if live && !shell.phone}
@@ -71,7 +76,7 @@
             <button class="btn" onclick={() => shell.wait(chat.id)}>Try at {clock(chat.resetsAt)}</button>
           {/if}
         </div>
-      {:else if canCarryOn(chat)}
+      {:else if canCarryOn(chat) && !held}
         <div class="acts"><button class="btn main" onclick={() => shell.run('carryOn', { chat: chat.id })}>Carry on</button></div>
       {/if}
     {/if}
@@ -80,7 +85,7 @@
 
 <style>
   .you { align-self: flex-end; max-width: min(80%, 70ch); background: var(--lit); color: var(--l1); border-radius: var(--r3); padding: 8px 16px; box-shadow: var(--shadow); white-space: pre-wrap; }
-  .queued { align-self: flex-end; margin-top: -16px; font-size: 13px; color: var(--l3); }
+  .queued { align-self: flex-end; display: flex; align-items: center; gap: 12px; margin-top: -16px; font-size: 13px; color: var(--l3); }
   .ai { color: var(--l2); }
   .short { align-self: flex-start; max-width: min(80%, 70ch); margin-left: -12px; background: var(--plane); border-radius: var(--r3); padding: 8px 12px; color: var(--l1); }
   .live { font-size: 14px; }
@@ -97,7 +102,7 @@
   :global(.lm.phone) .you { align-self: flex-end; max-width: 85%; margin: 16px 0 16px auto; width: fit-content; padding: 10px 16px; border-radius: 20px 20px 4px 20px; box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
   :global(.lm.phone) .ai { margin: 16px 0; color: var(--l1); overflow-wrap: anywhere; }
   :global(.lm.phone) .short { margin-left: 0; max-width: 100%; background: none; padding: 0; }
-  :global(.lm.phone) .queued { margin: -12px 0 0; text-align: right; }
+  :global(.lm.phone) .queued { margin: -12px 0 0; justify-content: flex-end; }
   :global(.lm.phone) .chips { margin-top: 8px; }
   .liveb { margin-top: 16px; }
   .liveb b { display: block; color: var(--l1); font-weight: 600; }

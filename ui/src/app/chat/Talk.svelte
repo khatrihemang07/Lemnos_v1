@@ -1,5 +1,6 @@
 <!-- The scrolling conversation. It stays at the end while new words arrive, unless you left it. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { findLastIndex } from '../lib/last';
   import { busy } from '../lib/actions';
   import { turns } from '../lib/conversation';
@@ -21,8 +22,17 @@
     if (box) box.scrollTop = box.scrollHeight;
     end = true;
   };
+  // Near the top, earlier steps are read; what is being read stays where it is.
+  async function further() {
+    if (!id || !view?.older || !box || box.scrollTop > 200) return;
+    const from = box.scrollHeight - box.scrollTop;
+    await shell.store.older(id);
+    await tick();
+    if (box && !end) box.scrollTop = box.scrollHeight - from;
+  }
   function scrolled() {
     end = atEnd();
+    void further();
     if (shown) {
       if (end) places.delete(shown);
       else places.set(shown, box!.scrollTop);
@@ -66,6 +76,7 @@
           {beside}
           tail={i === findLastIndex(list, (t) => t.run || t.message?.from === 'ai')}
           queued={busy(chat) && turn.message?.from === 'user' && turn.message.state === 'sent'}
+          held={!busy(chat) && list.some((t) => t.message?.from === 'user' && t.message.state === 'sent')}
         />
       {/each}
     {/if}

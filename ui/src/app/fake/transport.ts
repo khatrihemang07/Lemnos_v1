@@ -128,7 +128,9 @@ export function fakeTransport(options: Options = {}) {
             : (await chats.profiles()).map((x) =>
                 state.models && x.id === 'command' ? { ...x, models: many() } : x,
               )
-          : chats.query(name as 'list', input);
+          : name === 'step'
+            ? chats.query('step', input).catch(() => others.client.query('step' as 'run', input))
+            : chats.query(name as 'list', input);
     }
     if (method === 'module_act') {
       const { name, input } = p as unknown as { name: 'send'; input: never };

@@ -9,13 +9,29 @@ const byId = <T extends { id: string }>(old: T[], next: T[]): T[] => {
   return [...map.values()];
 };
 
-export function merge(old: ChatView, next: ChatView): ChatView {
+/** What changed since `old.rev`, or a whole newer reading, added to what is held. */
+export function merge(old: ChatView, next: ChatView, whole = false): ChatView {
   return {
     chat: next.chat,
-    rev: Math.max(old.rev, next.rev),
+    // Only the answer's own `rev`: a step's may run ahead of what was answered.
+    rev: next.rev,
     messages: byId(old.messages, next.messages).sort((a, b) => a.at - b.at),
     runs: byId(old.runs, next.runs).sort((a, b) => a.began - b.began),
     steps: byId(old.steps, next.steps).sort((a, b) => a.began - b.began),
+    // A part since a `rev` says nothing of what is earlier; a whole reading may, but cannot
+    // make missing what has been read already.
+    older: whole ? old.older && next.older : old.older,
+    more: next.more,
+  };
+}
+
+/** A page of earlier steps. It carries no messages and no `rev`. */
+export function earlier(old: ChatView, page: ChatView): ChatView {
+  return {
+    ...old,
+    runs: byId(page.runs, old.runs).sort((a, b) => a.began - b.began),
+    steps: byId(page.steps, old.steps).sort((a, b) => a.began - b.began),
+    older: page.older,
   };
 }
 

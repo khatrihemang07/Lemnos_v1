@@ -48,6 +48,7 @@ export const step = (more: Partial<Step> = {}): Step => ({
   label: 'Read a file',
   state: 'done',
   trimmed: false,
+  cut: false,
   ...more,
 });
 export const view = (more: Partial<ChatView> = {}): ChatView => ({
@@ -56,5 +57,7 @@ export const view = (more: Partial<ChatView> = {}): ChatView => ({
   messages: [],
   runs: [],
   steps: [],
+  older: false,
+  more: false,
   ...more,
 });

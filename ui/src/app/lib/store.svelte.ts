@@ -3,7 +3,7 @@
 
 import { busy } from './actions';
 import type { Acts, ChatRow, ChatView, Client, Device, Profile } from './contract';
-import { merge } from './conversation';
+import { earlier, merge } from './conversation';
 
 const DRAFTS = 'lemnos-drafts';
 const read = (): Record<string, string> => {
@@ -116,8 +116,14 @@ export class Store {
         // A phone keeps only whole answers, so it reads one whole again once a run has ended.
         const ended = client.device().companion && !!held && busy(held.chat) && !!row && !busy(row);
         const after = held && !ended ? held.rev : undefined;
-        const next = await client.query('chat', after === undefined ? { id } : { id, after });
-        this.views[id] = held ? merge(held, next) : next;
+        let next = await client.query('chat', after === undefined ? { id } : { id, after });
+        let now = held ? merge(held, next, after === undefined) : next;
+        // What did not fit in one answer is asked for at once.
+        for (let i = 0; next.more && i < 50; i++) {
+          next = await client.query('chat', { id, after: next.rev });
+          now = merge(now, next);
+        }
+        this.views[id] = now;
       }
       this.error = '';
     } catch (e) {
@@ -126,6 +132,50 @@ export class Store {
       this.error = words(e);
     }
     this.loaded = true;
+  }
+
+  #paging: Record<string, Promise<void> | undefined> = {};
+
+  /** Reads one page of a chat's earlier steps. */
+  older(id: string): Promise<void> {
+    this.#paging[id] ??= (async () => {
+      const before = this.views[id]?.older ? this.views[id]?.steps[0]?.id : undefined;
+      if (!before) return;
+      try {
+        const page = await this.client.query('chat', { id, before });
+        const held = this.views[id];
+        if (held) this.views[id] = earlier(held, page);
+      } catch {
+        // Asked again at the next scroll or opening.
+      }
+    })().finally(() => {
+      this.#paging[id] = undefined;
+    });
+    return this.#paging[id];
+  }
+
+  /** Reads earlier pages until all of a run's steps are held. */
+  async fill(id: string, run: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const held = this.views[id];
+      const wanted = held?.runs.find((r) => r.id === run)?.steps ?? 0;
+      if (!held?.older || held.steps.filter((s) => s.run === run).length >= wanted) return;
+      const before = held.steps.length;
+      await this.older(id);
+      if (this.views[id]?.steps.length === before) return;
+    }
+  }
+
+  /** A step whose words were cut, read whole. */
+  async whole(id: string, step: string): Promise<void> {
+    try {
+      const full = await this.client.query('step', { id: step });
+      const held = this.views[id];
+      if (held)
+        this.views[id] = { ...held, steps: held.steps.map((s) => (s.id === step ? full : s)) };
+    } catch {
+      // The cut words stay, and say they are cut.
+    }
   }
 
   async act<N extends keyof Acts>(name: N, input: Acts[N]['input']): Promise<Acts[N]['answer']> {

@@ -47,6 +47,33 @@ describe('Store', () => {
     expect(store.views.a?.steps.map((s) => s.id)).toEqual(['s3', 's8']);
     expect(store.views.a?.messages).toHaveLength(1);
   });
+  it('asks again at once while there is more, and pages back without touching rev', async () => {
+    const { c } = client();
+    const asked: unknown[] = [];
+    const query = c.query;
+    c.query = (async (name: 'chat', input: { id: string; after?: number; before?: string }) => {
+      if (name !== 'chat') return query(name as 'list', input as never);
+      asked.push(input);
+      if (input.before) return view({ rev: 0, steps: [step({ id: 's0', began: 1 })] });
+      if (input.after === undefined)
+        return view({ rev: 3, older: true, steps: [step({ id: 's9' })] });
+      return view({ rev: input.after + 1, more: input.after < 5, steps: [] });
+    }) as never;
+    const store = new Store(c);
+    await store.start();
+    await store.watch('a');
+    await store.refresh();
+    expect(asked).toEqual([
+      { id: 'a' },
+      { id: 'a', after: 3 },
+      { id: 'a', after: 4 },
+      { id: 'a', after: 5 },
+    ]);
+    await store.older('a');
+    expect(asked.at(-1)).toEqual({ id: 'a', before: 's9' });
+    expect(store.views.a?.rev).toBe(6);
+    expect(store.views.a?.steps.map((s) => s.id)).toEqual(['s0', 's9']);
+  });
   it('says what went wrong and can try again', async () => {
     const { c, state } = client();
     state.fail = true;

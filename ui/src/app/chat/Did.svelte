@@ -8,7 +8,15 @@
 
   let { run, steps, total = false }: { run?: RunRow; steps: Step[]; total?: boolean } = $props();
   const shell = useShell();
+  // All of them are opened: earlier pages are read.
+  $effect(() => {
+    if (run && steps.length < run.steps) void shell.store.fill(run.chat, run.id);
+  });
+  const opened = (s: Step, e: Event) => {
+    if (run && s.cut && (e.currentTarget as HTMLDetailsElement).open) void shell.store.whole(run.chat, s.id);
+  };
   const files = $derived(reported(steps, run));
+  const count = $derived(Math.max(steps.length, run?.steps ?? 0));
   const took = (s: Step) => duration((s.ended ?? shell.store.now) - s.began);
   const ms = $derived(run ? (run.ended ?? shell.store.now) - run.began : 0);
   const cost = $derived(
@@ -17,7 +25,7 @@
       : `${run.usage.estimated ? 'about ' : ''}$${run.usage.usd.toFixed(2)}`,
   );
   const ICONS: Record<string, IconName> = { think: 'think', read: 'read', change: 'edit', run: 'run', web: 'web' };
-  const more = (s: Step) => s.command || s.output || s.reason || s.thinking || s.links?.length;
+  const more = (s: Step) => s.command || s.output || s.reason || s.thinking || s.links?.length || s.cut;
   const note = (s: Step) => (s.state === 'failed' ? ', failed' : s.state === 'blocked' ? ', blocked' : '');
 </script>
 
@@ -27,15 +35,16 @@
 {/snippet}
 
 <p class="sub">
-  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{steps.length} {steps.length === 1 ? 'step' : 'steps'}{#if total}{' '}· {duration(ms)}{/if} · {cost}
+  {#if total && run}{HARNESS[run.harness]}{' '}·{' '}{/if}{count} {count === 1 ? 'step' : 'steps'}{#if total}{' '}· {duration(ms)}{/if} · {cost}
 </p>
 <h3>Steps</h3>
 {#if steps.length}
+  {#if steps.length < count}<p class="sub">Reading {count - steps.length} earlier steps</p>{/if}
   <ul class="tl">
     {#each steps as s (s.id)}
       <li>
         {#if more(s)}
-          <details>
+          <details ontoggle={(e) => opened(s, e)}>
             <summary>{@render line(s)}</summary>
             {#if s.command}<pre>{s.command}</pre>{/if}
             {#if s.output}<pre>{s.output}{#if s.exitCode}
@@ -45,7 +54,8 @@ exit {s.exitCode}{/if}</pre>{/if}
             {#each s.links ?? [] as l (l.url)}
               <p class="sub">{#if /^https?:/.test(l.url)}<a href={l.url} target="_blank" rel="noopener noreferrer">{l.title || l.url}</a>{:else}{l.title}{/if}</p>
             {/each}
-            {#if s.trimmed}<p class="sub">Shortened on your Mac.</p>{/if}
+            {#if s.trimmed}<p class="sub">Its output was removed by your keeping setting.</p>{/if}
+            {#if s.cut}<p class="sub">Reading the rest</p>{/if}
           </details>
         {:else}
           <div class="plain">{@render line(s)}</div>

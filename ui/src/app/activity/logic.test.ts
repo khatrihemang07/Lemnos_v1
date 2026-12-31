@@ -46,6 +46,7 @@ const step = (over: Partial<Step> = {}): Step => {
     began: 1000 * n,
     ended: 1000 * n + 500,
     trimmed: false,
+    cut: false,
     ...over,
   };
 };

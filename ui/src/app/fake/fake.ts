@@ -117,7 +117,15 @@ const SCRIPTS: Record<string, Script> = {
 
 const DAY = 86_400_000;
 
+/** A step as a long answer carries it: much output is only its beginning and end. */
+const short = (s: Step): Step =>
+  s.output && s.output.length > 2000
+    ? { ...s, output: `${s.output.slice(0, 1000)}\n…\n${s.output.slice(-1000)}`, cut: true }
+    : s;
+
 export class FakeClient implements Client {
+  /** How many steps one answer holds. */
+  page = 200;
   #chats: Chat[] = [];
   #rev = 1;
   #n = 0;
@@ -185,15 +193,44 @@ export class FakeClient implements Client {
       return answer(rows.sort((a, b) => b.at - a.at));
     }
     if (name === 'chat') {
-      const { id, after = 0 } = input as Queries['chat']['input'];
+      const { id, after, before } = input as Queries['chat']['input'];
       const c = this.#get(id);
+      if (before !== undefined) {
+        const to = c.steps.findIndex((s) => s.id === before);
+        const from = Math.max(0, to - this.page);
+        return answer({
+          chat: c.row,
+          rev: 0,
+          messages: [],
+          runs: c.runs,
+          steps: c.steps.slice(from, to).map(short),
+          older: from > 0,
+          more: false,
+        });
+      }
+      const changed =
+        after === undefined
+          ? []
+          : c.steps.filter((s) => s.rev > after).sort((a, b) => a.rev - b.rev);
+      const more = changed.length > this.page;
+      const rev = more ? changed[this.page - 1]!.rev : this.#rev;
       return answer({
         chat: c.row,
-        rev: this.#rev,
-        messages: c.messages.filter((m) => m.rev > after),
+        rev,
+        messages: c.messages.filter((m) => m.rev > (after ?? 0)),
         runs: c.runs,
-        steps: c.steps.filter((s) => s.rev > after),
+        steps: (after === undefined ? c.steps.slice(-this.page) : changed.slice(0, this.page)).map(
+          short,
+        ),
+        older: after === undefined && c.steps.length > this.page,
+        more,
       });
+    }
+    if (name === 'step') {
+      const { id } = input as Queries['step']['input'];
+      const step = this.#chats.flatMap((c) => c.steps).find((s) => s.id === id);
+      if (!step) throw new Error('That step is gone.');
+      return answer(step);
     }
     throw new Error(`The fake engine has no ${name}.`);
   }
@@ -389,6 +426,7 @@ export class FakeClient implements Client {
       began: held?.began ?? (state === 'done' ? now - secs * 1000 : now),
       ended: state === 'done' ? now : undefined,
       trimmed: false,
+      cut: false,
       command: kind === 'run' ? 'npm test' : undefined,
       output: kind === 'run' && state === 'done' ? 'All checks passed' : undefined,
       files: file ? [file] : undefined,
@@ -525,6 +563,7 @@ export class FakeClient implements Client {
         began,
         ended: began + s * 1000,
         trimmed: false,
+        cut: false,
         command: kind === 'run' ? 'npm test' : undefined,
         output: kind === 'run' ? 'All 48 tests passed' : undefined,
         files: changed ? [changed] : undefined,
@@ -680,6 +719,25 @@ export class FakeClient implements Client {
       ask(queued, 'Tidy the files in my Downloads folder');
       this.#begin(queued);
       this.#next();
+      const many = make({ id: 'many', title: 'Rebuild the search index' });
+      this.#past(
+        many,
+        'Rebuild the search index.',
+        'The index is rebuilt.',
+        3 * DAY,
+        Array.from(
+          { length: 450 },
+          (_, i) => ['run', `Indexed batch ${i + 1}`, 1] as [StepKind, string, number],
+        ),
+      );
+      many.steps.at(-1)!.output = `first line\n${'indexed one more file\n'.repeat(200)}last line`;
+      const held = make({ id: 'unsent', title: 'Write the weekly summary', state: 'failed' });
+      this.#past(held, 'Write the weekly summary.', 'I could not start.', 2 * DAY, [], {
+        outcome: 'failed',
+        reason: 'Codex is signed out on your Mac.',
+      });
+      this.#say(held, 'user', 'Please try once more, with the new numbers.');
+      Object.assign(held.row, { state: 'failed', reason: 'Codex is signed out on your Mac.' });
       const long = make({
         id: 'long',
         title:

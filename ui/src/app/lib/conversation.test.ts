@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { merge, turns } from './conversation';
+import { earlier, merge, turns } from './conversation';
 import { message, run, step, view } from './testing';
 
 describe('merge', () => {
@@ -20,6 +20,33 @@ describe('merge', () => {
     expect(next.rev).toBe(7);
     expect(next.messages.map((m) => m.text)).toEqual(['Hello', 'Half']);
     expect(next.steps.map((s) => s.id)).toEqual(['s1', 's2']);
+  });
+});
+
+describe('long chats', () => {
+  it('takes the answer’s own rev, not a step’s', () => {
+    const next = merge(view({ rev: 4 }), view({ rev: 6, steps: [step({ rev: 90 })], more: true }));
+    expect(next.rev).toBe(6);
+  });
+  it('adds an earlier page without moving rev or losing messages', () => {
+    const held = view({
+      rev: 9,
+      older: true,
+      messages: [message()],
+      steps: [step({ id: 'late', began: 20 })],
+    });
+    const next = earlier(
+      held,
+      view({ rev: 0, older: false, steps: [step({ id: 'early', began: 5 })] }),
+    );
+    expect(next.rev).toBe(9);
+    expect(next.older).toBe(false);
+    expect(next.steps.map((s) => s.id)).toEqual(['early', 'late']);
+    expect(next.messages).toHaveLength(1);
+  });
+  it('keeps knowing there is nothing earlier after a newer part', () => {
+    expect(merge(view({ older: false }), view({ rev: 3, older: true }), true).older).toBe(false);
+    expect(merge(view({ older: true }), view({ rev: 3, older: false })).older).toBe(true);
   });
 });
 

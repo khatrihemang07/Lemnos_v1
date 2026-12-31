@@ -52,6 +52,7 @@ function make(id: string, run: Partial<RunRow>, steps: Partial<Step>[], answer =
     began: began + 1000 + i * 2500,
     ended: began + 1400 + i * 2500,
     trimmed: false,
+    cut: false,
     ...s,
   }));
   const files = [
@@ -403,6 +404,8 @@ export function fakeClient(state: FakeState = {}) {
           answer: f.answer,
           rev: Math.max(0, ...f.steps.map((s) => s.rev)),
           steps: f.steps.filter((s) => s.rev > (q.after ?? 0)),
+          older: false,
+          more: false,
         };
       }
       if (name === 'analysis') {

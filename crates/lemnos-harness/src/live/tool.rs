@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, Command as Process, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -71,7 +71,7 @@ struct Running<'a> {
     last: RunRequest,
     looked: Instant,
     /// Looks in a row, with no turn at work, that found nothing running.
-    idle_looks: u8,
+    quiet_looks: u8,
     /// The tool is given up.
     spent: bool,
     /// The tool is to be ended now, before the turn is said to have ended: it still holds a
@@ -550,17 +550,17 @@ impl Running<'_> {
         });
         let commands = u32::try_from(open.tree.commands(&work)).unwrap_or(u32::MAX);
         let processes = open.tree.seen();
-        self.idle_looks = if self.working.is_some() || self.background || !work.is_empty() {
+        let busy = self.background || !work.is_empty();
+        self.quiet_looks = if self.working.is_some() || busy {
             0
         } else {
-            self.idle_looks.saturating_add(1)
+            self.quiet_looks.saturating_add(1)
         };
         let changed = {
             let mut state = lock(&self.tool.state);
             let mut freed = false;
             let mut counted = false;
             if let Some(seat) = &mut state.seat {
-                let busy = self.background || !work.is_empty();
                 if seat.busy && !busy {
                     // Idle is counted from when its work ended.
                     seat.idle_since = Instant::now();
@@ -644,7 +644,8 @@ impl Running<'_> {
             && state
                 .seat
                 .as_ref()
-                .is_some_and(|s| !s.busy && s.idle_since.elapsed() >= self.config.idle);
+                .and_then(|s| s.idle_left(self.config.idle))
+                .is_some_and(|left| left.is_zero());
         if expired {
             state.seat = None;
             state.retired = true;
@@ -657,7 +658,7 @@ impl Running<'_> {
     fn heard(&mut self, said: Said) {
         // What the tool says may be the start of something: it is looked at often again.
         if matches!(said, Said::Line(_) | Said::Errors(_)) {
-            self.idle_looks = 0;
+            self.quiet_looks = 0;
         }
         match said {
             Said::Line(line) => {
@@ -722,7 +723,7 @@ impl Running<'_> {
     fn between_looks(&self) -> Duration {
         if self.working.is_some() {
             LOOK
-        } else if self.idle_looks < 2 {
+        } else if self.quiet_looks < 2 {
             self.config.look
         } else {
             self.config.rest
@@ -743,8 +744,8 @@ impl Running<'_> {
             return Duration::ZERO;
         }
         let look = self.between_looks().saturating_sub(self.looked.elapsed());
-        let seat = state.seat.as_ref().filter(|s| !s.busy);
-        let idle = seat.map(|s| self.config.idle.saturating_sub(s.idle_since.elapsed()));
+        let seat = state.seat.as_ref();
+        let idle = seat.and_then(|s| s.idle_left(self.config.idle));
         idle.map_or(look, |idle| look.min(idle))
     }
 
@@ -759,10 +760,8 @@ impl Running<'_> {
             }
             let nap = self.nap();
             let Some(open) = &mut self.open else { return };
-            match open.said.recv_timeout(nap) {
-                Ok(said) => self.heard(said),
-                Err(RecvTimeoutError::Disconnected) => thread::sleep(TICK),
-                Err(RecvTimeoutError::Timeout) => {}
+            if let Ok(said) = open.said.recv_timeout(nap) {
+                self.heard(said);
             }
             self.shelf.woken.fetch_add(1, Ordering::Relaxed);
             self.tend();
@@ -819,7 +818,7 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         codex_home: std::path::PathBuf::new(),
         last: RunRequest::default(),
         looked: Instant::now(),
-        idle_looks: 0,
+        quiet_looks: 0,
         spent: false,
         cut: None,
     };

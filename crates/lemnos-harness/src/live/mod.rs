@@ -122,6 +122,15 @@ struct Seat {
     idle_since: Instant,
 }
 
+impl Seat {
+    /// How much is left of the time a tool is kept with nothing to do. None while it has
+    /// something to do, or a turn has been given to it that its thread has yet to take up.
+    fn idle_left(&self, limit: Duration) -> Option<Duration> {
+        let idle = !self.in_turn && !self.busy;
+        idle.then(|| limit.saturating_sub(self.idle_since.elapsed()))
+    }
+}
+
 #[derive(Default)]
 struct State {
     commands: VecDeque<Command>,

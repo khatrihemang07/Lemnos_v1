@@ -86,6 +86,12 @@ while read -r line; do
     *leave*) say bye; result success; kill $mine; exit 0;;
     *serve*) echo '{"type":"assistant","session_id":"s-1","message":{"id":"r","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"serve"}}]}}'
       sleep 0.5; set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m; say serving; result success;;
+    *grips*) set -m; sleep 30 & echo $! > "$here/server"; set +m; say ok; result success;;
+    *lingers*) say ok; result success; sleep 0.2
+      set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m;;
+    *stirs*) say ok; result success; sleep 3
+      echo '{"type":"system","subtype":"status"}'
+      set -m; sleep 30 >/dev/null 2>&1 & echo $! > "$here/server"; set +m;;
     *) say hello; result success;;
     esac;;
   esac
@@ -349,7 +355,9 @@ fn no_more_than_three_are_open_and_an_idle_one_closes() {
 fn what_a_turn_left_running_keeps_the_tool_and_goes_with_a_stop() {
     let world = world();
     let runner = world.harnesses().idle(Duration::from_millis(300));
-    let (handle, events) = start(&runner, ask(&world, "a", "serve"));
+    // A first turn with no command, so that the fake tool's own server is known as its own.
+    run(&runner, ask(&world, "a", "Hi"));
+    let (handle, events) = start(&runner, resume(&world, "a", "serve"));
     assert_eq!(ended(&drain(&events)).0, Ending::Done);
     assert!(handle.left());
     thread::sleep(Duration::from_secs(1));
@@ -534,6 +542,163 @@ fn what_a_crash_left_of_an_idle_tool_is_ended() {
     }
     assert!(!alive(read(&world.path("bin/pids")).trim()));
     until("noticed", || runner.open().is_empty());
+}
+
+/// Waits until the tools' threads have stopped waking: every open one is at rest.
+fn at_rest(runner: &Harnesses) {
+    until("at rest", || {
+        let before = runner.wake_ups();
+        thread::sleep(Duration::from_millis(500));
+        runner.wake_ups() == before
+    });
+}
+
+/// A runner that looks often at what is at work, and far too seldom for a test at what is not.
+fn resting(world: &World) -> Harnesses {
+    world
+        .harnesses()
+        .looks(Duration::from_millis(200), Duration::from_mins(1))
+}
+
+#[test]
+fn a_quiet_tool_is_left_to_sleep() {
+    let world = world();
+    let runner = resting(&world);
+    run(&runner, ask(&world, "a", "Hi"));
+    // Past the two looks at every 200 ms.
+    thread::sleep(Duration::from_secs(1));
+    let before = runner.wake_ups();
+    thread::sleep(Duration::from_secs(2));
+    let woken = runner.wake_ups() - before;
+    assert!(woken <= 2, "woken {woken} times in 2 s");
+    assert_eq!(runner.open(), ["a"]);
+    runner.close_all();
+}
+
+#[test]
+fn a_tool_at_rest_takes_its_next_turn_and_closes_at_once() {
+    let world = world();
+    let runner = resting(&world);
+    run(&runner, ask(&world, "a", "Hi"));
+    at_rest(&runner);
+    let began = Instant::now();
+    assert_eq!(
+        ended(&run(&runner, resume(&world, "a", "Hi again"))).0,
+        Ending::Done
+    );
+    assert!(began.elapsed() < Duration::from_secs(5), "the turn waited");
+    assert_eq!(pids(&world), 1);
+    at_rest(&runner);
+    let tool = read(&world.path("bin/pids"));
+    let began = Instant::now();
+    runner.close("a");
+    until("the tool is gone", || !alive(&tool));
+    assert!(began.elapsed() < Duration::from_secs(5), "the close waited");
+}
+
+#[test]
+fn a_tool_at_rest_still_closes_at_its_idle_limit_and_a_dead_one_is_noticed() {
+    let world = world();
+    let runner = resting(&world).idle(Duration::from_secs(3));
+    run(&runner, ask(&world, "a", "Hi"));
+    let done = Instant::now();
+    at_rest(&runner);
+    assert_eq!(runner.open(), ["a"], "not before its limit");
+    until("closed", || runner.open().is_empty());
+    assert!(
+        done.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        done.elapsed()
+    );
+
+    let runner = resting(&world);
+    run(&runner, ask(&world, "b", "Hi"));
+    at_rest(&runner);
+    let tool = read(&world.path("bin/pids"));
+    let tool = tool.lines().last().unwrap();
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-9", tool])
+        .status();
+    assert!(killed.unwrap().success());
+    let began = Instant::now();
+    until("noticed", || runner.open().is_empty());
+    assert!(began.elapsed() < Duration::from_secs(5), "noticed late");
+    let next = run(&runner, resume(&world, "b", "Hi again"));
+    assert_eq!(ended(&next).0, Ending::Done, "{next:?}");
+    assert_eq!(pids(&world), 3);
+    runner.close_all();
+}
+
+#[test]
+fn a_tool_that_died_unnoticed_does_not_cost_the_next_turn() {
+    let world = world();
+    let runner = resting(&world);
+    // What it leaves holds its output open, so its end is not heard.
+    run(&runner, ask(&world, "a", "grips"));
+    at_rest(&runner);
+    let tool = read(&world.path("bin/pids"));
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-9", tool.trim()])
+        .status();
+    assert!(killed.unwrap().success());
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(runner.open(), ["a"], "its end was heard after all");
+    let began = Instant::now();
+    let next = run(&runner, resume(&world, "a", "Hi again"));
+    assert_eq!(ended(&next).0, Ending::Done, "{next:?}");
+    assert!(began.elapsed() < Duration::from_secs(10), "the turn waited");
+    runner.close_all();
+}
+
+#[test]
+fn what_a_turn_left_running_is_counted_and_its_end_noticed() {
+    let world = world();
+    let runner = resting(&world);
+    // A first turn with no command, so that the fake tool's own server is known as its own.
+    run(&runner, ask(&world, "a", "Hi"));
+    let (_handle, events) = start(&runner, resume(&world, "a", "serve"));
+    assert_eq!(ended(&drain(&events)).0, Ending::Done);
+    let counted = || runner.running() == [("a".to_owned(), 1)];
+    until("the server counted", counted);
+    // Still looked at often, though the tool says nothing.
+    thread::sleep(Duration::from_secs(1));
+    let server = read(&world.path("bin/server"));
+    let began = Instant::now();
+    assert!(
+        std::process::Command::new("/bin/kill")
+            .arg(server.trim())
+            .status()
+            .unwrap()
+            .success()
+    );
+    until("its end noticed", || runner.running().is_empty());
+    assert!(began.elapsed() < Duration::from_secs(5), "noticed late");
+
+    runner.close_all();
+}
+
+/// Whether the process a fake tool wrote down is among those to be ended after a crash.
+fn noted(world: &World, runner: &Harnesses) -> bool {
+    let pid = read(&world.path("bin/server"));
+    let mut processes = runner.open_processes().into_iter().flatten();
+    processes.any(|p| pid.trim() == p.pid.to_string())
+}
+
+#[test]
+fn what_begins_with_no_turn_at_work_is_soon_among_the_tools_processes() {
+    // Just after a turn with nothing to say, and long after it with a word from the tool.
+    for prompt in ["lingers", "stirs"] {
+        let world = world();
+        let runner = world
+            .harnesses()
+            .looks(Duration::from_millis(500), Duration::from_mins(1));
+        run(&runner, ask(&world, "a", prompt));
+        until("begun", || !read(&world.path("bin/server")).is_empty());
+        let began = Instant::now();
+        until("noted", || noted(&world, &runner));
+        assert!(began.elapsed() < Duration::from_secs(5), "noted late");
+        runner.close_all();
+    }
 }
 
 const CODEX: &str = r#"

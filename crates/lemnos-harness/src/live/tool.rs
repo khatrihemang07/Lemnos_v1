@@ -44,6 +44,9 @@ struct Open {
     tree: Tree,
     stdin: Sender<String>,
     said: Receiver<Said>,
+    /// How many of its two outputs are still read. The channel itself never closes: the
+    /// tool's state holds a sender to ring with.
+    readers: u8,
     errors: Vec<u8>,
     silent: Option<Instant>,
 }
@@ -67,6 +70,8 @@ struct Running<'a> {
     /// What the latest turn was asked.
     last: RunRequest,
     looked: Instant,
+    /// Looks in a row, with no turn at work, that found nothing running.
+    idle_looks: u8,
     /// The tool is given up.
     spent: bool,
     /// The tool is to be ended now, before the turn is said to have ended: it still holds a
@@ -122,7 +127,8 @@ fn not_started(job: &Job, end: &End) {
 }
 
 impl Open {
-    fn spawn(call: &command::Call) -> Option<Self> {
+    /// Answers with what rings the one who listens to the tool, too.
+    fn spawn(call: &command::Call) -> Option<(Self, Sender<Said>)> {
         let mut child = Process::new(&call.program)
             .args(&call.args)
             .env_clear()
@@ -147,21 +153,26 @@ impl Open {
             });
         }
         let (say, said) = mpsc::channel();
+        let mut readers = 0;
         if let Some(stdout) = child.stdout.take() {
+            readers += 1;
             read_lines(stdout, say.clone());
         }
         if let Some(stderr) = child.stderr.take() {
-            read_errors(stderr, say);
+            readers += 1;
+            read_errors(stderr, say.clone());
         }
         let tree = Tree::of(&child);
-        Some(Self {
+        let open = Self {
             child,
             tree,
             stdin,
             said,
+            readers,
             errors: Vec::new(),
             silent: None,
-        })
+        };
+        Some((open, say))
     }
 }
 
@@ -539,6 +550,11 @@ impl Running<'_> {
         });
         let commands = u32::try_from(open.tree.commands(&work)).unwrap_or(u32::MAX);
         let processes = open.tree.seen();
+        self.idle_looks = if self.working.is_some() || self.background || !work.is_empty() {
+            0
+        } else {
+            self.idle_looks.saturating_add(1)
+        };
         let changed = {
             let mut state = lock(&self.tool.state);
             let mut freed = false;
@@ -639,6 +655,10 @@ impl Running<'_> {
     }
 
     fn heard(&mut self, said: Said) {
+        // What the tool says may be the start of something: it is looked at often again.
+        if matches!(said, Said::Line(_) | Said::Errors(_)) {
+            self.idle_looks = 0;
+        }
         match said {
             Said::Line(line) => {
                 let mut out = Out::default();
@@ -654,10 +674,15 @@ impl Running<'_> {
                 }
             }
             Said::Closed { answers } => {
-                if answers && let Some(open) = &mut self.open {
-                    open.silent.get_or_insert_with(Instant::now);
+                if let Some(open) = &mut self.open {
+                    open.readers = open.readers.saturating_sub(1);
+                    if answers {
+                        open.silent.get_or_insert_with(Instant::now);
+                    }
                 }
             }
+            // It only ends a wait.
+            Said::Ring => {}
         }
     }
 
@@ -665,10 +690,11 @@ impl Running<'_> {
         let until = Instant::now() + DRAIN;
         while Instant::now() < until {
             let Some(open) = &self.open else { break };
-            match open.said.recv_timeout(TICK) {
-                Ok(said) => self.heard(said),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {}
+            if open.readers == 0 {
+                break;
+            }
+            if let Ok(said) = open.said.recv_timeout(TICK) {
+                self.heard(said);
             }
         }
     }
@@ -692,6 +718,36 @@ impl Running<'_> {
         }
     }
 
+    /// How long from one look to the next.
+    fn between_looks(&self) -> Duration {
+        if self.working.is_some() {
+            LOOK
+        } else if self.idle_looks < 2 {
+            self.config.look
+        } else {
+            self.config.rest
+        }
+    }
+
+    /// How long the thread may sleep unless it hears something.
+    fn nap(&self) -> Duration {
+        let silent = self.open.as_ref().is_some_and(|o| o.silent.is_some());
+        // A stop, a message and an answer are not told of, and a tool that has closed its
+        // output is watched until it leaves.
+        if self.working.is_some() || self.spent || silent {
+            return TICK;
+        }
+        let state = lock(&self.tool.state);
+        // Its ring may have been heard already.
+        if !state.commands.is_empty() {
+            return Duration::ZERO;
+        }
+        let look = self.between_looks().saturating_sub(self.looked.elapsed());
+        let seat = state.seat.as_ref().filter(|s| !s.busy);
+        let idle = seat.map(|s| self.config.idle.saturating_sub(s.idle_since.elapsed()));
+        idle.map_or(look, |idle| look.min(idle))
+    }
+
     fn follow(&mut self) {
         loop {
             let commands: Vec<_> = lock(&self.tool.state).commands.drain(..).collect();
@@ -701,12 +757,14 @@ impl Running<'_> {
                     Command::Close => self.close(),
                 }
             }
+            let nap = self.nap();
             let Some(open) = &mut self.open else { return };
-            match open.said.recv_timeout(TICK) {
+            match open.said.recv_timeout(nap) {
                 Ok(said) => self.heard(said),
                 Err(RecvTimeoutError::Disconnected) => thread::sleep(TICK),
                 Err(RecvTimeoutError::Timeout) => {}
             }
+            self.shelf.woken.fetch_add(1, Ordering::Relaxed);
             self.tend();
             if let Some(end) = self.cut.take() {
                 return self.cut_off(&end);
@@ -723,12 +781,7 @@ impl Running<'_> {
             {
                 return self.gone(&End::Hung);
             }
-            let every = if self.working.is_some() {
-                LOOK
-            } else {
-                LOOK * 4
-            };
-            if self.looked.elapsed() >= every {
+            if self.looked.elapsed() >= self.between_looks() {
                 self.look();
             }
             if self.spent && self.working.is_none() {
@@ -766,6 +819,7 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         codex_home: std::path::PathBuf::new(),
         last: RunRequest::default(),
         looked: Instant::now(),
+        idle_looks: 0,
         spent: false,
         cut: None,
     };
@@ -779,10 +833,12 @@ pub(super) fn run(shelf: &Arc<Shelf>, config: &Arc<Config>, tool: &Arc<Tool>, jo
         return not_started(&job, &End::Stopped);
     }
     running.codex_home.clone_from(&call.codex_home);
-    running.open = Open::spawn(&call);
-    if running.open.is_none() {
+    let Some((open, ring)) = Open::spawn(&call) else {
         return one_shot(config, job);
-    }
+    };
+    running.open = Some(open);
+    // What was pushed before this is found before the first wait.
+    lock(&tool.state).ring = Some(ring);
     let mut out = Out::default();
     running.protocol.hello(&mut out);
     running.apply(out);

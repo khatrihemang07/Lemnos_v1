@@ -124,6 +124,10 @@ struct Config {
     grace: Duration,
     /// How long a tool is kept open with nothing to do.
     idle: Duration,
+    /// How often what runs under an open tool is looked at with no turn at work.
+    look: Duration,
+    /// The same, once nothing has run for a while.
+    rest: Duration,
 }
 
 impl Config {
@@ -197,6 +201,8 @@ impl Harnesses {
                 home,
                 grace: Duration::from_secs(3),
                 idle: live::IDLE,
+                look: drive::LOOK * 4,
+                rest: Duration::from_secs(30),
             }),
             shelf: Arc::default(),
         }
@@ -209,6 +215,25 @@ impl Harnesses {
             config.idle = idle;
         }
         self
+    }
+
+    /// How often an open tool with no turn at work is looked at, while something runs under it
+    /// and once nothing does. Set before the first run.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn looks(mut self, look: Duration, rest: Duration) -> Self {
+        if let Some(config) = Arc::get_mut(&mut self.config) {
+            config.look = look;
+            config.rest = rest;
+        }
+        self
+    }
+
+    /// How many times the open tools' threads have woken, for tests of what a quiet one costs.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn wake_ups(&self) -> u64 {
+        self.shelf.wake_ups()
     }
 
     /// How long a stopped tool has before it is forced. Set before the first run.

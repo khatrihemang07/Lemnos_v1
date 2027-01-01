@@ -83,7 +83,7 @@ exit {s.exitCode}{/if}</pre>{/if}
   .thought { color: var(--l4); white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
   .live li.cur { color: var(--l1); }
   .live li.cur .label > span { font-weight: 600; }
-  .live li.cur .label::before { content: ''; flex: none; align-self: center; width: 8px; height: 4px; border-radius: 2px; margin-right: 8px; background: var(--lamp); animation: lm-pulse 1.4s ease-in-out infinite; }
+  .live li.cur .label::before { content: ''; flex: none; align-self: center; width: 8px; height: 4px; border-radius: 2px; margin-right: 8px; background: var(--lamp); }
   .live .label { display: flex; min-width: 0; }
   :global(.lm.phone) .inline .label { gap: 0; }
 </style>

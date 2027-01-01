@@ -11,11 +11,13 @@ mod protocol;
 mod tool;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle, ThreadId};
 use std::time::{Duration, Instant};
 
+use crate::drive::Said;
 use crate::tree::Tree;
 use crate::{
     Answers, Config, Ending, EventSink, Harness, OwnTurn, ProcessId, ProfileAccess, RunEvent,
@@ -120,6 +122,15 @@ struct Seat {
     idle_since: Instant,
 }
 
+impl Seat {
+    /// How much is left of the time a tool is kept with nothing to do. None while it has
+    /// something to do, or a turn has been given to it that its thread has yet to take up.
+    fn idle_left(&self, limit: Duration) -> Option<Duration> {
+        let idle = !self.in_turn && !self.busy;
+        idle.then(|| limit.saturating_sub(self.idle_since.elapsed()))
+    }
+}
+
 #[derive(Default)]
 struct State {
     commands: VecDeque<Command>,
@@ -128,6 +139,18 @@ struct State {
     processes: Vec<ProcessId>,
     /// Takes no more turns.
     retired: bool,
+    /// Wakes the tool's thread, once there is a tool to hear from.
+    ring: Option<Sender<Said>>,
+}
+
+impl State {
+    /// The one way to give the tool's thread a command: it may be asleep.
+    fn push(&mut self, command: Command) {
+        self.commands.push_back(command);
+        if let Some(ring) = &self.ring {
+            let _ = ring.send(Said::Ring);
+        }
+    }
 }
 
 struct Tool {
@@ -153,6 +176,8 @@ pub(crate) struct Shelf {
     registry: Mutex<Registry>,
     watcher: Mutex<Option<Watcher>>,
     offered: Mutex<Option<Offered>>,
+    /// Waits of the tools' threads that have ended.
+    woken: AtomicU64,
 }
 
 impl std::fmt::Debug for Shelf {
@@ -162,6 +187,10 @@ impl std::fmt::Debug for Shelf {
 }
 
 impl Shelf {
+    pub(crate) fn wake_ups(&self) -> u64 {
+        self.woken.load(Ordering::Relaxed)
+    }
+
     fn changed(&self) {
         let watcher = lock(&self.watcher).clone();
         if let Some(watcher) = watcher {
@@ -214,7 +243,7 @@ impl Shelf {
         for tool in registry.tools.iter().filter(|t| t.chat == chat) {
             let mut state = lock(&tool.state);
             if state.seat.take().is_some() {
-                state.commands.push_back(Command::Close);
+                state.push(Command::Close);
                 return Some(Arc::clone(tool));
             }
         }
@@ -365,9 +394,7 @@ impl Shelf {
             }
         }
         if let Some(tool) = same {
-            lock(&tool.state)
-                .commands
-                .push_back(Command::Turn(Box::new(job)));
+            lock(&tool.state).push(Command::Turn(Box::new(job)));
             return true;
         }
         Self::remove(&registry, &job.chat);

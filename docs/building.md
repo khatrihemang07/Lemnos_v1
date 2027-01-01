@@ -20,3 +20,11 @@ A new worktree made with Worktrunk (`.config/wt.toml`) copies the main folder's 
 - Do not run the two test suites side by side, or share one `target/` between worktrees.
 - A test that failed under load is not yet broken code: `make verify` runs it again alone and names it.
 - Old builds of our own crates are never deleted by cargo. `make trim` shows what can go; `make trim YES=1` deletes it.
+
+## Sharing out the work
+
+- Light work (reading, editing, reviews, device checks) runs side by side, also beside a build. Two heavy steps at once are slower than one after the other, and make sound tests fail.
+- Agents that build side by side each have a worktree, so that none builds another's half-written code.
+- No rule names a model: which one is used changes with the usage that is left.
+- A branch named like a version clashes with the release's tag: git then takes one for the other.
+- Merged worktrees are removed at once. Eighteen had gathered by 1 January 2027; without them and old builds 4 GB more was free.

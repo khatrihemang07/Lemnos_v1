@@ -62,7 +62,8 @@
     const b = box;
     if (!b) return;
     const on = () => (focused = true);
-    const off = () => (focused = false);
+    // Said also while the page with the box is being taken away, when no state may change.
+    const off = () => queueMicrotask(() => (focused = document.activeElement === b));
     focused = document.activeElement === b;
     b.addEventListener('focus', on);
     b.addEventListener('blur', off);

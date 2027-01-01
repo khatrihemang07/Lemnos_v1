@@ -24,3 +24,10 @@ describe('reduced motion', () => {
     expect(sources.filter((f) => moved.test(readFileSync(`src/${f}`, 'utf8')))).toEqual([]);
   });
 });
+
+describe('a page at rest', () => {
+  it('has no animation that never ends, which would keep a phone redrawing', () => {
+    const endless = /(animation(-iteration-count)?|animationIterationCount) *:[^;}]*\binfinite\b/;
+    expect(sources.filter((f) => endless.test(readFileSync(`src/${f}`, 'utf8')))).toEqual([]);
+  });
+});

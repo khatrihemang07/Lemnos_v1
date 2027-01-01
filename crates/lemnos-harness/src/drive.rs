@@ -33,6 +33,8 @@ pub(crate) enum Said {
     Closed {
         answers: bool,
     },
+    /// A command waits for a kept-open tool's thread.
+    Ring,
 }
 
 /// Ends the processes also when the event callback panics.
@@ -93,6 +95,7 @@ impl Reading {
                 self.open = self.open.saturating_sub(1);
                 self.silent |= answers;
             }
+            Said::Ring => {}
         }
     }
 

@@ -150,11 +150,6 @@ pre {
     transform: translateY(8px);
   }
 }
-@keyframes lm-pulse {
-  50% {
-    opacity: 0.25;
-  }
-}
 
 /* ---------- Mac and browser: one frame for every page ---------- */
 .lm.mac {

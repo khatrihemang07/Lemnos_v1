@@ -239,6 +239,6 @@
   .more :global(.btn.main .k) { border: 0; background: color-mix(in srgb, currentColor 13%, transparent); }
   .seg { display: flex; gap: 4px; margin-top: 8px; }
   .seg i { width: 26px; height: 3px; border-radius: 2px; background: var(--lamp); }
-  .seg .g { animation: lm-pulse 1.4s ease-in-out infinite; }
+  .seg .g { opacity: 0.45; }
   .hint { margin: 16px 0 0; font-size: 13px; color: var(--l4); }
 </style>

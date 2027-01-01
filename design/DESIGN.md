@@ -35,7 +35,7 @@ A workshop with one lamp. The lamp is your attention: a slim amber caret and a b
 
 - Hanken Grotesk; JetBrains Mono for code only. Sizes 28, 20, 16, 14, 13, plus Home's input (32 on the Mac, 24 on the phone).
 - Multiples of 8 px, 4 only inside controls. Section gap 40, heading to content 12.
-- Radii 8, 12, 18. Motion 160 to 260 ms, sheets 320, transforms and opacity only, off under reduced motion.
+- Radii 8, 12, 18. Motion 160 to 260 ms, sheets 320, transforms and opacity only, off under reduced motion. Nothing blinks while work goes on, because it keeps a phone redrawing.
 - Words: plain short English, sentence case, no em dashes.
 
 ## Screens
